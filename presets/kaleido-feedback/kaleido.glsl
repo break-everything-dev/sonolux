@@ -108,7 +108,25 @@ vec3 satellites(vec2 f, float w) {
         int kind = (i * 2 + int(floor(t * 0.05))) % 5;
         float d = sdShape(rot(t * (0.6 + 0.3 * fi)) * (f - c), kind, R);
         vec3 col = palette(fract(0.25 + 0.3 * fi + 0.02 * uTime + 0.04 * t));
-        light = max(light, col * glassShape(d, R, w) * (0.25 + 0.9 * e));
+        vec3 s = col * glassShape(d, R, w) * (0.25 + 0.9 * e);
+        light = luma(s) > luma(light) ? s : light;
     }
     return light * (1.0 - 0.6 * uSilence);
+}
+
+// A faint ring of glass petals that is always fed into the tunnel near its
+// centre, pulsing out a new copy about once a second. The tunnel carries the
+// copies outwards as nested, slowly turning rings, so quiet passages never
+// go black and louder ones have something to build on. f is folded.
+vec3 basePattern(vec2 f, float w) {
+    float n = mirrorCount();
+    float sector = PI / n;
+    float phase = uTime * 0.9;
+    float comb = pow(0.5 + 0.5 * cos(phase * TAU), 3.0);
+    vec2 c = 0.2 * vec2(cos(0.5 * sector), sin(0.5 * sector));
+    float R = 0.06 + 0.015 * uBass;
+    float d = sdShape(rot(0.3 * uTime) * (f - c), 4, R);
+    float ring = outline(length(f) - 0.12, w);
+    vec3 col = palette(fract(0.5 + 0.03 * uTime + 0.15 * floor(phase)));
+    return col * (glassShape(d, R, w) * 1.0 + ring * 0.4) * comb;
 }

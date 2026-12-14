@@ -1,35 +1,45 @@
-// Shared by the wave preset's shaders: the smoothed, tapered waveform curve.
+// Shared by the wave preset's shaders: the curve buffer layout, the
+// resolution scale and the line's colour.
 
-// Channel value at x (0..1): instance 0 = left (or the mono mix), 1 = right.
-float waveChannel(float x, int channel) {
-    if (!p_stereo) {
-        return wave(x);
-    }
-    return channel == 0 ? waveL(x) : waveR(x);
+// Points along the line (texels in the `curve` and `range` buffers).
+const int CURVE_POINTS = 1024;
+
+// Size of lines and glow relative to a 1080p output, so the look holds
+// from a corner widget or gallery thumbnail up to a 4K screen.
+float uiScale() {
+    return clamp(uOutputResolution.y / 1080.0, 0.35, 2.0);
 }
 
-// Gaussian-smoothed sample; `smoothing` widens the kernel up to ~10 samples (sigma).
-float smoothWave(float x, int channel) {
-    float sigma = mix(0.35, 10.0, p_smoothing * p_smoothing) / 1024.0;
-    float sum = 0.0;
-    float norm = 0.0;
-    for (int k = -4; k <= 4; k++) {
-        float o = float(k) * 0.75;
-        float w = exp(-0.5 * o * o);
-        sum += w * waveChannel(x + o * sigma, channel);
-        norm += w;
-    }
-    return sum / norm;
+// Half thickness of the line's core, output pixels: the bass gives it weight.
+float coreHalfWidth() {
+    return max(0.5 * p_thickness * uiScale() * (1.0 + 0.4 * uBass), 0.55);
 }
 
-// Curve height in pixels at x for the given channel.
-float curveY(float x, int channel) {
-    // Taper both ends so the line eases out of the edges of the surface.
-    float taper = smoothstep(0.0, 0.07, x) * smoothstep(1.0, 0.93, x);
-    float swell = 1.0 + 0.25 * uBass;
-    float amp = p_amplitude * 0.42 * uResolution.y * swell;
-    float y = clamp(smoothWave(x, channel) * amp * taper, -uResolution.y, uResolution.y);
-    return p_position * uResolution.y + y;
+// Glow radius around the core, output pixels: it opens up with loudness,
+// so a drop reads bigger than a groove.
+float glowRadius() {
+    return p_glow * (6.0 + 2.5 * p_thickness) * uiScale() * (0.75 + 0.6 * uEnergy);
+}
+
+// Curve samples between two polyline points: about one output pixel apart,
+// so small outputs don't trace sub-pixel wiggles (scribbles), large ones
+// keep every sample.
+int curveStride() {
+    return max(int(floor(float(CURVE_POINTS - 1) / max(uOutputResolution.x, 1.0))), 1);
+}
+
+// Polyline points on either side of a pixel that can reach it with their
+// glow (the distance search window, in strides).
+int curveWindow() {
+    float seg = float(curveStride()) * uOutputResolution.x / float(CURVE_POINTS - 1);
+    float reach = coreHalfWidth() + glowRadius() + 1.5;
+    return clamp(int(ceil(reach / max(seg, 1e-3))) + 1, 2, 16);
+}
+
+// Vertical scale from the stored shape (-1..1) to output pixels; the bass
+// swells it a little.
+float curveAmp() {
+    return p_amplitude * 0.42 * uOutputResolution.y * (1.0 + 0.25 * uBass);
 }
 
 // Palette coordinate for the line at x.

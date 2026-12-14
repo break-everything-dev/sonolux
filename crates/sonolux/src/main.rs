@@ -49,13 +49,14 @@ fn main() -> ExitCode {
 
 /// Exit status, machine-readable kind and message for a failed command.
 fn describe_error(e: &anyhow::Error) -> (u8, &'static str, String) {
-    use commands::{EXIT_ALREADY_RUNNING, EXIT_BAD_CONFIG, EXIT_NOT_RUNNING};
+    use commands::{EXIT_ALREADY_RUNNING, EXIT_BAD_CONFIG, EXIT_DISPLAY_GONE, EXIT_NOT_RUNNING};
     use sonolux_core::ipc::ErrorKind;
     if let Some(exit) = e.downcast_ref::<ExitError>() {
         let kind = match exit.code {
             EXIT_NOT_RUNNING => "not_running",
             EXIT_ALREADY_RUNNING => "already_running",
             EXIT_BAD_CONFIG => "invalid_config",
+            EXIT_DISPLAY_GONE => "display_gone",
             _ => "failed",
         };
         return (exit.code, kind, exit.message.clone());
@@ -193,7 +194,11 @@ fn dispatch(cli: &Cli) -> Result<()> {
         Command::Start(args) => control::start(g, args),
         Command::Stop { name, target } => {
             let name = name.clone().or_else(|| target.instance.clone()).unwrap_or_default();
-            control::simple(g, Request::StopInstance { name }, None, Report::Nothing)
+            control::simple(g, Request::StopInstance { name: name.clone() }, None, Report::Nothing)?;
+            if !g.quiet && !g.json {
+                println!("Stopped {}.", table::printable(&name));
+            }
+            Ok(())
         }
         Command::Status(t) => control::status(g, t.instance.as_deref()),
         Command::List { what, target } => control::list(g, *what, target.instance.as_deref()),

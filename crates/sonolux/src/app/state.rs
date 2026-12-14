@@ -343,6 +343,18 @@ impl AppState {
         if !problems.is_empty() {
             return Err(HostError { kind: ErrorKind::InvalidArgument, message: problems.join("; ") });
         }
+        // A monitor that does not exist is an error, not "wherever the
+        // compositor likes" (hosts without a monitor list skip this).
+        if let Ok(outputs) = host.outputs() {
+            let named = !matches!(cfg.output.as_str(), "all" | "primary");
+            if named && !outputs.is_empty() && !outputs.iter().any(|o| o.name == cfg.output) {
+                let names: Vec<&str> = outputs.iter().map(|o| o.name.as_str()).collect();
+                return Err(HostError {
+                    kind: ErrorKind::NotFound,
+                    message: format!("no monitor named {:?} (monitors: {})", cfg.output, names.join(", ")),
+                });
+            }
+        }
         if let Some(fixed) = cfg.preset.as_deref().and_then(|p| self.library.get(p)) {
             if cfg.mode == Mode::Desktop && !cfg.allow_opaque_presets && !fixed.manifest.transparent {
                 return Err(HostError {
@@ -738,9 +750,14 @@ impl AppState {
             },
             Request::SetPreset { instance, preset } => {
                 let Some(found) = self.library.get(&preset).cloned() else {
+                    let hint = self
+                        .library
+                        .ids()
+                        .find(|id| id.eq_ignore_ascii_case(&preset))
+                        .map_or_else(String::new, |id| format!("; did you mean {id:?}?"));
                     return error(
                         ErrorKind::NotFound,
-                        format!("unknown preset {preset:?}; see `sonolux list presets`"),
+                        format!("unknown preset {preset:?}{hint}; see `sonolux list presets`"),
                     );
                 };
                 let targets = match self.targets(&instance) {
@@ -1327,6 +1344,19 @@ pub(crate) mod tests {
         let r = state.handle(Request::StartInstance { instance: pinned }, &mut host);
         assert!(matches!(r, Response::Error { kind: ErrorKind::Unsupported, .. }), "{r:?}");
         assert!(!state.status().instances[0].allow_opaque_presets);
+    }
+
+    #[test]
+    fn unknown_monitors_are_refused() {
+        let (mut state, mut host) = daemon();
+        let r =
+            state.handle(Request::OpenFullscreen { output: Some("nope".into()), preset: None }, &mut host);
+        assert!(
+            matches!(&r, Response::Error { kind: ErrorKind::NotFound, message } if message.contains("TEST-1"))
+        );
+        let r =
+            state.handle(Request::OpenFullscreen { output: Some("TEST-1".into()), preset: None }, &mut host);
+        assert_eq!(r, Response::Ok);
     }
 
     #[test]

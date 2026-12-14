@@ -125,7 +125,7 @@ list_files() {
         rel=${f#"$root"/data/icons/}
         printf '%s\n' "$D/share/icons/$rel"
     done
-    for f in "$root"/data/thumbnails/*.png; do
+    for f in "$root"/data/thumbnails/*.jpg "$root"/data/thumbnails/*.png; do
         [ -f "$f" ] || continue
         printf '%s\n' "$D/share/sonolux/thumbnails/$(basename -- "$f")"
     done
@@ -218,7 +218,7 @@ done
 
 put 644 "$root/data/metainfo/$app_id.metainfo.xml" "$D/share/metainfo/$app_id.metainfo.xml"
 
-for f in "$root"/data/thumbnails/*.png; do
+for f in "$root"/data/thumbnails/*.jpg "$root"/data/thumbnails/*.png; do
     [ -f "$f" ] || continue
     put 644 "$f" "$D/share/sonolux/thumbnails/$(basename -- "$f")"
 done

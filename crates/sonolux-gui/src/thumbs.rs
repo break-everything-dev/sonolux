@@ -1,6 +1,7 @@
-//! Preset thumbnails: rendered PNGs when available, generated art otherwise.
+//! Preset thumbnails: rendered images when available, generated art otherwise.
 //!
-//! `sonolux render --thumbnails` writes `<id>.png` files; the control panel
+//! `sonolux render --thumbnails` writes `<id>.jpg` files (user presets may
+//! also ship `<id>.png`); the control panel
 //! looks for them in the usual data directories. Presets without one get a
 //! placeholder painted from the preset's own palette, in a motif that hints
 //! at its family (bars for classic, plasma for retro, light blobs and a
@@ -59,7 +60,7 @@ impl Thumbnails {
         let dirs = thumbnail_dirs();
         let spawned = std::thread::Builder::new().name("sonolux-thumbs".into()).spawn(move || {
             for job in job_rx {
-                let (image, placeholder) = match load_png(&dirs, &job.id) {
+                let (image, placeholder) = match load_thumbnail(&dirs, &job.id) {
                     Some(img) => (img, false),
                     None => (placeholder(&job.id, job.category, &job.swatch), true),
                 };
@@ -149,12 +150,16 @@ pub fn thumbnail_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-fn load_png(dirs: &[PathBuf], id: &str) -> Option<ColorImage> {
+fn load_thumbnail(dirs: &[PathBuf], id: &str) -> Option<ColorImage> {
     // Ids are validated by the daemon, but never let one escape the directory.
     if id.contains(['/', '\\']) || id.starts_with('.') {
         return None;
     }
-    let path = dirs.iter().map(|d| d.join(format!("{id}.png"))).find(|p| p.is_file())?;
+    // `sonolux render --thumbnails` writes JPEG; user presets may ship PNG.
+    let path = dirs
+        .iter()
+        .flat_map(|d| ["jpg", "png"].map(|ext| d.join(format!("{id}.{ext}"))))
+        .find(|p| p.is_file())?;
     let img = match image::open(&path) {
         Ok(img) => img,
         Err(e) => {
@@ -394,7 +399,7 @@ mod tests {
 
     #[test]
     fn hostile_ids_never_load_files() {
-        assert!(load_png(&[PathBuf::from("/")], "../etc/passwd").is_none());
-        assert!(load_png(&[PathBuf::from("/")], ".hidden").is_none());
+        assert!(load_thumbnail(&[PathBuf::from("/")], "../etc/passwd").is_none());
+        assert!(load_thumbnail(&[PathBuf::from("/")], ".hidden").is_none());
     }
 }

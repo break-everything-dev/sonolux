@@ -4,7 +4,7 @@
 # "top" layer, full-screen occlusion reporting and, optionally, window /
 # full-screen mode (keys, double-click).
 #
-# Usage: scripts/verify-x11.sh [openbox|kwin|mutter|xfwm4|none] [display-number]
+# Usage: scripts/verify-x11.sh [openbox|kwin|mutter|xfwm4|i3|none] [display-number]
 # Needs: Xvfb, xdotool, xprop, xwininfo, xsetroot, wmctrl, import (ImageMagick),
 #        python3 + PIL + python3-xlib, picom (for openbox/none), the WM under test.
 # Build first: cargo build -p sonolux-platform --examples
@@ -76,18 +76,31 @@ EOF2
 
 case $WM in
     openbox) bg openbox --sm-disable; sleep 1; bg picom --backend xrender --no-fading-openclose ;;
-    kwin) bg env QT_QPA_PLATFORM=xcb KWIN_COMPOSE=Q kwin_x11 --replace ;;
+    kwin) bg env QT_QPA_PLATFORM=xcb KWIN_COMPOSE=O kwin_x11 --replace ;;
     mutter) bg mutter --x11 --replace --sm-disable ;;
-    xfwm4) bg xfwm4 --compositor=on ;;
+    xfwm4) bg xfwm4 --compositor=on --sm-client-disable; sleep 1 ;;
+    i3)
+        printf '# i3 config file (v4)\nfont pango:monospace 8\nfor_window [title="^click-logger$"] floating enable, move position 600 380\n' >"$OUT/i3.conf"
+        bg i3 -c "$OUT/i3.conf"; sleep 1; bg picom --backend xrender --no-fading-openclose ;;
     none) bg picom --backend xrender --no-fading-openclose ;;
     *) echo "unknown WM $WM"; exit 2 ;;
-esac
-sleep 3
+esac >"$OUT/wm.log" 2>&1
+# Wait for the WM (and its compositor) to be up.
+for _ in $(seq 1 40); do
+    info=$("$EX/platform_info" 2>/dev/null)
+    if [ "$WM" = none ] || grep -q 'X11 WM: *[^ -]' <<<"$info"; then
+        grep -q 'X11 compositing: *yes' <<<"$info" && break
+    fi
+    sleep 0.5
+done
+sleep 1
 echo "-- detected:"
 "$EX/platform_info" | sed 's/^/   /'
 
 # The "desktop" (like a file manager's icon window) and a normal window.
-if [ "$WM" != none ]; then
+# Tiling WMs and no WM: the root window (with its pixmap) is the desktop.
+case $WM in none | i3) DESKTOP_WIN=0 ;; *) DESKTOP_WIN=1 ;; esac
+if [ "$DESKTOP_WIN" = 1 ]; then
     bg "$EX/x11_click_logger" 0 0 1280 720 "$BG" desktop >"$OUT/desk.log"
 fi
 # The normal window overlaps the ring (centre 640,594, radius ~80 px).
@@ -121,11 +134,18 @@ from PIL import Image
 im = Image.open(sys.argv[1]).convert('RGB'); bg = int(sys.argv[2], 16)
 bgc = (bg >> 16, (bg >> 8) & 255, bg & 255)
 row = [im.getpixel((x, 594)) for x in range(470, 600)]
-# Soft glow: many distinct colours between background and ring.
-partial = [p for p in row if p != bgc and max(p) < 250]
-sys.exit(0 if len(set(partial)) > 10 else 1)
+# Soft glow: many distinct colours between background and ring, and the
+# faintest ones are close to the background (blended), not to black
+# (which is what an uncomposited premultiplied buffer shows).
+partial = sorted({p for p in row if p != bgc}, key=lambda p: sum(abs(a - b) for a, b in zip(p, bgc)))
+faint = partial[:8]
+ok = len(partial) > 10 and all(sum(abs(a - b) for a, b in zip(p, bgc)) <= 24 for p in faint)
+sys.exit(0 if ok else 1)
 EOF
-if [ "$WM" != none ]; then
+if [ "$WM" = i3 ]; then
+    check "i3: override-redirect, lowered below the floating window" near "$(pixel "$OUT/bottom.png" 640 516)" 996633 2
+fi
+if [ "$DESKTOP_WIN" = 1 ]; then
     check "normal window stays above the overlay (ring hidden under it)" near "$(pixel "$OUT/bottom.png" 640 516)" 996633 2
     STATE=$(xprop -id "$WID" _NET_WM_STATE)
     echo "   $STATE"
@@ -169,7 +189,7 @@ fi
 stop_ring
 
 # ------------------------------------------------------- negative control
-if [ "$WM" != none ]; then
+if [ "$DESKTOP_WIN" = 1 ]; then
     LOG=noclick
     ring --no-click-through
     before=$(clicks "$OUT/desk.log")
@@ -206,6 +226,55 @@ if [ "$WM" = none ]; then
     check "override-redirect: lowered below the normal window" near "$(pixel "$OUT/orbottom.png" 640 516)" 996633 2
     check "override-redirect without a WM" bash -c "xwininfo -id $(overlay_id) | grep -q 'Override Redirect State: yes'"
     stop_ring
+fi
+
+# ------------------------------------------------------- window / full-screen
+cursor_visible() { # 0 when the cursor image under the pointer has any opaque pixel
+    python3 - <<'EOF2'
+import sys
+from Xlib import display
+from Xlib.ext import xfixes  # noqa: F401 (registers the extension)
+d = display.Display()
+d.xfixes_query_version()
+img = d.xfixes_get_cursor_image(d.screen().root)
+sys.exit(0 if any((p >> 24) & 0xFF for p in img.cursor_image) else 1)
+EOF2
+}
+cursor_hidden() { ! cursor_visible; }
+if [ "$WM" != none ]; then
+    LOG=window
+    RUST_LOG=info "$EX/ring" --mode window --fps 20 >"$OUT/window.log" 2>"$OUT/window.err" &
+    RING=$!; PIDS+=($RING)
+    wait_for "$OUT/window.log" "EVENT ready" 20
+    sleep 1.5
+    if [ "$WM" = i3 ]; then
+        check "window mode (tiled by i3)" grep -q "ready id=.*mode=Window transparent=false" "$OUT/window.log"
+    else
+        check "window mode: 960x540 window" grep -q "ready id=.* size=960x540 .*mode=Window transparent=false" "$OUT/window.log"
+    fi
+    W=$(xdotool search --name 'Sonolux \(demo\)' | head -1)
+    xdotool windowactivate --sync "$W" 2>/dev/null; sleep 0.5
+    xdotool key f; sleep 1.5
+    check "key F delivered" grep -q "key=F$" "$OUT/window.log"
+    check "F toggles full-screen (1280x720)" bash -c "grep -q 'fullscreen=true' '$OUT/window.log' && grep -q 'resized id=.* size=1280x720' '$OUT/window.log'"
+    xdotool mousemove 640 360; sleep 0.3; xdotool mousemove 650 370; sleep 0.5
+    check "pointer visible after motion in full-screen" cursor_visible
+    sleep 2.6
+    check "pointer hidden after 2 s without motion" cursor_hidden
+    xdotool mousemove 600 300; sleep 0.5
+    check "pointer shown again on motion" cursor_visible
+    xdotool click --repeat 2 --delay 80 1; sleep 1.5
+    check "double-click leaves full-screen" grep -q "fullscreen=false" "$OUT/window.log"
+    xdotool key F11; sleep 1.5
+    check "F11 enters full-screen" bash -c "[ \$(grep -c 'fullscreen=true' '$OUT/window.log') -ge 2 ]"
+    xdotool key Escape; sleep 1.5
+    check "Escape leaves full-screen" bash -c "[ \$(grep -c 'fullscreen=false' '$OUT/window.log') -ge 2 ]"
+    xdotool key 7 q; sleep 1.5
+    check "digit key delivered" grep -q "key=Digit(7)" "$OUT/window.log"
+    check "Q quits cleanly (surface closed, loop exited)" bash -c "grep -q 'EVENT closed' '$OUT/window.log' && grep -q 'EVENT exit' '$OUT/window.log'"
+    LOG=fullscreen
+    RUST_LOG=info "$EX/ring" --mode fullscreen --fps 20 --seconds 4 >"$OUT/fullscreen.log" 2>"$OUT/fullscreen.err"
+    check "full-screen mode covers the output" bash -c "grep -qE '(ready|resized) id=.* size=1280x720' '$OUT/fullscreen.log'"
 fi
 
 echo "== $WM: $PASS passed, $FAIL failed (artifacts in $OUT)"

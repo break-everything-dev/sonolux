@@ -37,6 +37,7 @@ x11rb::atom_manager! {
         _NET_WM_STATE_FULLSCREEN,
         _NET_WM_STATE_BELOW,
         _NET_WM_STATE_ABOVE,
+        _NET_WM_STATE_DEMANDS_ATTENTION,
         _NET_WM_STATE_STICKY,
         _NET_WM_STATE_SKIP_TASKBAR,
         _NET_WM_STATE_SKIP_PAGER,
@@ -268,6 +269,9 @@ impl X11Helper {
             self.send_root_message(win, a._NET_WM_STATE, data)?;
         }
         self.send_root_message(win, a._NET_WM_DESKTOP, [0xFFFF_FFFF, 1, 0, 0, 0])?;
+        // KWin's focus-stealing prevention flags windows whose map-and-raise
+        // it refused; a visualizer never needs attention.
+        self.send_root_message(win, a._NET_WM_STATE, [0, a._NET_WM_STATE_DEMANDS_ATTENTION, 0, 1, 0])?;
         self.conn.flush().map_err(PlatformError::x11)
     }
 

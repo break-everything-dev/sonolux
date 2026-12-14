@@ -21,7 +21,6 @@ impl TexFormat {
     pub const RGBA8: Self = Self { internal: glow::RGBA8, format: glow::RGBA, ty: glow::UNSIGNED_BYTE };
     pub const RGBA16F: Self = Self { internal: glow::RGBA16F, format: glow::RGBA, ty: glow::HALF_FLOAT };
     pub const RGBA32F: Self = Self { internal: glow::RGBA32F, format: glow::RGBA, ty: glow::FLOAT };
-    pub const RG32F: Self = Self { internal: glow::RG32F, format: glow::RG, ty: glow::FLOAT };
     pub const R16F: Self = Self { internal: glow::R16F, format: glow::RED, ty: glow::HALF_FLOAT };
 }
 

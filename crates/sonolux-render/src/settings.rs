@@ -31,7 +31,15 @@ pub struct RenderSettings {
     /// Seed for `uSeed` and other random choices. `None` = random per run;
     /// set it for reproducible output (tests, previews, video export).
     pub seed: Option<u64>,
+    /// Re-activate the active preset (a soft cross-fade into a fresh copy,
+    /// parameters and `uSeed` kept) once its `uTime` or `uMusicTime` reaches
+    /// this, so the f32 times stay precise (about 1 ms at 3 hours) in very
+    /// long sessions. Default [`DEFAULT_REFRESH_AFTER`]; zero disables it.
+    pub refresh_after: Duration,
 }
+
+/// Default for [`RenderSettings::refresh_after`]: 3 hours.
+pub const DEFAULT_REFRESH_AFTER: Duration = Duration::from_secs(3 * 3600);
 
 impl Default for RenderSettings {
     fn default() -> Self {
@@ -49,13 +57,17 @@ impl RenderSettings {
     /// Settings from the `[render]` section.
     pub fn from_render_config(cfg: &RenderConfig) -> Self {
         Self {
-            render_scale: cfg.render_scale.clamp(0.1, 2.0),
+            render_scale: finite_or(cfg.render_scale, 1.0).clamp(0.1, 2.0),
             post: cfg.post.clone(),
             palette: PaletteSelector::from_config_str(&cfg.palette),
-            transition: Duration::from_secs_f32(cfg.transition_secs.clamp(0.0, 60.0)),
+            // Non-finite values from a hand-edited file must not panic or
+            // poison the renderer (the config validator is the main gate).
+            transition: Duration::try_from_secs_f32(cfg.transition_secs.clamp(0.0, 60.0))
+                .unwrap_or(Duration::ZERO),
             osd: cfg.osd,
             param_overrides: BTreeMap::new(),
             seed: None,
+            refresh_after: DEFAULT_REFRESH_AFTER,
         }
     }
 
@@ -67,8 +79,9 @@ impl RenderSettings {
 
     /// Effective post-processing values for a preset.
     pub(crate) fn resolve_post(&self, defaults: &PresetDefaults) -> PostValues {
-        let pick =
-            |global: Option<f32>, preset: Option<f32>| global.or(preset).unwrap_or(0.0).clamp(0.0, 4.0);
+        let pick = |global: Option<f32>, preset: Option<f32>| {
+            finite_or(global.or(preset).unwrap_or(0.0), 0.0).clamp(0.0, 4.0)
+        };
         PostValues {
             bloom: pick(self.post.bloom, defaults.bloom),
             vignette: pick(self.post.vignette, defaults.vignette).min(1.0),
@@ -81,6 +94,14 @@ impl RenderSettings {
                 1.0
             },
         }
+    }
+}
+
+fn finite_or(x: f32, default: f32) -> f32 {
+    if x.is_finite() {
+        x
+    } else {
+        default
     }
 }
 
@@ -120,6 +141,19 @@ mod tests {
         assert_eq!((v.bloom, v.vignette, v.grain), (0.7, 0.3, 0.0));
         s.post.bloom = Some(0.0);
         assert_eq!(s.resolve_post(&defaults).bloom, 0.0);
+    }
+
+    #[test]
+    fn non_finite_transition_does_not_panic() {
+        for v in [f32::NAN, f32::INFINITY, -1.0] {
+            let cfg = RenderConfig { transition_secs: v, render_scale: v, ..RenderConfig::default() };
+            let s = RenderSettings::from_render_config(&cfg);
+            assert!(s.transition <= Duration::from_secs(60), "{v}");
+            assert!((0.1..=2.0).contains(&s.render_scale), "{v}");
+        }
+        let mut s = RenderSettings::default();
+        s.post.bloom = Some(f32::NAN);
+        assert_eq!(s.resolve_post(&PresetDefaults::default()).bloom, 0.0);
     }
 
     #[test]

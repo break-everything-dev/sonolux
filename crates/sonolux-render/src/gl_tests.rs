@@ -330,6 +330,36 @@ fn repeat_runs_a_pass_n_times_with_ping_pong() {
 }
 
 #[test]
+fn long_running_presets_refresh_and_music_rate_is_measured() {
+    let manifest = "id = \"clock\"\nname = \"Clock\"\ndescription = \"d\"\n\
+                    [[param]]\nid = \"k\"\nlabel = \"K\"\nkind = \"float\"\ndefault = 1.0\nmax = 9.0\n\
+                    [[pass]]\nfragment = \"main.frag\"\n";
+    let files = BTreeMap::from([(
+        "main.frag".to_owned(),
+        "void main() { fragColor = vec4(uTime, uMusicRate, p_k, 1.0); }\n".to_owned(),
+    )]);
+    let mut lib = PresetLibrary::empty();
+    lib.insert(Preset::from_parts("clock", manifest, files, PresetOrigin::Builtin).unwrap());
+    let Some(mut off) = offline(lib) else { return };
+    let mut s = off.renderer().settings().clone();
+    s.refresh_after = Duration::from_secs(1);
+    off.renderer().set_settings(s);
+    off.renderer().set_preset("clock", Transition::Cut).unwrap();
+    off.renderer().set_param("k", ParamValue::Float(3.0)).unwrap();
+    // synth_frame's music time runs at 1.2x, so uMusicTime reaches 1 s first.
+    run(&mut off, 0, 45, false);
+    let scene = off.renderer().read_scene();
+    assert!((scene[1] - 1.2).abs() < 0.01, "uMusicRate = {}", scene[1]);
+    assert!(!off.renderer().in_transition());
+    run(&mut off, 45, 60, false);
+    assert!(off.renderer().in_transition(), "refreshed after 1 s of music time");
+    assert_eq!(off.renderer().current_preset(), "clock");
+    let scene = off.renderer().read_scene();
+    assert!(scene[0] < 0.25, "the fresh copy's uTime restarted: {}", scene[0]);
+    assert_eq!(scene[2], 3.0, "parameters are kept");
+}
+
+#[test]
 fn present_shows_the_last_frame_without_advancing() {
     let mut lib = builtin();
     lib.insert(feedback_library().get("feedback").unwrap().as_ref().clone());

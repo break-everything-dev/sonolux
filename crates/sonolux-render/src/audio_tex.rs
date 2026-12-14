@@ -3,7 +3,7 @@
 //! | Sampler     | Size      | Format  | Contents                                  |
 //! |-------------|-----------|---------|-------------------------------------------|
 //! | `uSpectrum` | 512 x 1   | RGBA32F | mono, left, right, peak                   |
-//! | `uWaveform` | 1024 x 1  | RG32F   | left, right                               |
+//! | `uWaveform` | 1024 x 1  | RGBA32F | left, right, high-passed left and right   |
 //! | `uHistory`  | 512 x 256 | R16F    | mono spectrum ring buffer (`uHistoryHead`) |
 //! | `uPalette`  | 256 x 1   | RGBA8   | palette gradient                          |
 //!
@@ -23,6 +23,51 @@ const HISTORY_RATE_HZ: f64 = 60.0;
 /// Number of texels in the palette lookup texture.
 pub(crate) const PALETTE_TEXELS: usize = 256;
 
+/// Half-width of each of the two box blurs whose result the waveform's
+/// high-passed channels subtract. Together they make a triangular low-pass
+/// (sigma about 25 samples), so the high-pass keeps roughly what lies
+/// above 250 Hz at 48 kHz: bass no longer pushes the trace off-centre.
+const HIGH_PASS_RADIUS: usize = 30;
+
+/// Scratch space for the waveform high-pass (allocated once).
+#[derive(Debug)]
+struct HighPass {
+    prefix: Vec<f64>,
+    a: Vec<f32>,
+    b: Vec<f32>,
+}
+
+impl HighPass {
+    fn new(n: usize) -> Self {
+        Self { prefix: vec![0.0; n + 1], a: vec![0.0; n], b: vec![0.0; n] }
+    }
+
+    /// `src` minus its triangular local mean, through `out(i, value)`.
+    fn run(&mut self, src: &[f32], mut out: impl FnMut(usize, f32)) {
+        let n = src.len().min(self.a.len());
+        box_mean(&src[..n], &mut self.a[..n], &mut self.prefix);
+        box_mean(&self.a[..n], &mut self.b[..n], &mut self.prefix);
+        for (i, (&x, &m)) in src.iter().zip(&self.b[..n]).enumerate() {
+            out(i, x - m);
+        }
+    }
+}
+
+/// Centred moving average of half-width [`HIGH_PASS_RADIUS`] (shorter at
+/// the ends), via prefix sums: O(n), no allocation.
+fn box_mean(src: &[f32], dst: &mut [f32], prefix: &mut [f64]) {
+    let n = src.len();
+    prefix[0] = 0.0;
+    for (i, &x) in src.iter().enumerate() {
+        prefix[i + 1] = prefix[i] + f64::from(x);
+    }
+    for (i, d) in dst.iter_mut().enumerate().take(n) {
+        let lo = i.saturating_sub(HIGH_PASS_RADIUS);
+        let hi = (i + HIGH_PASS_RADIUS + 1).min(n);
+        *d = ((prefix[hi] - prefix[lo]) / (hi - lo) as f64) as f32;
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct AudioTextures {
     spectrum: glow::Texture,
@@ -31,6 +76,7 @@ pub(crate) struct AudioTextures {
     palette: glow::Texture,
     spectrum_staging: Vec<f32>,
     waveform_staging: Vec<f32>,
+    high_pass: HighPass,
     /// Row index of the newest history row.
     history_head: usize,
     /// Fractional rows owed to the history (time-based advance).
@@ -41,7 +87,7 @@ impl AudioTextures {
     pub fn new(gl: &glow::Context) -> Result<Self, RenderError> {
         let linear = Sampling::LINEAR_CLAMP;
         let spectrum = create_texture(gl, SPECTRUM_BINS as u32, 1, TexFormat::RGBA32F, linear)?;
-        let waveform = create_texture(gl, WAVEFORM_SAMPLES as u32, 1, TexFormat::RG32F, linear)?;
+        let waveform = create_texture(gl, WAVEFORM_SAMPLES as u32, 1, TexFormat::RGBA32F, linear)?;
         // Repeat vertically so linear filtering wraps around the ring buffer.
         let history = create_texture(
             gl,
@@ -57,7 +103,8 @@ impl AudioTextures {
             history,
             palette,
             spectrum_staging: vec![0.0; SPECTRUM_BINS * 4],
-            waveform_staging: vec![0.0; WAVEFORM_SAMPLES * 2],
+            waveform_staging: vec![0.0; WAVEFORM_SAMPLES * 4],
+            high_pass: HighPass::new(WAVEFORM_SAMPLES),
             history_head: 0,
             history_accum: 0.0,
         };
@@ -78,8 +125,17 @@ impl AudioTextures {
             }
         }
         for i in 0..WAVEFORM_SAMPLES {
-            self.waveform_staging[i * 2] = sanitize(frame.waveform_left.get(i).copied().unwrap_or(0.0));
-            self.waveform_staging[i * 2 + 1] = sanitize(frame.waveform_right.get(i).copied().unwrap_or(0.0));
+            self.waveform_staging[i * 4] = sanitize(frame.waveform_left.get(i).copied().unwrap_or(0.0));
+            self.waveform_staging[i * 4 + 1] = sanitize(frame.waveform_right.get(i).copied().unwrap_or(0.0));
+        }
+        // b, a: high-passed copies of r, g (computed from the sanitised values).
+        for channel in 0..2 {
+            let staging = &mut self.waveform_staging;
+            let mut src = [0.0_f32; WAVEFORM_SAMPLES];
+            for (i, v) in src.iter_mut().enumerate() {
+                *v = staging[i * 4 + channel];
+            }
+            self.high_pass.run(&src, |i, v| staging[i * 4 + 2 + channel] = v);
         }
         self.upload_spectrum(gl);
         self.upload_waveform(gl);
@@ -143,7 +199,7 @@ impl AudioTextures {
     }
 
     fn upload_waveform(&self, gl: &glow::Context) {
-        upload_row(gl, self.waveform, 0, WAVEFORM_SAMPLES, glow::RG, &self.waveform_staging);
+        upload_row(gl, self.waveform, 0, WAVEFORM_SAMPLES, glow::RGBA, &self.waveform_staging);
     }
 
     fn upload_history_row(&self, gl: &glow::Context) {
@@ -190,5 +246,33 @@ fn upload_row(gl: &glow::Context, tex: glow::Texture, row: usize, width: usize, 
             glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(data))),
         );
         gl.bind_texture(glow::TEXTURE_2D, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn high_pass(src: &[f32]) -> Vec<f32> {
+        let mut hp = HighPass::new(src.len());
+        let mut out = vec![0.0; src.len()];
+        hp.run(src, |i, v| out[i] = v);
+        out
+    }
+
+    #[test]
+    fn high_pass_removes_dc_and_bass_keeps_highs() {
+        let n = WAVEFORM_SAMPLES;
+        let dc = high_pass(&vec![0.7; n]);
+        assert!(dc.iter().all(|v| v.abs() < 1e-5), "DC removed");
+        let sine = |period: f32| -> Vec<f32> {
+            (0..n).map(|i| (i as f32 / period * std::f32::consts::TAU).sin()).collect()
+        };
+        let rms = |v: &[f32]| (v[64..n - 64].iter().map(|x| x * x).sum::<f32>() / (n - 128) as f32).sqrt();
+        // 48 kHz: a 60 Hz bass is a period of 800 samples, 4 kHz is 12.
+        let bass = rms(&high_pass(&sine(800.0)));
+        let high = rms(&high_pass(&sine(12.0)));
+        assert!(bass < 0.05, "bass mostly removed: {bass}");
+        assert!(high > 0.65, "highs kept: {high}");
     }
 }

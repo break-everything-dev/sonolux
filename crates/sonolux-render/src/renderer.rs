@@ -1,6 +1,7 @@
 //! The [`Renderer`]: one per GL surface.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use glow::HasContext;
 use sonolux_core::audio::AudioFrame;
@@ -8,6 +9,7 @@ use sonolux_core::preset::{ParamValue, PresetLibrary};
 
 use crate::audio_tex::AudioTextures;
 use crate::gl_util::{clear_bound, take_error};
+use crate::osd::Osd;
 use crate::palette::{splitmix, PaletteSelector, PaletteState};
 use crate::post::{CompositeParams, Post, SceneRef};
 use crate::runtime::{FrameCommon, PresetRuntime};
@@ -59,6 +61,7 @@ pub struct Renderer {
     audio: AudioTextures,
     palette: PaletteState,
     post: Post,
+    osd: Osd,
     current: Option<PresetRuntime>,
     outgoing: Option<Outgoing>,
     /// Internal (render-scale) size of the preset outputs.
@@ -103,6 +106,7 @@ impl Renderer {
         let ubo = FrameUbo::new(&gl)?;
         let audio = AudioTextures::new(&gl)?;
         let post = Post::new(&gl)?;
+        let osd = Osd::new(&gl)?;
         let mut palette = PaletteState::new(settings.palette.clone(), splitmix(seed ^ 0xa11e));
         palette.set_selector(settings.palette.clone(), &library, 0.0);
         if let Some(e) = take_error(&gl) {
@@ -117,6 +121,7 @@ impl Renderer {
             audio,
             palette,
             post,
+            osd,
             current: None,
             outgoing: None,
             size: (0, 0),
@@ -220,6 +225,27 @@ impl Renderer {
         self.palette.selector()
     }
 
+    /// Show `title` (and a smaller `subtitle`) in the bottom-left corner for
+    /// `duration`, fading in and out. Does nothing when the `osd` setting is
+    /// off. A new message replaces the current one.
+    pub fn show_osd(&mut self, title: &str, subtitle: &str, duration: Duration) {
+        if self.settings.osd && !self.destroyed {
+            self.osd.show(&self.gl, title, subtitle, duration.as_secs_f32());
+        }
+    }
+
+    /// Remove the on-screen message immediately.
+    pub fn hide_osd(&mut self) {
+        if !self.destroyed {
+            self.osd.hide(&self.gl);
+        }
+    }
+
+    /// True while an on-screen message is visible.
+    pub fn osd_visible(&self) -> bool {
+        self.osd.is_active()
+    }
+
     /// True while a preset transition is running.
     pub fn in_transition(&self) -> bool {
         self.outgoing.is_some()
@@ -321,6 +347,7 @@ impl Renderer {
         };
         let params = CompositeParams { post, opacity: info.opacity, transparent: info.transparent };
         let result = self.post.composite(gl, scene, &params, target, (info.width, info.height));
+        self.osd.draw(gl, delta, (info.width, info.height), info.opacity);
 
         if self.outgoing.as_ref().is_some_and(|o| o.progress() >= 1.0) {
             self.finish_transition();
@@ -331,8 +358,11 @@ impl Renderer {
             gl.bind_buffer_base(glow::UNIFORM_BUFFER, crate::ubo::FRAME_BINDING, None);
             gl.bind_framebuffer(glow::FRAMEBUFFER, target);
         }
-        if let Some(e) = take_error(gl) {
-            tracing::warn!("GL error 0x{e:x} while rendering {}", self.current_preset());
+        // glGetError forces a sync on threaded drivers: only when debugging.
+        if tracing::enabled!(tracing::Level::DEBUG) {
+            if let Some(e) = take_error(gl) {
+                tracing::debug!("GL error 0x{e:x} while rendering {}", self.current_preset());
+            }
         }
         result
     }
@@ -351,6 +381,7 @@ impl Renderer {
             c.destroy(&gl);
         }
         self.post.destroy(&gl);
+        self.osd.destroy(&gl);
         self.audio.delete(&gl);
         self.ubo.delete(&gl);
         // SAFETY: crate-wide GL contract (see gl_util).
@@ -360,6 +391,29 @@ impl Renderer {
     /// The GL context this renderer draws with.
     pub fn gl(&self) -> &Arc<glow::Context> {
         &self.gl
+    }
+
+    /// Read the active preset's HDR output (RGBA f32, bottom row first).
+    #[cfg(test)]
+    pub(crate) fn read_scene(&self) -> Vec<f32> {
+        let Some(cur) = &self.current else { return Vec::new() };
+        let t = cur.output();
+        let mut data = vec![0.0f32; (t.width * t.height * 4) as usize];
+        // SAFETY: test-only readback; `data` holds width * height RGBA f32.
+        unsafe {
+            self.gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(t.fbo));
+            self.gl.read_pixels(
+                0,
+                0,
+                t.width as i32,
+                t.height as i32,
+                glow::RGBA,
+                glow::FLOAT,
+                glow::PixelPackData::Slice(Some(bytemuck::cast_slice_mut(&mut data))),
+            );
+            self.gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
+        }
+        data
     }
 
     fn finish_transition(&mut self) {

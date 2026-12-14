@@ -228,6 +228,16 @@ if [ "$WM" = none ]; then
     stop_ring
 fi
 
+# --------------------------------------------------------------------- idle
+LOG=idle
+ring --idle-after 2
+sleep 3
+t0=$(awk '{print $14+$15}' "/proc/$RING/stat"); sleep 10; t1=$(awk '{print $14+$15}' "/proc/$RING/stat")
+echo "   idle: $((t1 - t0)) CPU ticks in 10 s"
+check "idle: <= 0.5 % CPU while idle" test $((t1 - t0)) -le 5
+check "idle: idle_tick called at the poll rate" grep -q 'idle_tick n=5' "$OUT/idle.log"
+stop_ring
+
 # ------------------------------------------------------- window / full-screen
 cursor_visible() { # 0 when the cursor image under the pointer has any opaque pixel
     python3 - <<'EOF2'

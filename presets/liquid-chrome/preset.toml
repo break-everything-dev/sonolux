@@ -1,0 +1,71 @@
+id = "liquid-chrome"
+name = "Liquid Chrome"
+description = "A blob of iridescent liquid metal, lit like a studio product shot. The bass swells it, the spectrum ripples its surface and beats send waves across it."
+category = "modern"
+tags = ["3d", "metal", "studio", "cinematic", "party"]
+transparent = false
+cost = "high"
+
+[defaults]
+palette = "cyberpunk"
+bloom = 0.7
+vignette = 0.4
+grain = 0.02
+
+[[param]]
+id = "speed"
+label = "Speed"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+step = 0.05
+description = "How fast the blobs orbit and morph"
+
+[[param]]
+id = "blobs"
+label = "Blobs"
+kind = "int"
+default = 5
+min = 2
+max = 7
+step = 1
+description = "Number of metaballs that merge into the liquid"
+
+[[param]]
+id = "iridescence"
+label = "Iridescence"
+kind = "float"
+default = 0.7
+min = 0.0
+max = 1.0
+step = 0.05
+description = "Thin-film rainbow tint on the metal (0 = plain chrome)"
+
+[[param]]
+id = "ripples"
+label = "Ripples"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How strongly the spectrum and beats ripple the surface"
+
+# The raymarched scene at half resolution; the output pass upsamples it.
+[[buffer]]
+id = "scene"
+scale = 0.5
+format = "rgba16f"
+filter = "linear"
+wrap = "clamp"
+
+[[pass]]
+name = "march"
+fragment = "march.frag"
+target = "scene"
+
+[[pass]]
+name = "output"
+fragment = "main.frag"
+inputs = ["scene"]

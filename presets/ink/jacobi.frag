@@ -1,6 +1,6 @@
 // Ink, one Jacobi iteration of the pressure Poisson equation
 // lap(p) = div(v), with closed walls (the pressure gradient across an edge
-// is zero). Run 12 times per frame, warm-started from last frame.
+// is zero). Run 12 times per frame (`repeat = 12`), warm-started from last frame.
 #include "ink.glsl"
 
 float pAt(ivec2 c) {

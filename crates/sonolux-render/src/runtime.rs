@@ -9,6 +9,8 @@
 //! * A pass that targets a buffer and also lists it in `inputs` reads the
 //!   previous contents and writes the other half of a ping-pong pair.
 //!   Passes that only write a buffer draw onto its current contents.
+//! * `repeat = N` runs a pass N times in a row, exactly like N consecutive
+//!   copies of it (so a ping-pong pass steps N times per frame).
 //! * Default clears happen once per frame, before the first pass that draws
 //!   into a target: the output and non-persistent buffers are cleared to
 //!   transparent black, persistent buffers are kept. An explicit `clear`
@@ -110,6 +112,10 @@ struct Pass {
     param_locations: Vec<Option<glow::UniformLocation>>,
     vertex_count_loc: Option<glow::UniformLocation>,
     instance_count_loc: Option<glow::UniformLocation>,
+    /// Runs per frame (`repeat`) and the uniforms telling the shader which run it is.
+    repeat: u32,
+    repeat_index_loc: Option<glow::UniformLocation>,
+    repeat_count_loc: Option<glow::UniformLocation>,
     /// Parameter version last uploaded to this program.
     uploaded_version: u64,
     /// UBO slot of the current frame.
@@ -242,7 +248,7 @@ impl PresetRuntime {
 
         let mut passes: Vec<Pass> = Vec::with_capacity(assembled.len());
         for pass in &assembled {
-            match Self::build_pass(gl, &preset, pass, &params) {
+            match Self::build_pass(gl, library, &preset, pass, &params) {
                 Ok(p) => passes.push(p),
                 Err(e) => {
                     // SAFETY: crate-wide GL contract (see gl_util).
@@ -293,6 +299,7 @@ impl PresetRuntime {
 
     fn build_pass(
         gl: &glow::Context,
+        library: &PresetLibrary,
         preset: &Preset,
         pass: &AssembledPass,
         params: &[Param],
@@ -302,7 +309,7 @@ impl PresetRuntime {
             preset: preset.id().to_owned(),
             pass: pass.label.clone(),
             file: file.to_owned(),
-            log,
+            log: log.clone() + &shader::compile_hints(library, preset, pass.index, &log),
         };
         let vs = compile_shader(gl, glow::VERTEX_SHADER, &pass.vertex.source)
             .map_err(|log| shader_err(pass.vertex.main_file(), pass.vertex.map_log(&log)))?;
@@ -378,6 +385,9 @@ impl PresetRuntime {
             param_locations: params.iter().map(|p| uniform(gl, program, &p.spec.uniform_name())).collect(),
             vertex_count_loc: uniform(gl, program, "uVertexCount"),
             instance_count_loc: uniform(gl, program, "uInstanceCount"),
+            repeat: spec.repeat.clamp(1, limits::MAX_REPEAT),
+            repeat_index_loc: uniform(gl, program, "uRepeatIndex"),
+            repeat_count_loc: uniform(gl, program, "uRepeatCount"),
             uploaded_version: 0,
             slot: 0,
         })
@@ -491,80 +501,86 @@ impl PresetRuntime {
                     continue;
                 }
             }
-            // Destination and default clear.
-            let dest = match pass.target {
-                None => {
-                    self.output.bind(gl);
-                    if !std::mem::replace(&mut output_touched, true) && pass.clear.is_none() {
-                        clear_bound(gl, [0.0; 4]);
-                    }
-                    None
-                }
-                Some(b) => {
-                    let buffer = &mut self.buffers[b];
-                    let t = if pass.reads_own_target { buffer.back() } else { buffer.front() };
-                    t.bind(gl);
-                    let first = !std::mem::replace(&mut buffer.touched, true);
-                    if first && !buffer.spec.persistent && pass.clear.is_none() {
-                        clear_bound(gl, [0.0; 4]);
-                    }
-                    Some(b)
-                }
-            };
-            if let Some(c) = pass.clear {
-                clear_bound(gl, c);
-            }
-            for (i, &input) in pass.inputs.iter().enumerate() {
-                let tex = self.buffers[input].front().tex;
-                bind_texture_unit(gl, FIRST_INPUT_UNIT + i as u32, Some(tex));
-            }
-            apply_blend(gl, pass.blend);
-            let instances = match pass.instances {
-                Instances::Fixed(n) => n,
-                Instances::Param(i) => match self.params[i].uniform {
-                    UniformValue::Int(n) => n.clamp(0, max_instances(pass.vertices)),
-                    _ => 1,
-                },
-            };
-            // SAFETY: crate-wide GL contract (see gl_util).
-            unsafe {
-                gl.use_program(Some(pass.program));
-                ubo.bind(gl, pass.slot);
-                if pass.uploaded_version != self.params_version {
-                    for (param, loc) in self.params.iter().zip(&pass.param_locations) {
-                        let Some(loc) = loc.as_ref() else { continue };
-                        match param.uniform {
-                            UniformValue::Float(x) => gl.uniform_1_f32(Some(loc), x),
-                            UniformValue::Int(x) => gl.uniform_1_i32(Some(loc), x),
-                            UniformValue::Bool(b) => gl.uniform_1_i32(Some(loc), i32::from(b)),
-                            UniformValue::Vec3(v) => gl.uniform_3_f32(Some(loc), v[0], v[1], v[2]),
+            // `repeat = N` runs the pass N times in a row, exactly as N
+            // copies of it would (ping-pong between runs).
+            for run in 0..pass.repeat {
+                // Destination and default clear.
+                let dest = match pass.target {
+                    None => {
+                        self.output.bind(gl);
+                        if !std::mem::replace(&mut output_touched, true) && pass.clear.is_none() {
+                            clear_bound(gl, [0.0; 4]);
                         }
+                        None
                     }
-                    pass.uploaded_version = self.params_version;
+                    Some(b) => {
+                        let buffer = &mut self.buffers[b];
+                        let t = if pass.reads_own_target { buffer.back() } else { buffer.front() };
+                        t.bind(gl);
+                        let first = !std::mem::replace(&mut buffer.touched, true);
+                        if first && !buffer.spec.persistent && pass.clear.is_none() {
+                            clear_bound(gl, [0.0; 4]);
+                        }
+                        Some(b)
+                    }
+                };
+                if let Some(c) = pass.clear {
+                    clear_bound(gl, c);
                 }
-                gl.uniform_1_i32(pass.vertex_count_loc.as_ref(), pass.vertices);
-                gl.uniform_1_i32(pass.instance_count_loc.as_ref(), instances);
-                let points = pass.mode == glow::POINTS;
-                if points {
-                    gl.enable(glow::PROGRAM_POINT_SIZE);
+                for (i, &input) in pass.inputs.iter().enumerate() {
+                    let tex = self.buffers[input].front().tex;
+                    bind_texture_unit(gl, FIRST_INPUT_UNIT + i as u32, Some(tex));
                 }
-                if instances > 0 && pass.vertices > 0 {
-                    gl.draw_arrays_instanced(pass.mode, 0, pass.vertices, instances);
+                apply_blend(gl, pass.blend);
+                let instances = match pass.instances {
+                    Instances::Fixed(n) => n,
+                    Instances::Param(i) => match self.params[i].uniform {
+                        UniformValue::Int(n) => n.clamp(0, max_instances(pass.vertices)),
+                        _ => 1,
+                    },
+                };
+                // SAFETY: crate-wide GL contract (see gl_util).
+                unsafe {
+                    gl.use_program(Some(pass.program));
+                    ubo.bind(gl, pass.slot);
+                    if pass.uploaded_version != self.params_version {
+                        for (param, loc) in self.params.iter().zip(&pass.param_locations) {
+                            let Some(loc) = loc.as_ref() else { continue };
+                            match param.uniform {
+                                UniformValue::Float(x) => gl.uniform_1_f32(Some(loc), x),
+                                UniformValue::Int(x) => gl.uniform_1_i32(Some(loc), x),
+                                UniformValue::Bool(b) => gl.uniform_1_i32(Some(loc), i32::from(b)),
+                                UniformValue::Vec3(v) => gl.uniform_3_f32(Some(loc), v[0], v[1], v[2]),
+                            }
+                        }
+                        pass.uploaded_version = self.params_version;
+                    }
+                    gl.uniform_1_i32(pass.vertex_count_loc.as_ref(), pass.vertices);
+                    gl.uniform_1_i32(pass.instance_count_loc.as_ref(), instances);
+                    gl.uniform_1_i32(pass.repeat_index_loc.as_ref(), run as i32);
+                    gl.uniform_1_i32(pass.repeat_count_loc.as_ref(), pass.repeat as i32);
+                    let points = pass.mode == glow::POINTS;
+                    if points {
+                        gl.enable(glow::PROGRAM_POINT_SIZE);
+                    }
+                    if instances > 0 && pass.vertices > 0 {
+                        gl.draw_arrays_instanced(pass.mode, 0, pass.vertices, instances);
+                    }
+                    if points {
+                        gl.disable(glow::PROGRAM_POINT_SIZE);
+                    }
                 }
-                if points {
-                    gl.disable(glow::PROGRAM_POINT_SIZE);
+                if tracing::enabled!(tracing::Level::TRACE) {
+                    // Per-pass error checks can stall some drivers; trace only.
+                    if let Some(e) = crate::gl_util::take_error(gl) {
+                        tracing::trace!("{}: GL error 0x{e:x} in pass {}", self.preset.id(), pass.label);
+                    }
                 }
-            }
-            if tracing::enabled!(tracing::Level::TRACE) {
-                // Per-pass error checks can stall some drivers; trace only.
-                if let Some(e) = crate::gl_util::take_error(gl) {
-                    tracing::trace!("{}: GL error 0x{e:x} in pass {}", self.preset.id(), pass.label);
-                }
-            }
-            if let Some(b) = dest {
-                if pass.reads_own_target {
-                    let buffer = &mut self.buffers[b];
-                    buffer.front = (buffer.front + 1) % buffer.targets.len();
+                if let Some(b) = dest {
+                    if pass.reads_own_target {
+                        let buffer = &mut self.buffers[b];
+                        buffer.front = (buffer.front + 1) % buffer.targets.len();
+                    }
                 }
             }
         }

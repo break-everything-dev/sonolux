@@ -62,53 +62,13 @@ filter = "linear"
 wrap = "repeat"
 persistent = true
 
+# Eight Gray-Scott steps per frame (ping-pong between runs).
 [[pass]]
-name = "react-1"
+name = "react"
 fragment = "react.frag"
 target = "rd"
 inputs = ["rd"]
-
-[[pass]]
-name = "react-2"
-fragment = "react.frag"
-target = "rd"
-inputs = ["rd"]
-
-[[pass]]
-name = "react-3"
-fragment = "react.frag"
-target = "rd"
-inputs = ["rd"]
-
-[[pass]]
-name = "react-4"
-fragment = "react.frag"
-target = "rd"
-inputs = ["rd"]
-
-[[pass]]
-name = "react-5"
-fragment = "react.frag"
-target = "rd"
-inputs = ["rd"]
-
-[[pass]]
-name = "react-6"
-fragment = "react.frag"
-target = "rd"
-inputs = ["rd"]
-
-[[pass]]
-name = "react-7"
-fragment = "react.frag"
-target = "rd"
-inputs = ["rd"]
-
-[[pass]]
-name = "react-8"
-fragment = "react.frag"
-target = "rd"
-inputs = ["rd"]
+repeat = 8
 
 [[pass]]
 name = "composite"

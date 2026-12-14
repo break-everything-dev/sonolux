@@ -249,6 +249,40 @@ fn edit(global: &GlobalArgs, path: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// The examples users copy from (the `config init` template, with its
+    /// commented examples switched on, and the manual's full example) must
+    /// be valid and only use keys, presets and parameters that exist.
+    #[test]
+    fn example_configs_are_valid() {
+        let library = PresetLibrary::builtin();
+        let uncommented: String = TEMPLATE
+            .lines()
+            .map(|l| l.strip_prefix("# ").filter(|rest| looks_like_toml(rest)).unwrap_or(l))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let manual = include_str!("../../../../docs/_static/example-config.toml");
+        for (name, text) in
+            [("template", TEMPLATE), ("template, examples on", &uncommented), ("manual", manual)]
+        {
+            let (cfg, unknown) = parse_with_unknown_keys(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(unknown.is_empty(), "{name}: unknown keys {unknown:?}");
+            assert!(cfg.problems().is_empty(), "{name}: {:?}", cfg.problems());
+            let warnings = reference_warnings(&cfg, &library);
+            assert!(warnings.is_empty(), "{name}: {warnings:?}");
+        }
+        assert!(uncommented.contains("\nbars = 96"), "the examples were switched on");
+    }
+
+    /// A commented line that is TOML (a table header or `key = value`),
+    /// rather than prose.
+    fn looks_like_toml(line: &str) -> bool {
+        let line = line.trim();
+        (line.starts_with('[') && line.ends_with(']'))
+            || line.split_once(" = ").is_some_and(|(k, _)| {
+                !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            })
+    }
+
     #[test]
     fn template_parses_to_the_defaults() {
         let (cfg, unknown) = parse_with_unknown_keys(TEMPLATE).unwrap();

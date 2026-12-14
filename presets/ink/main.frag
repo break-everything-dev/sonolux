@@ -1,9 +1,33 @@
-// Ink, composite: milky water lit from above, tinted by the palette's
+// Ink, composite. The "paper" look: milky water lit from above, tinted by the palette's
 // light end, with soft light shafts that shimmer with the treble. The ink
 // absorbs the light passing through it (Beer-Lambert), so overlapping inks
 // mix subtractively into deep, rich tones, and thick ink is shaded on its
 // lower side for a little volume.
 #include "ink.glsl"
+
+// Dark water (the default): deep water in the palette's darkest tone with
+// faint light shafts, and the ink glowing in it. The glow is tone-mapped on
+// its brightest channel so dense ink keeps its colour instead of going
+// white, and thick ink is a little brighter on its upper side.
+vec3 darkWater(vec2 p, vec3 ink, float above, float below) {
+    float depth = 0.5 - 0.5 * p.y;
+    vec3 deep = palette(0.0);
+    deep *= 0.012 / max(luma(deep), 0.002);
+    vec3 col = deep * mix(1.6, 0.6, depth);
+    float t = uTime * 0.12;
+    float sx = p.x + 0.35 * p.y;
+    float shafts = (0.5 + 0.5 * sin(sx * 5.0 + t)) * (0.5 + 0.5 * sin(sx * 9.0 - 1.7 * t + 1.0));
+    vec3 shaftCol = palette(0.15);
+    shaftCol *= 0.02 / max(luma(shaftCol), 0.002);
+    col += shaftCol * shafts * (1.0 - depth) * (0.6 + 0.6 * uTreble * (1.0 - uSilence));
+
+    float m = max(ink.r, max(ink.g, ink.b));
+    vec3 glow = ink * ((1.0 - exp(-m * 2.4)) / max(m, 1e-4));
+    glow *= 1.0 + 0.25 * clamp(above - below, 0.0, 1.0);
+    // Ink hides the water behind it a little.
+    col *= exp(-m * 0.8);
+    return col + glow * mix(1.0, 0.75, uSilence);
+}
 
 void main() {
     vec2 p = uvToP(vUv);
@@ -11,6 +35,10 @@ void main() {
     vec2 px = 1.5 / vec2(textureSize(dye, 0));
     float below = dot(texture(dye, vUv - vec2(0.0, px.y)).rgb, vec3(1.0 / 3.0));
     float above = dot(texture(dye, vUv + vec2(0.0, px.y)).rgb, vec3(1.0 / 3.0));
+    if (!p_paper) {
+        fragColor = vec4(darkWater(p, ink, above, below), 1.0);
+        return;
+    }
 
     // Water: bright at the top, deep below, tinted by the palette.
     vec3 tint = palette(0.9);

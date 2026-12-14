@@ -112,7 +112,7 @@ list_files() {
         "$D/share/zsh/site-functions/_sonolux" \
         "$D/share/fish/vendor_completions.d/sonolux.fish" \
         "$D/share/doc/sonolux/LICENSE" "$D/share/doc/sonolux/THIRD_PARTY.md" \
-        "$D/share/doc/sonolux/README.md"; do
+        "$D/share/doc/sonolux/THIRD_PARTY_LICENSES.txt" "$D/share/doc/sonolux/README.md"; do
         printf '%s\n' "$f"
     done
     for f in "$root"/data/icons/hicolor/*/apps/*; do
@@ -230,6 +230,26 @@ fi
 put 644 "$root/LICENSE" "$D/share/doc/sonolux/LICENSE"
 put 644 "$root/THIRD_PARTY.md" "$D/share/doc/sonolux/THIRD_PARTY.md"
 put 644 "$root/README.md" "$D/share/doc/sonolux/README.md"
+
+# The licences of every crate linked into the binaries (MIT, BSD, ... require
+# their notices to travel with binary copies). Generated from Cargo's
+# metadata and the crates' own licence files; packagers without Python can
+# run tools/third_party_licenses.py elsewhere and put the result at
+# $target/THIRD_PARTY_LICENSES.txt before running this script.
+licenses=$target/THIRD_PARTY_LICENSES.txt
+if [ "$dry" -eq 1 ]; then
+    say "would generate $licenses and install it into $D/share/doc/sonolux"
+else
+    if command -v python3 >/dev/null 2>&1 && command -v cargo >/dev/null 2>&1; then
+        mkdir -p "$target"
+        python3 "$root/tools/third_party_licenses.py" >"$licenses.tmp" && mv "$licenses.tmp" "$licenses"
+    fi
+    if [ -f "$licenses" ]; then
+        put 644 "$licenses" "$D/share/doc/sonolux/THIRD_PARTY_LICENSES.txt"
+    else
+        say "warning: $licenses is missing (needs python3 and cargo); ship the third-party licence notices yourself"
+    fi
+fi
 
 # Man pages and completions come from the binary itself, so they always match it.
 if [ "$dry" -eq 1 ]; then

@@ -38,7 +38,13 @@ void main() {
     // One filtered tap: the trails stay crisp streaks of light, not smoke.
     vec3 prev = texture(trail, uv).rgb;
     float halfLife = mix(0.12, 1.0, p_trails * p_trails);
+    // Decay towards black: proportionally, plus a small constant amount.
+    // The constant part clears the faint haze that old trails leave (so the
+    // light has dark space to glow against) and, because it takes the same
+    // from every channel, it pulls overlapping cyan and orange apart again
+    // instead of letting them settle into beige.
     prev *= exp2(-uDelta / halfLife);
+    prev = max(prev - 0.0008 * dt, 0.0);
     // The pull mode squeezes light together (the field converges), which
     // would pile it up into a white blob; dim it by the squeeze instead.
     prev *= max(1.0 - 2.0 * 0.02 * m.w * strength * dt, 0.5);
@@ -47,11 +53,15 @@ void main() {
     vec2 q = rot(0.19 * t + 0.8 * sin(0.05 * t)) * p;
     float x = clamp(q.x / (2.2 * uAspect) + 0.5, 0.0, 1.0);
     float taper = smoothstep(0.0, 0.15, x) * smoothstep(1.0, 0.85, x);
-    float w = max(0.004, 1.5 / uResolution.y);
+    // Line width in screen units, so the look does not depend on the
+    // resolution. Below about a pixel the line is widened to stay smooth
+    // and dimmed by the same factor, which keeps the light it adds constant.
+    const float W0 = 0.0055;
+    float w = max(W0, 2.4 / uResolution.y);
     float amp = 0.22 * (0.5 + 0.5 * uEnergy) * taper;
     float dl = (q.y - 0.22 - amp * waveL(x)) / w;
     float dr = (q.y + 0.22 - amp * waveR(x)) / w;
-    float level = 0.3 * (0.25 + uEnergy) * alive;
+    float level = 0.5 * (0.3 + uEnergy) * alive * (W0 / w);
     // The lines take contrasting colours from the palette's bright half
     // (with the default palette: cyan above, red below, now and then gold).
     float hl = 0.5 + 0.04 * sin(0.05 * uTime + 0.02 * t);

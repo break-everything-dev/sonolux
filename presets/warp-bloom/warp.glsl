@@ -31,10 +31,13 @@ vec2 sparkPos(vec4 s, float age) {
     return p;
 }
 
-// Spark colour: the palette's brighter half, chosen per spray so each burst
-// has its own colour family with a little variation.
+// Spark colour, chosen per spray so each burst has one colour family: the
+// cool accent (palette middle) or the hot end (top quarter). The stretch
+// between them is skipped: with most palettes it is a greyish blend, and
+// it is what turned the trails muddy.
 vec3 sparkColour(vec4 s) {
     float family = hash11(floor(s.r * 3.0) + 0.37);
-    float t = 0.45 + 0.55 * fract(family + 0.12 * hash11(s.a * 17.0));
+    float v = hash11(s.a * 17.0);
+    float t = family < 0.4 ? 0.47 + 0.06 * v : 0.78 + 0.22 * fract(family * 3.1 + 0.3 * v);
     return palette(t);
 }

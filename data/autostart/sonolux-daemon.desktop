@@ -2,8 +2,8 @@
 Type=Application
 Name=Sonolux Visualizer
 Comment=Start the Sonolux music visualizer daemon at login
-# `sonolux service install --autostart` replaces @SONOLUX_BIN@ with the
-# binary's absolute path.
+# `sonolux service install --autostart` fills in the absolute path of the
+# sonolux binary on the Exec line.
 Exec=@SONOLUX_BIN@ daemon
 Icon=io.github.break_everything_dev.Sonolux
 Terminal=false

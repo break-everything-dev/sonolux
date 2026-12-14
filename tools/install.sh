@@ -222,7 +222,8 @@ else
     case $prefix in
         *[[:space:]\"\'\\%\$]*) die "the prefix contains characters that cannot go into a systemd unit; pick another --prefix" ;;
     esac
-    sed "s|@SONOLUX_BIN@|$prefix/bin/sonolux|g" "$root/data/systemd/sonolux.service" >"$unit_dir/sonolux.service"
+    # Only real directives are filled in, never comment lines.
+    sed "/^[#;]/!s|@SONOLUX_BIN@|$prefix/bin/sonolux|g" "$root/data/systemd/sonolux.service" >"$unit_dir/sonolux.service"
     chmod 644 "$unit_dir/sonolux.service"
 fi
 

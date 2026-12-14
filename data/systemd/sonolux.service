@@ -1,24 +1,31 @@
 # Sonolux visualizer daemon (systemd user unit).
 #
-# Installed by `sonolux service install`, which replaces @SONOLUX_BIN@ with
-# the absolute path of the sonolux binary. Packagers can install it to
-# /usr/lib/systemd/user/ with the path filled in.
+# `sonolux service install` writes this file with the absolute path of the
+# sonolux binary filled in. Packagers can install it to /usr/lib/systemd/user/
+# with the path filled in (tools/install.sh does).
 [Unit]
 Description=Sonolux music visualizer
 Documentation=man:sonolux(1) https://github.com/break-everything-dev/sonolux
-# Needs a graphical session (WAYLAND_DISPLAY / DISPLAY in the user manager's
-# environment) and stops with it.
+# Needs a graphical session and stops with it.
 After=graphical-session.target
 PartOf=graphical-session.target
+# Only start when the user manager knows a display (most desktops import
+# WAYLAND_DISPLAY / DISPLAY at login; otherwise `sonolux doctor` explains how).
+ConditionEnvironment=|WAYLAND_DISPLAY
+ConditionEnvironment=|DISPLAY
+# Retry a crash a few times, then give up instead of looping all session long.
+StartLimitIntervalSec=120
+StartLimitBurst=5
 
 [Service]
 Type=simple
 ExecStart=@SONOLUX_BIN@ daemon
 ExecReload=@SONOLUX_BIN@ reload
 Restart=on-failure
-RestartSec=3
-# Exit status 4 means "another daemon is already running": don't retry.
-RestartPreventExitStatus=4
+RestartSec=5
+# Don't retry what a restart cannot fix: 4 = another daemon is already
+# running, 5 = the config file is invalid (`sonolux config check` explains).
+RestartPreventExitStatus=4 5
 # A visualizer should never make the desktop feel slower.
 Nice=5
 

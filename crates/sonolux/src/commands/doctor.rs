@@ -281,7 +281,7 @@ fn daemon(report: &mut Report, global: &GlobalArgs) -> Option<(String, String, A
     match probe(&socket) {
         SocketState::Live => {
             let status = Client::connect(&socket).ok().and_then(|mut c| match c.request(Request::Status) {
-                Ok(Response::Status(st)) => Some(st),
+                Ok(Response::Status(st)) => Some(super::control::sanitize(st)),
                 _ => None,
             });
             match status {

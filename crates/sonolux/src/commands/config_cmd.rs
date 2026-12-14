@@ -212,7 +212,10 @@ fn edit(global: &GlobalArgs, path: &Path) -> Result<()> {
         match client.request(Request::ReloadConfig) {
             Ok(_) if !global.quiet => println!("Applied to the running daemon."),
             Ok(_) => {}
-            Err(e) => eprintln!("\u{26a0} the daemon did not accept the new config: {e}"),
+            Err(e) => eprintln!(
+                "\u{26a0} the daemon did not accept the new config: {}",
+                crate::table::printable(&e.to_string())
+            ),
         }
     }
     Ok(())

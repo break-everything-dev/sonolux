@@ -39,12 +39,28 @@ pub fn connect(global: &GlobalArgs) -> Result<Client> {
     })
 }
 
-/// Send one request; daemon-side errors become plain messages.
+/// Send one request; daemon-side errors become plain messages. Every string
+/// in the answer is made [`printable`] before anything prints it.
 pub fn request(client: &mut Client, req: Request) -> Result<Response> {
-    client.request(req).map_err(|e| match e {
-        IpcError::Remote { message, .. } => anyhow!(message),
+    client.request(req).map(sanitize).map_err(|e| match e {
+        IpcError::Remote { message, .. } => anyhow!(printable(&message)),
         other => anyhow!(other),
     })
+}
+
+/// Replace control characters in every string of `value` (see [`printable`]).
+pub fn sanitize<T: serde::Serialize + serde::de::DeserializeOwned>(value: T) -> T {
+    fn walk(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::String(s) if s.chars().any(char::is_control) => *s = printable(s),
+            serde_json::Value::Array(a) => a.iter_mut().for_each(walk),
+            serde_json::Value::Object(o) => o.values_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    let Ok(mut json) = serde_json::to_value(&value) else { return value };
+    walk(&mut json);
+    serde_json::from_value(json).unwrap_or(value)
 }
 
 fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
@@ -112,7 +128,7 @@ pub enum Report {
 }
 
 fn preset_names(client: &mut Client) -> Vec<(String, String)> {
-    match client.request(Request::ListPresets) {
+    match request(client, Request::ListPresets) {
         Ok(Response::Presets(p)) => p.into_iter().map(|p| (p.id, p.name)).collect(),
         _ => Vec::new(),
     }
@@ -460,7 +476,7 @@ pub fn subscribe(global: &GlobalArgs, args: &SubscribeArgs) -> Result<()> {
     let mut seen = 0usize;
     while args.count.is_none_or(|c| seen < c) {
         let event = match events.next(timeout) {
-            Ok(e) => e,
+            Ok(e) => sanitize(e),
             Err(IpcError::Timeout | IpcError::Closed) => break,
             Err(e) => return Err(e.into()),
         };
@@ -561,6 +577,35 @@ mod tests {
         );
         assert!(format_event(&Event::Levels { energy: 1.0, bass: 0.0, mid: 0.5, treble: 0.2, beat: 1.0 })
             .contains('\u{25cf}'));
+    }
+
+    #[test]
+    fn daemon_strings_are_made_printable() {
+        let st = InstanceStatus {
+            name: "\u{1b}[31mred".into(),
+            mode: Mode::Desktop,
+            outputs: vec!["DP-1\n".into()],
+            preset: "bars".into(),
+            params: vec![("tint".into(), sonolux_core::preset::ParamValue::Text("\u{7}".into()))],
+            palette: "preset".into(),
+            paused: false,
+            idle: false,
+            fps: 1.0,
+            opacity: 1.0,
+        };
+        let clean = sanitize(Response::Instances(vec![st]));
+        let text = format!(
+            "{}",
+            instances_table(match &clean {
+                Response::Instances(i) => i,
+                _ => unreachable!(),
+            })
+            .render()
+        );
+        assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "{text:?}");
+        assert!(text.contains("\u{fffd}[31mred"));
+        let Response::Instances(i) = clean else { unreachable!() };
+        assert_eq!(i[0].params[0].1, sonolux_core::preset::ParamValue::Text("\u{fffd}".into()));
     }
 
     #[test]

@@ -1,0 +1,81 @@
+id = "graph"
+name = "Graph"
+description = "A smooth spectrum mountain: luminous fill that fades into the desktop, a bright rim, and a dotted high-water line that remembers recent peaks."
+category = "classic"
+tags = ["spectrum", "minimal", "desktop"]
+transparent = true
+cost = "low"
+
+[defaults]
+palette = "ocean"
+bloom = 0.5
+
+[[param]]
+id = "sensitivity"
+label = "Sensitivity"
+kind = "float"
+default = 1.0
+min = 0.3
+max = 3.0
+step = 0.05
+description = "Scales the height of the curve"
+
+[[param]]
+id = "smoothness"
+label = "Smoothness"
+kind = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+step = 0.05
+description = "How rounded the curve is (0 = every detail, 1 = soft hills)"
+
+[[param]]
+id = "fill"
+label = "Fill"
+kind = "float"
+default = 0.55
+min = 0.0
+max = 1.0
+step = 0.05
+description = "Strength of the gradient under the curve"
+
+[[param]]
+id = "dots"
+label = "Peak dots"
+kind = "int"
+default = 48
+min = 0
+max = 128
+step = 1
+description = "Dots on the high-water line (0 hides it)"
+
+[[param]]
+id = "height"
+label = "Height"
+kind = "float"
+default = 0.85
+min = 0.2
+max = 1.0
+step = 0.01
+description = "Tallest peak as a fraction of the surface height"
+
+# Smoothed curve + high-water mark, one texel per spectrum bin:
+# r = level, g = high-water level, b = hold time left, a = fall speed.
+[[buffer]]
+id = "curve"
+size = [512, 1]
+format = "rgba16f"
+filter = "linear"
+persistent = true
+
+[[pass]]
+name = "curve"
+fragment = "curve.frag"
+target = "curve"
+inputs = ["curve"]
+
+[[pass]]
+name = "graph"
+fragment = "graph.frag"
+inputs = ["curve"]

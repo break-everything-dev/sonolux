@@ -147,7 +147,7 @@ check "hotplug: new output reported and covered" bash -c \
     "grep -q 'EVENT outputs HEADLESS-1,HEADLESS-2' '$OUT/hotplug.log' && grep -q 'ready id=.*output=HEADLESS-2' '$OUT/hotplug.log'"
 swaymsg -q output HEADLESS-2 unplug; sleep 3
 check "hotplug: surface on the removed output closed" bash -c \
-    "grep -q 'EVENT closed' '$OUT/hotplug.log' && tail -3 '$OUT/hotplug.log' | grep -q 'EVENT outputs HEADLESS-1$'"
+    "grep -q 'EVENT closed' '$OUT/hotplug.log' && grep -v 'EVENT fps' '$OUT/hotplug.log' | tail -3 | grep -q 'EVENT outputs HEADLESS-1$'"
 stop_ring
 
 # ---------------------------------- X11 backend: RandR hotplug via Xwayland
@@ -164,7 +164,7 @@ if [ -n "$XDISP" ]; then
     check "X11 RandR: window follows the monitor's new mode (1024x210)" grep -q 'resized id=.* size=1024x210' "$OUT/x11hotplug.log"
     swaymsg -q output "$out2" unplug; sleep 3
     check "X11 RandR: surface on the removed monitor closed" bash -c \
-        "grep -q 'EVENT closed' '$OUT/x11hotplug.log' && tail -2 '$OUT/x11hotplug.log' | grep -q 'EVENT outputs HEADLESS-1$'"
+        "grep -q 'EVENT closed' '$OUT/x11hotplug.log' && grep -v 'EVENT fps' '$OUT/x11hotplug.log' | tail -2 | grep -q 'EVENT outputs HEADLESS-1$'"
     stop_ring
 else
     echo "SKIP  X11 RandR hotplug (no Xwayland)"

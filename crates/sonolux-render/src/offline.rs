@@ -289,10 +289,23 @@ impl OfflineRenderer {
         info: &FrameInfo,
         image: &mut RgbaImage,
     ) -> Result<(), RenderError> {
+        self.render(audio, info)?;
+        self.read_image(image)
+    }
+
+    /// Render one frame into the offscreen target without reading it back
+    /// (e.g. to skip frames, or to measure rendering alone).
+    pub fn render(&mut self, audio: &AudioFrame, info: &FrameInfo) -> Result<(), RenderError> {
         self.context.make_current()?;
         let target = self.target.as_ref().ok_or(RenderError::Destroyed)?;
         let info = FrameInfo { width: self.width, height: self.height, ..*info };
-        self.renderer.render(audio, &info, Some(target.fbo))?;
+        self.renderer.render(audio, &info, Some(target.fbo))
+    }
+
+    /// Read the last rendered frame (premultiplied RGBA8, top row first).
+    pub fn read_image(&mut self, image: &mut RgbaImage) -> Result<(), RenderError> {
+        self.context.make_current()?;
+        let target = self.target.as_ref().ok_or(RenderError::Destroyed)?;
         let gl = &self.gl;
         // SAFETY: crate-wide GL contract (see gl_util); `readback` holds
         // exactly width * height RGBA8 pixels.
@@ -320,6 +333,12 @@ impl OfflineRenderer {
             dst.copy_from_slice(src);
         }
         Ok(())
+    }
+
+    /// Block until all submitted GL work has finished (for timing).
+    pub fn finish(&self) {
+        // SAFETY: crate-wide GL contract (see gl_util).
+        unsafe { self.gl.finish() };
     }
 
     /// The GL context (current only while this renderer is in use).

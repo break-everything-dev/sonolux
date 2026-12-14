@@ -125,9 +125,10 @@ void main() {
     const float w = 0.12;
     float e = smoothstep(n - w, n + w, p * (1.0 + 2.0 * w) - w);
     vec4 c = mix(a, b, e);
+    // The front glows with the light of whatever it passes over, so empty
+    // (transparent) areas stay empty.
     float rim = (1.0 - abs(2.0 * e - 1.0)) * (1.0 - abs(2.0 * p - 1.0));
-    vec3 glow = (a.rgb + b.rgb) * 0.5 + 0.08;
-    c.rgb += glow * rim * 0.6;
+    c.rgb += max(a.rgb, b.rgb) * rim * 0.9;
     c.a = max(c.a, min(1.0, max(c.r, max(c.g, c.b))));
     fragColor = c;
 }
@@ -186,7 +187,10 @@ void main() {
     }
     vec3 light = max(s.rgb, 0.0);
     if (uBloom > 0.0) {
-        light += texture(uBloomTex, uv).rgb * uBloom;
+        // Cut the faintest tail so glow ends cleanly: transparent surfaces
+        // return to exactly zero alpha away from the visuals.
+        vec3 b = texture(uBloomTex, uv).rgb * uBloom;
+        light += max(b - 0.004, 0.0) * 1.004;
     }
     float l = dot(light, vec3(0.2126, 0.7152, 0.0722));
     light = max(mix(vec3(l), light, uSaturation), 0.0);

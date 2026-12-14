@@ -5,6 +5,7 @@ category = "modern"
 tags = ["simulation", "fluid", "calm", "organic", "full-screen"]
 transparent = false
 cost = "high"
+thumbnail_time = 33.0
 
 [defaults]
 palette = "vapor"

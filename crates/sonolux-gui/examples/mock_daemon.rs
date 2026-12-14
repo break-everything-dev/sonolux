@@ -245,6 +245,7 @@ impl Mock {
             fps: if mode == Mode::Fullscreen { 59.9 } else { 60.0 },
             opacity: 1.0,
             allow_opaque_presets: false,
+            anchor: None,
         }
     }
 

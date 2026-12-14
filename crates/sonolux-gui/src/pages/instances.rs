@@ -26,7 +26,12 @@ impl InstancesUi {
     /// Open the add form with a fresh, unique name.
     pub fn open_form(&mut self, state: &AppState) {
         let taken: Vec<&str> = state.instances().iter().map(|i| i.name.as_str()).collect();
-        self.form = Some(NewInstance::new(&taken));
+        let mut form = NewInstance::new(&taken);
+        // Do not stack on a visualizer that already sits on the screen.
+        form.anchor = Anchor::first_free(
+            state.instances().iter().filter(|i| i.mode == Mode::Desktop).filter_map(|i| i.anchor),
+        );
+        self.form = Some(form);
     }
 }
 

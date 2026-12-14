@@ -295,6 +295,7 @@ mod tests {
             fps: 60.0,
             opacity: 1.0,
             allow_opaque_presets: false,
+            anchor: None,
         }
     }
 

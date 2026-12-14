@@ -443,6 +443,7 @@ impl Instance {
             fps: if self.is_resting() { 0.0 } else { self.fps.fps(now) },
             opacity: self.opacity,
             allow_opaque_presets: self.cfg.allow_opaque_presets,
+            anchor: (self.cfg.mode == Mode::Desktop).then_some(self.cfg.anchor),
         }
     }
 }

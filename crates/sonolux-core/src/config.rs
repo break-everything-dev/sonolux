@@ -555,6 +555,29 @@ pub enum Anchor {
     BottomRight,
 }
 
+impl Anchor {
+    /// The order in which new desktop instances look for an unused spot.
+    pub const PREFERENCE: [Anchor; 9] = [
+        Anchor::Bottom,
+        Anchor::Top,
+        Anchor::Left,
+        Anchor::Right,
+        Anchor::Center,
+        Anchor::BottomRight,
+        Anchor::BottomLeft,
+        Anchor::TopRight,
+        Anchor::TopLeft,
+    ];
+
+    /// The first spot in [`Anchor::PREFERENCE`] that is not in `taken`, so a
+    /// new instance does not stack exactly on top of an existing one. When
+    /// every spot is taken it falls back to the default (bottom).
+    pub fn first_free(taken: impl IntoIterator<Item = Anchor>) -> Anchor {
+        let taken: Vec<Anchor> = taken.into_iter().collect();
+        Self::PREFERENCE.into_iter().find(|a| !taken.contains(a)).unwrap_or_default()
+    }
+}
+
 /// X11 window type strategy for desktop mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -747,6 +770,18 @@ impl Default for InstanceConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_free_anchor_skips_taken_spots() {
+        assert_eq!(Anchor::first_free([]), Anchor::Bottom);
+        assert_eq!(Anchor::first_free([Anchor::Bottom]), Anchor::Top);
+        assert_eq!(Anchor::first_free([Anchor::Top, Anchor::Bottom]), Anchor::Left);
+        assert_eq!(
+            Anchor::first_free([Anchor::Bottom, Anchor::Top, Anchor::Left, Anchor::Right]),
+            Anchor::Center
+        );
+        assert_eq!(Anchor::first_free(Anchor::PREFERENCE), Anchor::Bottom);
+    }
 
     #[test]
     fn empty_config_is_default() {

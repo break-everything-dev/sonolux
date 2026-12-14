@@ -307,6 +307,9 @@ pub struct InstanceStatus {
     /// (`allow_opaque_presets`). Absent from older daemons.
     #[serde(default)]
     pub allow_opaque_presets: bool,
+    /// Desktop mode: where it sits on its output(s). Absent from older daemons.
+    #[serde(default)]
+    pub anchor: Option<crate::config::Anchor>,
 }
 
 /// Audio capture state.

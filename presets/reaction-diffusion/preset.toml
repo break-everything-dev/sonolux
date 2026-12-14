@@ -5,6 +5,7 @@ category = "modern"
 tags = ["simulation", "organic", "calm", "full-screen"]
 transparent = false
 cost = "high"
+thumbnail_time = 33.0
 
 [defaults]
 palette = "bioluminescence"

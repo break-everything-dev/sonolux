@@ -61,12 +61,17 @@ pub enum DrawResult {
 }
 
 /// Which OpenGL flavour a surface's context provides.
+///
+/// Surfaces always get desktop OpenGL 3.3 core (or a newer, compatible
+/// version): the renderer's GLSL 3.30 shaders need it, so the platform does
+/// not create OpenGL ES contexts at all and a surface fails to open with a
+/// clear error on GLES-only drivers. The enum stays open for a future GLES
+/// path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum GlApi {
-    /// Desktop OpenGL (3.3 core or newer when available).
+    /// Desktop OpenGL, 3.3 core profile or newer.
     Gl,
-    /// OpenGL ES (3.0 or newer), used only when desktop GL is unavailable.
-    Gles,
 }
 
 /// A key press delivered to window and full-screen surfaces.

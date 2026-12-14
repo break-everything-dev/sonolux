@@ -97,7 +97,7 @@ impl<'a> SurfaceContext<'a> {
         self.gl
     }
 
-    /// Desktop GL or GLES.
+    /// The OpenGL flavour of the context (always desktop GL 3.3 core today).
     pub fn gl_api(&self) -> GlApi {
         self.gl_api
     }

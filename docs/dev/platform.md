@@ -40,7 +40,7 @@ SurfaceId` (the id is allocated immediately; `surface_ready` follows, or
 `wake`, `quit`.
 
 `SurfaceContext` accessors: `id`, `gl` (`&Arc<glow::Context>`), `gl_api`
-(`Gl` 3.3 core, or `Gles` 3.0 fallback), `size` (physical px), `scale`,
+(always `Gl`: desktop OpenGL 3.3 core), `size` (physical px), `scale`,
 `mode`, `transparent`, `output`, `instance`.
 
 Additions to the architecture sketch, all non-breaking: `started` (so the
@@ -217,6 +217,17 @@ polling) and reports:
 * the input-shape re-application above.
 
 It stops on a client message to its control window.
+
+### OpenGL version (both backends)
+
+Every surface gets its own **desktop OpenGL 3.3 core** context; nothing
+else is tried. The renderer's shaders are GLSL 3.30, so an OpenGL ES
+context (which some ARM boards and VMs offer instead) could only produce a
+blank surface, with the real reason buried in a log. Config selection
+therefore only accepts configs that support desktop GL, and context
+creation fails with "OpenGL 3.3 core profile is required (OpenGL ES-only
+drivers are not supported)": the surface is closed (`surface_closed`)
+and the error is logged at `error` level.
 
 ### GL, vsync and frame pacing on X11
 

@@ -80,7 +80,12 @@ void main() {
     vec2 p = centered();
     // A slow camera drift so even silence moves.
     float sway = 0.18 * sin(uMusicTime * 0.11);
-    vec3 ro = vec3(sway, CAM_H + 0.04 * sin(uMusicTime * 0.17), 0.0);
+    // On drops (loud, with busy mids) the camera dips with each beat, an
+    // eased bob (0 on the beat frame, peaks ~90 ms later, gone by 250 ms).
+    float bAge = 1.0 - sqrt(clamp(uBeat, 0.0, 1.0));
+    float bob = uBeat > 0.0 ? sin(PI * bAge) * (1.0 - bAge) * 1.55 : 0.0;
+    float dropness = smoothstep(0.7, 0.82, uEnergy) * smoothstep(0.28, 0.4, uMid) * (1.0 - uSilence);
+    vec3 ro = vec3(sway, CAM_H + 0.04 * sin(uMusicTime * 0.17) - 0.07 * bob * dropness, 0.0);
     vec3 rd = vec3(p.x, p.y - HORIZON, FOCAL);
     rd = normalize(rd);
 

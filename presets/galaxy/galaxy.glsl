@@ -49,7 +49,13 @@ float galTilt() {
 }
 
 float galZoom() {
-    return 1.95 * (1.0 + 0.035 * uBass);
+    return 2.45 * (1.0 + 0.035 * uBass);
+}
+
+// Core flare: eased swell after each beat (~0.4 s), scaled by its strength.
+float galFlare() {
+    vec4 st = texelFetch(state, ivec2(0, 0), 0);
+    return st.b * smoothstep(0.0, 0.12, st.r) * exp(-st.r / 0.4);
 }
 
 // Galaxy space -> (screen x, screen y, depth). Screen units: y in -1..1.

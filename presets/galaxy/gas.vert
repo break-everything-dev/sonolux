@@ -32,13 +32,13 @@ void main() {
     vec4 v;
     float inner = smoothstep(0.05, 0.25, a);
     if (kind == 0) {
-        float t = 0.6 + 0.12 * h3 + 0.12 * uMid;
+        float t = 0.4 + 0.12 * h3 + 0.1 * uMid;
         float glow = arm * arm * (0.05 + 0.12 * pow(h4, 2.0)) * inner;
         glow *= mix(1.0, 0.6, uSilence) * (0.75 + 0.6 * uLowMid) * (1.0 + 1.5 * galRing(a));
         v = vec4(palette(clamp(t, 0.0, 1.0)) * glow, 0.0);
         size = (0.012 + 0.022 * h4) * px;
     } else if (kind == 1) {
-        v = vec4(0.0, 0.0, 0.0, arm * (0.16 + 0.2 * h4) * inner);
+        v = vec4(0.0, 0.0, 0.0, arm * (0.24 + 0.3 * h4) * inner);
         size = (0.025 + 0.035 * h3) * px;
     } else {
         float glow = (0.006 + 0.055 * arm) * exp(-a / 0.6) * inner * (0.8 + 0.5 * uEnergy);

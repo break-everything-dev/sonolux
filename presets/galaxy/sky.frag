@@ -27,8 +27,10 @@ void main() {
     // Unresolved disk light from the galaxy plane.
     vec2 g = galPlane(s);
     float r = length(g);
-    float disk = exp(-r / 0.26) * 0.22 + exp(-r / 0.6) * 0.035;
-    col += mix(palette(0.55), palette(0.8), exp(-r / 0.2)) * disk * mix(1.0, 0.7, uSilence);
+    float disk = exp(-r / 0.26) * 0.24 + exp(-r / 0.7) * 0.07;
+    float level = mix(1.0, 0.7, uSilence) * (0.75 + 0.5 * uEnergy);
+    // Cool, blue disk light outside; warm towards the core.
+    col += mix(palette(0.45), palette(0.86), exp(-r / 0.18)) * disk * level;
 
     // Beat ring travelling out through the disk.
     col += palette(0.62) * galRing(r) * 0.35 * exp(-r / 0.7) * p_core;
@@ -41,12 +43,12 @@ void main() {
     vec2 dc = s - c0.xy;
     dc.y /= mix(1.0, 0.82, sin(galTilt()));
     float d = length(dc);
-    float pulse = easeOutCubic(uBeat);
+    float pulse = galFlare();
     float k = p_core * mix(1.0, 0.5, uSilence);
-    float glow = exp(-d / 0.03) * (0.9 + 0.6 * uBass + 0.9 * pulse)
-               + exp(-d / 0.11) * (0.18 + 0.2 * uBass + 0.25 * pulse)
-               + glowFalloff(d, 0.12 + 0.06 * uBass) * (0.04 + 0.08 * uBass);
-    col += mix(palette(0.9), vec3(1.0), 0.35) * glow * k;
+    float glow = exp(-d / 0.03) * (0.9 + 0.6 * uBass + 0.6 * pulse)
+               + exp(-d / 0.11) * (0.2 + 0.2 * uBass + 0.2 * pulse)
+               + glowFalloff(d, 0.14 + 0.06 * uBass + 0.04 * pulse) * (0.05 + 0.08 * uBass + 0.05 * pulse);
+    col += mix(palette(0.92), vec3(1.0), 0.3) * glow * k;
 
     fragColor = vec4(col, 1.0);
 }

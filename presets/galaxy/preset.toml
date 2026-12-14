@@ -1,13 +1,13 @@
 id = "galaxy"
 name = "Galaxy"
-description = "A tilted spiral galaxy of tens of thousands of stars: the arms wind with the music, the core flares on the beat."
+description = "A tilted spiral galaxy of tens of thousands of stars: blue arms around a warm core; the arms wind with the music and the core flares on the beat."
 category = "modern"
 tags = ["space", "particles", "calm", "fullscreen"]
 transparent = false
 cost = "medium"
 
 [defaults]
-palette = "nebula"
+palette = "starlight"
 bloom = 0.7
 vignette = 0.35
 

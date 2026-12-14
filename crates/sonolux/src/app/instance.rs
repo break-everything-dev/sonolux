@@ -226,6 +226,13 @@ impl Instance {
         self.playlist.ids()
     }
 
+    /// Whether `preset` may be shown: desktop layers only take desktop-ready
+    /// (transparent) presets unless `allow_opaque_presets` is set, because
+    /// an opaque one would paint a solid rectangle over the wallpaper.
+    pub fn accepts(&self, preset: &sonolux_core::preset::Preset) -> bool {
+        self.cfg.mode != Mode::Desktop || self.cfg.allow_opaque_presets || preset.manifest.transparent
+    }
+
     /// Whether the user's opacity applies (desktop overlays only; windows are opaque).
     pub fn uses_opacity(&self) -> bool {
         self.cfg.mode == Mode::Desktop
@@ -435,6 +442,7 @@ impl Instance {
             idle: !self.paused && (self.occluded || self.idle.is_idle()),
             fps: if self.is_resting() { 0.0 } else { self.fps.fps(now) },
             opacity: self.opacity,
+            allow_opaque_presets: self.cfg.allow_opaque_presets,
         }
     }
 }

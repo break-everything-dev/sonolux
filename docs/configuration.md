@@ -105,7 +105,7 @@ Write one `[[instance]]` table per visualizer. With none, Sonolux runs a single 
 | `margin` | four integers | `[0, 0, 0, 0]` | Desktop mode margins in pixels, `[top, right, bottom, left]`, each within -10000 to 10000. Applies to anchored edges only. |
 | `opacity` | float | `1.0` | Overall opacity, 0 to 1 (desktop mode). |
 | `click_through` | boolean | `true` | Let clicks pass through to whatever is behind (desktop mode). |
-| `allow_opaque_presets` | boolean | `false` | Also rotate through visualizations that are not desktop-ready (they paint an opaque rectangle). |
+| `allow_opaque_presets` | boolean | `false` | Also allow visualizations that are not desktop-ready (they paint an opaque rectangle), in the rotation and from `sonolux set`. Without it, a desktop instance refuses them with an error. |
 | `x11_window_type` | string | `"auto"` | X11 only: `"auto"`, `"desktop"`, `"normal-below"`, `"dock"` or `"override-redirect"`. See {doc}`desktop-mode`. |
 | `autostart` | boolean | `true` | Start this instance when the daemon starts. |
 

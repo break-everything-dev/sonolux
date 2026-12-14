@@ -303,6 +303,10 @@ pub struct InstanceStatus {
     pub fps: f32,
     /// Opacity.
     pub opacity: f32,
+    /// Desktop mode: opaque (not desktop-ready) presets are allowed
+    /// (`allow_opaque_presets`). Absent from older daemons.
+    #[serde(default)]
+    pub allow_opaque_presets: bool,
 }
 
 /// Audio capture state.

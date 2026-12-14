@@ -599,6 +599,7 @@ mod tests {
                 idle: true,
                 fps: 0.0,
                 opacity: 1.0,
+                allow_opaque_presets: false,
             }],
         };
         let text = format_status(&st);
@@ -630,6 +631,7 @@ mod tests {
             idle: false,
             fps: 1.0,
             opacity: 1.0,
+            allow_opaque_presets: false,
         };
         let clean = sanitize(Response::Instances(vec![st]));
         let text = format!(

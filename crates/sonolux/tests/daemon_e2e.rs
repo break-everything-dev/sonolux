@@ -208,8 +208,13 @@ fn control_commands_against_a_headless_daemon() {
     assert_eq!(current_preset(&sb), "beta");
     sb.ok(&["prev"]);
     assert_eq!(current_preset(&sb), "alpha");
-    sb.ok(&["set", "gamma", "--instance", "desktop"]);
-    assert_eq!(current_preset(&sb), "gamma");
+    // "gamma" is not desktop-ready: the desktop layer refuses it.
+    let opaque = sb.run(&["set", "gamma", "--instance", "desktop"]);
+    assert_eq!(opaque.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&opaque.stderr).contains("not desktop-ready"));
+    assert_eq!(current_preset(&sb), "alpha");
+    sb.ok(&["set", "beta", "--instance", "desktop"]);
+    assert_eq!(current_preset(&sb), "beta");
     let bad = sb.run(&["set", "nope"]);
     assert_eq!(bad.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&bad.stderr).contains("unknown preset"));

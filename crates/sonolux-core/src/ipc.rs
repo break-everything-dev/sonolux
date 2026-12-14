@@ -207,6 +207,10 @@ pub struct PresetInfo {
     pub params: Vec<ParamSpec>,
     /// `"builtin"` or the directory it was loaded from.
     pub origin: String,
+    /// The preset's suggested palette id (`[defaults] palette`), used by the
+    /// GUI for placeholder thumbnails. Absent from older daemons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette: Option<String>,
 }
 
 impl PresetInfo {
@@ -227,6 +231,7 @@ impl PresetInfo {
                 crate::preset::PresetOrigin::Builtin => "builtin".into(),
                 crate::preset::PresetOrigin::User(path) => path.display().to_string(),
             },
+            palette: m.defaults.palette.clone(),
         }
     }
 }
@@ -534,6 +539,16 @@ mod tests {
         assert_eq!(a, sent);
         assert_eq!(b.response, Some(Response::Ok));
         assert!(read_message::<_, ServerMessage>(&mut r).unwrap().is_none());
+    }
+
+    #[test]
+    fn preset_info_palette_is_optional() {
+        let json = r#"{"id":"a","name":"A","description":"","author":"x","category":"modern","tags":[],
+            "transparent":true,"cost":"low","params":[],"origin":"builtin"}"#;
+        let info: PresetInfo = serde_json::from_str(json).unwrap();
+        assert_eq!(info.palette, None);
+        let text = serde_json::to_string(&info).unwrap();
+        assert!(!text.contains("palette"));
     }
 
     #[test]

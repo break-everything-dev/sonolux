@@ -27,7 +27,7 @@ Sonolux is a clean-room, MIT-licensed successor to [GLava](https://github.com/ja
 
 ## Quick start
 
-You need a recent [Rust](https://rustup.rs) (1.89+) and a few development libraries; the [installation page](https://sonolux.readthedocs.io/en/latest/installation.html) has exact package names for Debian/Ubuntu, Fedora, Arch and openSUSE. On Debian or Ubuntu:
+You need a recent [Rust](https://rustup.rs) (1.89+) and a few development libraries; the [installation page](docs/installation.md) has exact package names for Debian/Ubuntu, Fedora, Arch and openSUSE. On Debian or Ubuntu:
 
 ```sh
 sudo apt install build-essential pkg-config libclang-dev git \
@@ -44,7 +44,7 @@ sonolux doctor              # checks your session, graphics and audio
 sonolux service enable      # starts the desktop visualizer now and at every login
 ```
 
-Play some music. That is it. (Not seeing anything? `sonolux doctor` has opinions, and the [troubleshooting page](https://sonolux.readthedocs.io/en/latest/troubleshooting.html) has more.)
+Play some music. That is it. (Not seeing anything? `sonolux doctor` has opinions, and the [troubleshooting page](docs/troubleshooting.md) has more.)
 
 To remove everything again: `tools/install.sh --uninstall`.
 
@@ -67,14 +67,14 @@ sonolux render --preset aurora --audio song.flac --duration 8 --out aurora.mp4  
 
 The manual is built with Sphinx (sources in [`docs/`](docs/), ready for Read the Docs):
 
-- [Installation](https://sonolux.readthedocs.io/en/latest/installation.html) and [Getting started](https://sonolux.readthedocs.io/en/latest/getting-started.html)
-- [Using the control panel](https://sonolux.readthedocs.io/en/latest/gui.html) and [the command line](https://sonolux.readthedocs.io/en/latest/cli.html)
-- [Running in the background](https://sonolux.readthedocs.io/en/latest/background.html), including keyboard shortcuts for KDE and GNOME
-- [Desktop mode](https://sonolux.readthedocs.io/en/latest/desktop-mode.html) and [full-screen mode](https://sonolux.readthedocs.io/en/latest/fullscreen-mode.html)
-- [The gallery of all 35 visualizations](https://sonolux.readthedocs.io/en/latest/visualizations/index.html) with every parameter
-- [Configuration reference](https://sonolux.readthedocs.io/en/latest/configuration.html), [audio setup](https://sonolux.readthedocs.io/en/latest/audio.html) and [performance tuning](https://sonolux.readthedocs.io/en/latest/performance.html)
-- [Writing your own visualizations](https://sonolux.readthedocs.io/en/latest/custom-presets.html)
-- [Compatibility: what was tested, and what was not](https://sonolux.readthedocs.io/en/latest/compatibility.html)
+- [Installation](docs/installation.md) and [Getting started](docs/getting-started.md)
+- [Using the control panel](docs/gui.md) and [the command line](docs/cli.md)
+- [Running in the background](docs/background.md), including keyboard shortcuts for KDE and GNOME
+- [Desktop mode](docs/desktop-mode.md) and [full-screen mode](docs/fullscreen-mode.md)
+- [The gallery of all 35 visualizations](docs/visualizations/index.md) with every parameter
+- [Configuration reference](docs/configuration.md), [audio setup](docs/audio.md) and [performance tuning](docs/performance.md)
+- [Writing your own visualizations](docs/custom-presets.md)
+- [Compatibility: what was tested, and what was not](docs/compatibility.md)
 - For contributors: [architecture](docs/dev/ARCHITECTURE.md), [presets](docs/dev/presets.md), [audio](docs/dev/audio.md), [platform layer](docs/dev/platform.md) and [CONTRIBUTING.md](CONTRIBUTING.md)
 
 To build the manual yourself: `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt && .venv/bin/sphinx-build -W -b html docs docs/_build/html`.
@@ -91,7 +91,7 @@ We would rather you hear it from us. Everything so far was tested in a **headles
 - On X11 you need a **compositing manager** for transparency (KWin, Mutter, Xfwm4 and picom all do it).
 - The Fedora, Arch and openSUSE package names on the installation page were translated from the Debian ones and not tried on those systems.
 
-The full table is on the [compatibility page](https://sonolux.readthedocs.io/en/latest/compatibility.html) (and in [`docs/dev/platform.md`](docs/dev/platform.md#compatibility-matrix) with the commands to reproduce it). If you try Sonolux on real hardware, **please tell us what happened**, good or bad: [open an issue](https://github.com/break-everything-dev/sonolux/issues).
+The full table is on the [compatibility page](docs/compatibility.md) (and in [`docs/dev/platform.md`](docs/dev/platform.md#compatibility-matrix) with the commands to reproduce it). If you try Sonolux on real hardware, **please tell us what happened**, good or bad: [open an issue](https://github.com/break-everything-dev/sonolux/issues).
 
 ## Credits
 

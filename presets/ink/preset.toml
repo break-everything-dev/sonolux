@@ -1,0 +1,180 @@
+id = "ink"
+name = "Ink"
+description = "Ink in water: drops fall on the beat and bloom into curling plumes, while the music feeds threads of colour that swirl and mix."
+category = "modern"
+tags = ["simulation", "fluid", "calm", "organic", "full-screen"]
+transparent = false
+cost = "high"
+
+[defaults]
+palette = "ocean"
+bloom = 0.15
+vignette = 0.35
+
+[[param]]
+id = "flow"
+label = "Flow"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.5
+step = 0.05
+description = "How strongly the water is stirred by the music"
+
+[[param]]
+id = "drops"
+label = "Drops"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "Size of the ink drops that fall on the beat"
+
+[[param]]
+id = "threads"
+label = "Threads"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How much ink the music pours in as thin threads"
+
+[[param]]
+id = "linger"
+label = "Linger"
+kind = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+step = 0.05
+description = "How long ink stays before the water clears"
+
+# Velocity (rg, centred units per second) on a coarse fixed grid.
+[[buffer]]
+id = "vel"
+size = [192, 108]
+format = "rgba16f"
+filter = "linear"
+wrap = "clamp"
+persistent = true
+
+# Pressure solve: r = pressure, g = divergence of the velocity.
+[[buffer]]
+id = "pres"
+size = [192, 108]
+format = "rgba32f"
+filter = "nearest"
+wrap = "clamp"
+persistent = true
+
+# Ink: absorbance per colour channel (Beer-Lambert), HDR.
+[[buffer]]
+id = "dye"
+scale = 0.5
+format = "rgba16f"
+filter = "linear"
+wrap = "clamp"
+persistent = true
+
+[[pass]]
+name = "velocity"
+fragment = "velocity.frag"
+target = "vel"
+inputs = ["vel", "dye"]
+
+[[pass]]
+name = "divergence"
+fragment = "divergence.frag"
+target = "pres"
+inputs = ["vel", "pres"]
+
+[[pass]]
+name = "jacobi-1"
+fragment = "jacobi.frag"
+target = "pres"
+inputs = ["pres"]
+
+[[pass]]
+name = "jacobi-2"
+fragment = "jacobi.frag"
+target = "pres"
+inputs = ["pres"]
+
+[[pass]]
+name = "jacobi-3"
+fragment = "jacobi.frag"
+target = "pres"
+inputs = ["pres"]
+
+[[pass]]
+name = "jacobi-4"
+fragment = "jacobi.frag"
+target = "pres"
+inputs = ["pres"]
+
+[[pass]]
+name = "jacobi-5"
+fragment = "jacobi.frag"
+target = "pres"
+inputs = ["pres"]
+
+[[pass]]
+name = "jacobi-6"
+fragment = "jacobi.frag"
+target = "pres"
+inputs = ["pres"]
+
+[[pass]]
+name = "jacobi-7"
+fragment = "jacobi.frag"
+target = "pres"
+inputs = ["pres"]
+
+[[pass]]
+name = "jacobi-8"
+fragment = "jacobi.frag"
+target = "pres"
+inputs = ["pres"]
+
+[[pass]]
+name = "jacobi-9"
+fragment = "jacobi.frag"
+target = "pres"
+inputs = ["pres"]
+
+[[pass]]
+name = "jacobi-10"
+fragment = "jacobi.frag"
+target = "pres"
+inputs = ["pres"]
+
+[[pass]]
+name = "jacobi-11"
+fragment = "jacobi.frag"
+target = "pres"
+inputs = ["pres"]
+
+[[pass]]
+name = "jacobi-12"
+fragment = "jacobi.frag"
+target = "pres"
+inputs = ["pres"]
+
+[[pass]]
+name = "project"
+fragment = "project.frag"
+target = "vel"
+inputs = ["vel", "pres"]
+
+[[pass]]
+name = "ink"
+fragment = "ink.frag"
+target = "dye"
+inputs = ["dye", "vel"]
+
+[[pass]]
+name = "composite"
+fragment = "main.frag"
+inputs = ["dye"]

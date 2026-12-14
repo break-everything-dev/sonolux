@@ -1,0 +1,166 @@
+# Installation
+
+Sonolux is not in any distribution's package repositories yet, so for now you build it from source. It is a normal Rust project and the helper script `tools/install.sh` does the whole dance for you.
+
+```{note}
+Building takes a few minutes the first time (Rust compiles every dependency). Later builds are much faster.
+```
+
+## 1. Install Rust
+
+You need Rust **1.85 or newer**. Distribution packages are often older (Ubuntu 24.04's is 1.75), so the easy way is [rustup](https://rustup.rs):
+
+```console
+$ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+Open a new terminal afterwards so that `cargo` is on your `PATH`, and check with `cargo --version`.
+
+## 2. Install the build dependencies
+
+Sonolux links against the sound servers' client libraries and the display libraries. Pick your distribution:
+
+
+### Debian, Ubuntu, Linux Mint, Pop!_OS
+
+```console
+$ sudo apt install build-essential pkg-config libclang-dev git \
+    libpulse-dev libpipewire-0.3-dev libspa-0.2-dev \
+    libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+    libx11-dev libx11-xcb-dev libxcb1-dev libxcb-shape0-dev \
+    libxcb-xfixes0-dev libxcb-randr0-dev \
+    libegl1-mesa-dev libgl1-mesa-dev libfontconfig1-dev
+```
+
+This is the list the project itself builds with (Ubuntu 24.04).
+
+### Fedora
+
+```console
+$ sudo dnf install gcc gcc-c++ make pkgconf-pkg-config clang-devel git \
+    pulseaudio-libs-devel pipewire-devel \
+    wayland-devel libxkbcommon-devel libxkbcommon-x11-devel \
+    libX11-devel libxcb-devel \
+    mesa-libEGL-devel mesa-libGL-devel fontconfig-devel
+```
+
+### Arch Linux and Manjaro
+
+Arch packages ship their headers, so you only need the libraries themselves:
+
+```console
+$ sudo pacman -S --needed base-devel clang git \
+    libpulse pipewire wayland libxkbcommon libxkbcommon-x11 \
+    libx11 libxcb mesa libglvnd fontconfig
+```
+
+### openSUSE (Tumbleweed and Leap)
+
+```console
+$ sudo zypper install gcc gcc-c++ make pkg-config clang-devel git \
+    libpulse-devel pipewire-devel \
+    wayland-devel libxkbcommon-devel libxkbcommon-x11-devel \
+    libX11-devel libxcb-devel \
+    Mesa-libEGL-devel Mesa-libGL-devel fontconfig-devel
+```
+
+```{warning}
+Only the Debian/Ubuntu list was built and tested by the Sonolux team. The Fedora, Arch and openSUSE names are translations of the same libraries and were **not** tried on those systems. If your build stops with a "package not found" or "cannot find -l..." message, install the matching `-devel` package and please [tell us](https://github.com/break-everything-dev/sonolux/issues) so we can fix this page.
+```
+
+### What you need at run time
+
+* **A sound server**: PipeWire (with or without `pipewire-pulse`) or PulseAudio. MPD users can use its FIFO output instead; see {doc}`audio`.
+* **OpenGL**: Mesa or your GPU's driver, giving OpenGL 3.3 core or OpenGL ES 3.0. Software rendering works but is slow.
+* **A Wayland or X11 session.** For the transparent desktop layer on X11 you also need a compositing manager (see {doc}`desktop-mode`).
+* **ffmpeg** (optional): only needed for `sonolux render` to write `.mp4`, `.webm` or `.gif` videos.
+
+## 3. Build and install
+
+```console
+$ git clone https://github.com/break-everything-dev/sonolux.git
+$ cd sonolux
+$ tools/install.sh
+```
+
+By default this builds release binaries and installs under `~/.local`:
+
+| What | Where (under the prefix) |
+|---|---|
+| `sonolux` and `sonolux-gui` | `bin/` |
+| Desktop entries (app menu) | `share/applications/` |
+| Icons | `share/icons/hicolor/` |
+| AppStream metadata | `share/metainfo/` |
+| systemd user unit | `share/systemd/user/` (per-user prefix) or `lib/systemd/user/` (system prefix) |
+| Man pages (`man sonolux`, `man sonolux-render`, ...) | `share/man/man1/` |
+| Bash, Zsh and Fish completions | `share/bash-completion/`, `share/zsh/site-functions/`, `share/fish/vendor_completions.d/` |
+| Gallery thumbnails | `share/sonolux/thumbnails/` |
+| Licence files | `share/doc/sonolux/` |
+
+Make sure `~/.local/bin` is on your `PATH` (most distributions add it automatically once the directory exists; log out and in again if `sonolux` is not found). Then check your setup:
+
+```console
+$ sonolux --version
+$ sonolux doctor
+```
+
+`sonolux doctor` inspects your session, graphics, audio, config and daemon, and tells you what to do about anything that looks off. It is the first thing to run when something is wrong.
+
+### Install options
+
+```console
+$ tools/install.sh --help
+```
+
+| Option | Meaning |
+|---|---|
+| `--prefix DIR` | Install under `DIR` instead of `~/.local`. Also settable with `PREFIX`. For a system-wide install, build as yourself, then copy as root: `cargo build --release --locked -p sonolux -p sonolux-gui` followed by `sudo tools/install.sh --prefix /usr/local --no-build`. |
+| `--destdir DIR` | Stage the files below `DIR` instead of the real filesystem, for packagers. Also settable with `DESTDIR`. |
+| `--no-build` | Do not run `cargo`; use binaries you built already (in `target/release`). |
+| `--bin-dir DIR` | Take the binaries from `DIR` (implies `--no-build`). |
+| `--no-man`, `--no-completions` | Skip those parts. |
+| `-n`, `--dry-run` | Print what would happen and change nothing. |
+| `--uninstall` | Remove everything the script installed. |
+
+### Packagers
+
+The script is written for packaging: build once, then stage with your prefix.
+
+```console
+$ cargo build --release --locked -p sonolux -p sonolux-gui
+$ PREFIX=/usr DESTDIR="$pkgdir" tools/install.sh --no-build
+```
+
+The systemd unit is rendered with the final binary path (`/usr/bin/sonolux`), without the `DESTDIR`.
+
+### Build by hand
+
+If you prefer not to use the script:
+
+```console
+$ cargo build --release -p sonolux -p sonolux-gui
+$ ./target/release/sonolux doctor
+```
+
+The two programs are `target/release/sonolux` (the command line, daemon and renderer) and `target/release/sonolux-gui` (the control panel). Keep them in the same directory (or both on your `PATH`) so that `sonolux gui` and the GUI's "Start Sonolux" button can find each other.
+
+## Updating
+
+Pull the new sources and run `tools/install.sh` again. If Sonolux is running, restart it so it picks up the new binary:
+
+```console
+$ git pull
+$ tools/install.sh
+$ systemctl --user restart sonolux      # if you use the systemd service
+```
+
+(Without systemd: `sonolux quit`, then start it again.)
+
+## Uninstalling
+
+```console
+$ sonolux service uninstall          # only if you enabled the service
+$ tools/install.sh --uninstall
+```
+
+Your settings (`~/.config/sonolux/`) and your own presets (`~/.local/share/sonolux/presets/`) are left alone; delete them yourself if you want a completely clean slate.

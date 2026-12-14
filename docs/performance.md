@@ -1,0 +1,78 @@
+# Performance tuning
+
+A visualizer should never make your computer feel slow. Sonolux is built to be thrifty, and when it is not thrifty enough there are four dials. This page also says plainly what has and has not been measured.
+
+## What it costs, honestly
+
+* **Silent or paused: close to nothing.** When the music stops, Sonolux fades out and stops drawing; it only wakes a few times a second to check whether sound is back. A paused instance draws nothing at all. On sway the idle daemon used about one CPU tick in ten seconds.
+* **Playing: it depends on your GPU, your screen and the visualization.** Every visualization is a set of GLSL shaders, and the `cost` label (low, medium, high) in the {doc}`gallery <visualizations/index>` says how demanding each one is.
+* **What was not measured.** All development testing ran on a machine **without a GPU**, using Mesa's software renderer (llvmpipe), which is far slower than any real graphics card. We therefore have no frame-time or power numbers from real hardware yet, and the memory figure we saw (about 105 MB) is dominated by the software renderer and is not representative of GPU drivers. If you measure it on your system, we would love to know.
+
+## The four dials
+
+All are in the `[render]` section of {doc}`your config <configuration>` and take effect after `sonolux reload`.
+
+### 1. `fps`: how often it draws
+
+The default is 60. Halving it halves the GPU work, and most visualizations still look smooth:
+
+```toml
+[render]
+fps = 30
+```
+
+`fps` is a cap: the visualizer does not draw faster than this. With `vsync = true` (the default) frames are also paced to your display.
+
+### 2. `render_scale`: how many pixels it draws
+
+The visualizer renders at a fraction of the surface's resolution and scales the result up. Glowing, soft visuals hide this well:
+
+```toml
+[render]
+render_scale = 0.5      # a quarter of the pixels
+```
+
+Range 0.1 to 2.0. Try 0.75 first. Values above 1 render more pixels than the screen has, which only makes sense on a very fast GPU.
+
+### 3. Idle: how fast it falls asleep
+
+```toml
+[render]
+silence_timeout = 10.0   # seconds of silence before fading out and idling (0 = never)
+idle_poll_hz = 4.0       # how often to check for sound while idle
+```
+
+Lower `silence_timeout` if you want the desktop to go quiet sooner. Raising `idle_poll_hz` makes it wake faster at a tiny cost.
+
+### 4. Choose lighter visualizations
+
+* **Smaller layer.** A desktop strip of `height = "20%"` has a fraction of the pixels of a full screen. See {doc}`desktop-mode`.
+* **Pick by cost.** The 14 *low*-cost visualizations that are also desktop-ready are `bars`, `circle`, `graph`, `pulse-ring`, `hyperspace`, `wax-lamp`, `mandala`, `mirror-bars`, `phosphor`, `polygon-shards`, `radial`, `ridgeline`, `waterfall` and `wave`:
+
+  ```toml
+  [playlist]
+  presets = ["bars", "pulse-ring", "mandala", "wax-lamp", "wave"]
+  ```
+
+* **Exclude the heavy ones.** The most demanding are the `high` ones, mostly simulations and ray marching. Keep them out of your rotation on modest hardware:
+
+  ```toml
+  [playlist]
+  exclude = ["ferrofluid", "ink", "liquid-chrome", "nebula-clouds", "reaction-diffusion", "ripples", "synthwave-horizon"]
+  ```
+
+
+## Other things that help
+
+* **Pause when you are busy.** `sonolux pause` (bind it to a key, see {doc}`background`) draws nothing at all. On X11, `pause_on_fullscreen_app = true` (the default) pauses desktop layers whenever a full-screen game or video is focused.
+* **Latency.** `audio.latency_ms` is 15 by default. A larger number wakes the audio thread less often.
+* **Post-processing.** Bloom, grain and chromatic aberration are extra work on every frame. `bloom = 0` in `[render.post]` removes the glow.
+* **Many monitors, many layers.** Each monitor with a layer is another surface to draw. Restrict an instance to one monitor with `output = "DP-1"`.
+* **Software rendering?** If `sonolux doctor` says `llvmpipe`, you have no GPU driver for OpenGL: install your GPU's Mesa or proprietary driver. Until then use `fps = 20`, `render_scale = 0.4` and the low-cost visualizations.
+
+## Check what it is doing
+
+```console
+$ sonolux status          # the FPS column is the measured frame rate
+$ top -p $(pgrep -x sonolux)
+```

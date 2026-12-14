@@ -1,0 +1,90 @@
+# Using the control panel
+
+The control panel is a small window for people who would rather click than type. Open it from your application menu ("Sonolux"), or run `sonolux-gui` (or `sonolux gui`) in a terminal. It follows your desktop's light or dark style, or you can pick one in Settings.
+
+The panel does not draw anything itself. It talks to the Sonolux background service, the same one the command line controls, so the two are always in sync. If you switch visualizations from a keyboard shortcut, the panel notices.
+
+## If Sonolux is not running
+
+When no service answers, the panel says so and offers two buttons:
+
+![The "Sonolux isn't running" screen with a Start Sonolux button and a Start at login button](_static/gui/not-running.png)
+
+* **Start Sonolux** launches the background service for this session.
+* **Start at login** also makes it start with every login (the same as `sonolux service enable`).
+
+Settings still work while Sonolux is stopped; they are saved to your config file and picked up at the next start.
+
+## The five pages
+
+Use the sidebar, or `Ctrl+1` to `Ctrl+5`.
+
+### Now playing
+
+![The Now playing page: Aurora with transport buttons, live level meters and desktop layer controls](_static/gui/now-playing.png)
+
+* The big card shows the current visualization, its category, whether it is **desktop-ready**, and a small dot gauge for how demanding it is.
+* **Previous, Pause/Play, Next and Random** do what they say. **Full screen** opens this visualization full screen on your primary monitor.
+* **Live audio** shows what Sonolux hears: bass, mids and treble meters (with falling peak marks) and a ring for beat and energy. It is the quickest way to see whether audio capture works. If it says it cannot hear anything, see {doc}`audio`.
+* **Desktop layer** adjusts the opacity and the colours of the selected instance.
+
+At the top right, the instance picker chooses whether buttons affect *all instances* or just one.
+
+### Gallery
+
+![The Gallery page with search box, category filters and thumbnails](_static/gui/gallery.png)
+
+Every visualization as a thumbnail. Click one to show it on every instance (or on the one chosen in the picker). Use the search box (`Ctrl+F`) and the filter chips *All*, *Classic*, *Retro*, *Modern* and *Desktop-ready*. The coloured pill on a card says whether it can run as a transparent desktop layer; the dots show its cost. The same gallery, with every parameter documented, is in {doc}`visualizations/index`.
+
+### Instances
+
+![The Instances page listing running and saved instances and a full screen section](_static/gui/instances.png)
+
+An *instance* is one visualizer on one or more screens. Here you can
+
+* see each running instance, whether it is **Live**, **Paused** or **Resting** (quiet music), and pause or stop it;
+* start or remove instances **saved** in your config but not currently running;
+* **Add desktop instance**, which opens this dialog:
+
+![The "Add a desktop instance" dialog with name, screen, position, size and layer](_static/gui/add-instance.png)
+
+  Pick a name (this is what `sonolux next --instance NAME` uses), the screen, where on the screen it sits (click one of the nine spots, or *Whole screen*), its size, and its layer. The layer choices are in plain words: *Behind windows* (the default and almost always what you want), *With the wallpaper*, *Above windows* and *Above everything*. More about these in {doc}`desktop-mode`.
+* open a **full screen** visualizer on any monitor.
+
+### Tune
+
+![The Tune page with the palette picker](_static/gui/tune.png)
+
+Pick a colour palette for the selected instance: *Preset's own*, *Auto* (a slow drift through all palettes), *Desktop accent*, or any of the {doc}`built-in palettes <visualizations/palettes>`. Below the palettes, every parameter of the current visualization appears as a slider or switch, with *Save as default* (writes it to your config) and *Reset all*.
+
+### Settings
+
+![The Settings page](_static/gui/settings.png)
+
+Settings are grouped in plain language, and each change is saved to your config file straight away, keeping your comments and any keys the panel does not know about.
+
+| Section | What you can set | Config keys |
+|---|---|---|
+| Startup | Start at login | (the service) |
+| Look | Default palette, custom glow (bloom) strength, show preset names | `render.palette`, `render.post.bloom`, `render.osd` |
+| This window | Light, dark or system appearance | (panel only) |
+| Audio | Where Sonolux listens | `audio.backend`, `audio.device` |
+| Response | Sensitivity, automatic levelling, beat sensitivity | `analysis.sensitivity`, `analysis.auto_gain`, `analysis.beat_sensitivity` |
+| Performance | Frame-rate limit, render scale, rest after silence | `render.fps`, `render.render_scale`, `render.silence_timeout` |
+| Playlist | Change every N seconds, change on the beat | `playlist.duration_secs`, `playlist.switch_on_beat` |
+
+*Open config file* edits the file directly for everything else; see {doc}`configuration`. If the file has a mistake, the panel shows it and offers *Check again*.
+
+## Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| `N` | Next visualization |
+| `P` | Previous visualization |
+| `R` | Random visualization |
+| `Space` | Pause or resume |
+| `F` | Open full screen |
+| `Ctrl+1` to `Ctrl+5` | Switch page |
+| `Ctrl+F` | Search the gallery |
+
+The letter keys only act when you are not typing in a text box.

@@ -1,0 +1,234 @@
+# Using the command line
+
+Everything in Sonolux is scriptable. There is one program, `sonolux`, with a handful of commands. Run `sonolux --help` for the overview and `sonolux <command> --help` for any command's details; the same text is available as man pages (`man sonolux`, `man sonolux-render`, ...) if you installed with `tools/install.sh`.
+
+Commands fall into three groups:
+
+* **Control commands** (`next`, `set`, `pause`, ...) talk to the running background daemon and return immediately.
+* **Run commands** (`run`, `daemon`, `fullscreen`, `render`) start something.
+* **Setup commands** (`config`, `service`, `doctor`, `completions`, `man`) look after your installation.
+
+## Options that work everywhere
+
+| Option | Meaning |
+|---|---|
+| `--config PATH` (or `SONOLUX_CONFIG`) | Use this config file instead of `~/.config/sonolux/config.toml`. |
+| `--socket PATH` (or `SONOLUX_SOCKET`) | Talk to the daemon on this socket instead of the default one. Useful for running a second, separate daemon. |
+| `--json` | Print machine-readable JSON instead of tables. Handy in scripts. |
+| `-i, --instance NAME` | Only affect this instance (control commands). By default they affect every running instance. |
+| `-v` / `-vv` / `-vvv`, `-q` | More or less log output. `RUST_LOG` overrides. |
+
+**Exit codes:** `0` success, `1` the command failed (the message says why), `2` a usage error, `3` there is no daemon to talk to, `4` a daemon is already running.
+
+## Control commands
+
+These need the daemon: start it with `sonolux service enable` (now and at every login) or `sonolux daemon`. If it is not running, they say so and exit with code 3.
+
+### Switching visualizations
+
+```console
+$ sonolux next                     # the next one in the playlist
+desktop: Polygon Shards (polygon-shards)
+$ sonolux prev                     # back one (alias: previous)
+$ sonolux random
+$ sonolux set aurora               # a specific one, by id
+desktop: Aurora (aurora)
+$ sonolux set aurora -i desktop    # only on the instance called "desktop"
+```
+
+Ids are listed by `sonolux list presets`. The {doc}`gallery <visualizations/index>` shows them all.
+
+### Tuning
+
+```console
+$ sonolux param speed 1.5          # a parameter of the current visualization
+desktop: aurora speed=1.5 brightness=1 curtains=3 scenery=true
+$ sonolux param scenery false      # switches take true/false
+$ sonolux param tint '#ff8800'     # colours are hex
+$ sonolux palette ocean            # colour palette: an id, or preset | auto | accent
+desktop: palette ocean
+$ sonolux opacity 0.5              # desktop layers only: 0 invisible .. 1 opaque
+desktop: opacity 0.50
+```
+
+Parameter changes last until you switch visualization or restart; to make them permanent, put them in `[presets.<id>]` in your config (see {doc}`configuration`). An unknown parameter is refused politely:
+
+```console
+$ sonolux param nosuch 1
+sonolux: preset "aurora" has no parameter "nosuch" (has: speed, brightness, curtains, scenery)
+```
+
+### Pausing
+
+```console
+$ sonolux pause                    # uses no CPU or GPU while paused
+$ sonolux resume
+$ sonolux toggle                   # pause if running, resume if paused
+```
+
+### Instances and the full-screen view
+
+```console
+$ sonolux fullscreen                       # opaque, on your primary monitor; Esc closes it
+$ sonolux fullscreen --output HDMI-A-1 --preset galaxy
+$ sonolux fullscreen --fallback-run        # no daemon? run a standalone one instead of failing
+$ sonolux start desktop                    # start an instance defined in your config
+$ sonolux start mini --mode window --preset bars    # or invent a new one on the spot
+$ sonolux stop mini                        # close an instance
+```
+
+`--output` takes a monitor connector name as shown by `sonolux list outputs` (for example `DP-1`, `HDMI-A-1`), or `all` / `primary`.
+
+### Looking around
+
+```console
+$ sonolux status                   # is it running? what is it showing?
+Sonolux 0.1.0 · pid 17578 · up 2s
+Audio     synthetic · built-in synthetic song (120 BPM) · playing
+Platform  headless · none
+
+INSTANCE  MODE     OUTPUTS  PRESET      PALETTE  STATE    FPS  OPACITY
+desktop   desktop  -        hyperspace  preset   playing  0    1.00
+
+$ sonolux list presets             # every visualization (add --json for parameters)
+$ sonolux list palettes            # every colour palette
+$ sonolux list outputs             # your monitors and their connector names
+$ sonolux list instances           # what is running
+$ sonolux subscribe                # watch events live (alias: events); Ctrl+C to stop
+desktop: preset → hyperspace
+desktop: paused
+$ sonolux subscribe --levels --json --count 5      # stream audio levels, ~15 per second
+```
+
+`subscribe` also takes `--count N` (exit after N events) and `--timeout SECS` (exit after that long without one), which is what makes it useful in scripts.
+
+### Reloading and quitting
+
+```console
+$ sonolux reload                   # re-read the config and the preset folders
+$ sonolux reload --presets-only    # only re-scan presets (picks up edited shaders)
+$ sonolux quit                     # stop the daemon
+```
+
+## Run commands
+
+### `sonolux run`: in the foreground
+
+Runs a visualizer in this terminal, `Ctrl+C` to stop. With no options it runs the first instance from your config. If no daemon is running, this process also answers control commands such as `sonolux next`, which makes it a good way to try things.
+
+```console
+$ sonolux run --mode window --preset aurora --watch
+$ sonolux run --mode fullscreen --output HDMI-A-1
+$ sonolux run --mode window --size 960x540
+$ sonolux run --audio-backend file --audio-file song.flac --mode window
+$ sonolux run --audio-backend synthetic --mode window      # built-in test song
+```
+
+| Option | Meaning |
+|---|---|
+| `--mode desktop\|window\|fullscreen` | How to show it. |
+| `--preset ID` | Show only this one instead of following the playlist. |
+| `--output NAME` | Monitor connector, `all` or `primary`. |
+| `-i, --instance NAME` | Use this instance from your config (or name the new one). |
+| `--audio-backend`, `--audio-file` | Where the sound comes from: `auto`, `pulse`, `pipewire`, `fifo`, `file`, `synthetic`. |
+| `--size WxH` | Window size for `--mode window`. |
+| `--watch` | Reload your own presets automatically whenever their files change. Great while writing shaders. |
+
+In a window or full screen, the {doc}`keys <fullscreen-mode>` work too.
+
+### `sonolux daemon`: the background program
+
+```console
+$ sonolux daemon                   # in this terminal
+$ sonolux daemon --detach          # return immediately, keep running
+$ sonolux daemon --headless        # no windows at all, for tests and CI
+```
+
+Only one daemon runs per user (a second one exits with code 4). It keeps running even with no visible instance, so `sonolux fullscreen` and `sonolux start` work at any time. Normally you do not start it by hand; see {doc}`background`.
+
+### `sonolux render`: pictures and videos without a screen
+
+Renders visualizations to PNG, GIF, MP4 or WebM from an audio file, with no display needed. Videos need `ffmpeg`. It is great for previews, for wallpapers, and for checking a preset you are writing.
+
+```console
+$ sonolux render --preset bars --audio song.wav --start 33 --out bars.png
+$ sonolux render --preset aurora --audio song.flac --start 20 --duration 8 --out aurora.mp4
+$ sonolux render --preset aurora,pulse-ring --duration 3 --fps 12 --size 480x270 --out clip.gif
+$ sonolux render --preset aurora --times 4,14,25.5 --out frames/      # stills at these seconds
+$ sonolux render --all --times 4,14 --size 480x270 --out strips/      # every visualization
+$ sonolux render --preset bars --transparent --out transparent.png    # keep the alpha channel
+$ sonolux render --preset bars --palette ocean --param bars=24 --out blue.png
+$ sonolux render --thumbnails                                          # the gallery thumbnails
+```
+
+Without `--audio` it uses the built-in synthetic test song. With several presets and a file name, the preset id is added (`clip-aurora.gif`, `clip-pulse-ring.gif`); put `{preset}` in the name to choose where. Videos include the audio. Defaults: `--size 960x540`, `--fps 30`, and a 1.5 s `--warmup` before still frames so trails and simulations settle.
+
+## Setup commands
+
+### `sonolux config`
+
+```console
+$ sonolux config init              # write a commented starting config (--force to overwrite)
+$ sonolux config path              # where it lives
+$ sonolux config show              # the effective settings: your file merged with the defaults
+$ sonolux config check             # validate, and warn about unknown keys and bad parameters
+$ sonolux config edit              # open in $VISUAL / $EDITOR, then check
+```
+
+`config check` is forgiving where it can be. A misspelt key or an unknown preset parameter is only a warning (and is ignored), while a bad value, such as `fps = 0`, is an error:
+
+```console
+$ sonolux config check
+⚠ unknown key `render.fpz` (ignored)
+⚠ [presets.bars]: `bars` has no parameter `bar_count`
+✓ config.toml is valid
+```
+
+After editing, run `sonolux reload` to apply the changes to the running daemon.
+
+### `sonolux service`
+
+Runs Sonolux in the background automatically; see {doc}`background`.
+
+```console
+$ sonolux service enable           # start now, and at every login
+$ sonolux service enable --no-start    # only from the next login
+$ sonolux service disable          # stop, and don't start at login
+$ sonolux service install          # just write the unit or autostart entry
+$ sonolux service uninstall        # stop, disable and remove it
+$ sonolux service status           # installed? enabled? running?
+```
+
+Add `--autostart` to use a desktop autostart entry instead of a systemd user service (this is automatic when systemd user sessions are unavailable).
+
+### `sonolux doctor`
+
+Checks your session (X11 or Wayland, compositor), graphics (OpenGL, software rendering), audio (PipeWire, PulseAudio, FIFO), configuration, presets and daemon, and suggests a fix for every problem it finds. Exits non-zero if something is actually broken.
+
+```console
+$ sonolux doctor
+Session
+  ✓ X11 session (:0) on unknown desktop, window manager unknown
+  ⚠ no X11 compositing manager is running: desktop mode cannot be transparent (start picom, or enable compositing in your window manager)
+...
+Daemon
+  · not running
+    → start it with `sonolux service enable` (now and at login) or `sonolux daemon`
+
+2 warning(s); Sonolux should work.
+```
+
+### Shell completions and man pages
+
+```console
+$ sonolux completions bash > ~/.local/share/bash-completion/completions/sonolux
+$ sonolux completions zsh  > ~/.local/share/zsh/site-functions/_sonolux
+$ sonolux completions fish > ~/.config/fish/completions/sonolux.fish
+$ sonolux man ~/.local/share/man/man1       # man pages for every command
+```
+
+`tools/install.sh` does this for you. Completions are also available for `elvish` and `powershell`.
+
+### `sonolux gui`
+
+Opens the control panel (`sonolux-gui`). Anything after the command is passed on, for example `sonolux gui --page gallery --theme dark`. See {doc}`gui`.

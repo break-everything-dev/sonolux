@@ -49,14 +49,27 @@ pub fn desktop_exec_quote(path: &str) -> String {
     }
 }
 
+/// Replace the placeholder with `value` on directive lines only: comments
+/// (`#`, `;`) are copied unchanged, so prose about the placeholder stays
+/// readable and a path is never written into it.
+fn fill_placeholder(template: &str, value: &str) -> String {
+    template
+        .split_inclusive('\n')
+        .map(|line| {
+            let comment = line.trim_start().starts_with(['#', ';']);
+            if comment { line.to_owned() } else { line.replace(PLACEHOLDER, value) }
+        })
+        .collect()
+}
+
 /// The unit file for `binary`.
 pub fn render_unit(binary: &Path) -> String {
-    UNIT_TEMPLATE.replace(PLACEHOLDER, &systemd_quote(&binary.display().to_string()))
+    fill_placeholder(UNIT_TEMPLATE, &systemd_quote(&binary.display().to_string()))
 }
 
 /// The autostart entry for `binary`.
 pub fn render_autostart(binary: &Path) -> String {
-    AUTOSTART_TEMPLATE.replace(PLACEHOLDER, &desktop_exec_quote(&binary.display().to_string()))
+    fill_placeholder(AUTOSTART_TEMPLATE, &desktop_exec_quote(&binary.display().to_string()))
 }
 
 fn binary_path() -> Result<PathBuf> {
@@ -187,6 +200,27 @@ fn install(backend: Backend, quiet: bool) -> Result<PathBuf> {
         Backend::Autostart => (sonolux_core::paths::autostart_entry(), render_autostart(&binary)),
     };
     let changed = write_if_changed(&path, &content)?;
+    // Only one way of starting at login: with both, two daemons would race at
+    // every login (the loser exits with "already running").
+    match backend {
+        Backend::Systemd => {
+            let other = sonolux_core::paths::autostart_entry();
+            if remove_if_exists(&other)? && !quiet {
+                println!("Removed {} (the systemd unit replaces it)", pretty_path(&other));
+            }
+        }
+        Backend::Autostart => {
+            let other = sonolux_core::paths::systemd_user_unit();
+            if other.exists() {
+                if systemd_available() {
+                    let _ = systemctl(&["disable", UNIT_NAME]);
+                }
+                if remove_if_exists(&other)? && !quiet {
+                    println!("Removed {} (the autostart entry replaces it)", pretty_path(&other));
+                }
+            }
+        }
+    }
     if backend == Backend::Systemd {
         systemctl_ok(&["daemon-reload"])?;
     }
@@ -378,11 +412,45 @@ mod tests {
     fn unit_has_the_binary_and_session_binding() {
         let unit = render_unit(Path::new("/usr/bin/sonolux"));
         assert!(unit.contains("ExecStart=/usr/bin/sonolux daemon"));
+        assert!(unit.contains("ExecReload=/usr/bin/sonolux reload"));
         assert!(unit.contains("After=graphical-session.target"));
         assert!(unit.contains("PartOf=graphical-session.target"));
         assert!(unit.contains("WantedBy=graphical-session.target"));
         assert!(unit.contains("Restart=on-failure"));
         assert!(!unit.contains(PLACEHOLDER));
+        // Comments are copied as written, never filled with the path.
+        for line in unit.lines().filter(|l| l.starts_with('#')) {
+            assert!(!line.contains("/usr/bin/sonolux"), "{line}");
+        }
+    }
+
+    #[test]
+    fn unit_does_not_restart_forever() {
+        let unit = render_unit(Path::new("/usr/bin/sonolux"));
+        // No display in the user manager: the unit is skipped, not failed.
+        assert!(unit.contains("ConditionEnvironment=|WAYLAND_DISPLAY"));
+        assert!(unit.contains("ConditionEnvironment=|DISPLAY"));
+        // A crash loop trips the start limit: 5 starts take at least
+        // 4 x RestartSec, which must fit in the interval.
+        let value = |key: &str| -> u32 {
+            unit.lines().find_map(|l| l.strip_prefix(key)).and_then(|v| v.trim().parse().ok()).unwrap()
+        };
+        let (interval, burst, restart) =
+            (value("StartLimitIntervalSec="), value("StartLimitBurst="), value("RestartSec="));
+        assert!((burst - 1) * restart < interval, "{burst} starts every {restart} s within {interval} s");
+        assert!(unit.contains("RestartPreventExitStatus=4 5"), "already running / bad config");
+    }
+
+    #[test]
+    fn templates_with_unusual_paths() {
+        let unit = render_unit(Path::new("/opt/my apps/sonolux"));
+        assert!(unit.contains("ExecStart=\"/opt/my apps/sonolux\" daemon"), "{unit}");
+        assert!(unit.contains("ExecReload=\"/opt/my apps/sonolux\" reload"));
+        let entry = render_autostart(Path::new("/opt/my apps/sonolux"));
+        assert!(entry.contains("Exec=\"/opt/my apps/sonolux\" daemon"), "{entry}");
+        assert!(entry.contains("# `sonolux service install --autostart` fills in"), "{entry}");
+        let entry = render_autostart(Path::new("/opt/50%/sonolux"));
+        assert!(entry.contains("Exec=/opt/50%%/sonolux daemon"), "{entry}");
     }
 
     #[test]

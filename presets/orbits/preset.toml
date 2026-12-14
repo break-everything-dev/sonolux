@@ -1,0 +1,72 @@
+id = "orbits"
+name = "Orbits"
+description = "A minimalist orrery: eight planets, one per frequency band, circle a breathing sun and trace fading trails."
+category = "modern"
+tags = ["space", "minimal", "calm", "desktop"]
+transparent = true
+cost = "low"
+
+[defaults]
+palette = "gold"
+bloom = 0.55
+vignette = 0.2
+
+[[param]]
+id = "speed"
+label = "Speed"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+step = 0.05
+description = "How fast the planets orbit"
+
+[[param]]
+id = "tilt"
+label = "Tilt"
+kind = "float"
+default = 64.0
+min = 0.0
+max = 80.0
+step = 1.0
+description = "Viewing angle of the orbital plane in degrees (0 = from above)"
+
+[[param]]
+id = "trails"
+label = "Trails"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "Length of the planets' fading trails"
+
+[[param]]
+id = "lines"
+label = "Orbit lines"
+kind = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+step = 0.05
+description = "Brightness of the faint orbit circles"
+
+# One texel per planet: r = orbital angle, g = music time last frame,
+# b = smoothed band level, a = seconds since the last beat.
+[[buffer]]
+id = "sky"
+size = [8, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "motion"
+fragment = "motion.frag"
+target = "sky"
+inputs = ["sky"]
+
+[[pass]]
+name = "orrery"
+fragment = "orrery.frag"
+inputs = ["sky"]

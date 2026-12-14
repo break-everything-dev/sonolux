@@ -68,9 +68,13 @@ vec3 curtain(float k, vec2 dh, float slope, float T, Env e) {
             // Lower edge altitude wanders a little along the curtain.
             float hb = 1.05 + 0.5 * k + 0.4 * vnoise1(u * 0.31 + 0.03 * T);
             float dh_ = h - hb;
-            float base = smoothstep(-0.04, 0.04, dh_);
+            // Soft lower edge: the light fades in over a short height
+            // instead of ending in a hard horizontal cut (which shows over
+            // light wallpapers); the bright band sits just above it.
+            float base = smoothstep(-0.24, 0.03, dh_);
+            base *= base;
             float up = max(dh_, 0.0);
-            float len = (0.5 + 2.2 * rays * rays) * (0.55 + 0.5 * e.mids + 0.6 * e.energy);
+            float len = (0.5 + 2.2 * rays * rays) * (0.7 + 0.45 * e.mids + 0.5 * e.energy);
             float vert = base * (exp(-up / len) + 0.7 * exp(-up / 0.22) + 0.45 * exp(-up / 0.05));
 
             // Bright and dim stretches along the curtain.
@@ -121,7 +125,11 @@ void main() {
         // The nearest curtain is the brightest.
         light += curtain(float(k), dh, slope, T, e) * (1.0 - 0.15 * float(k));
     }
-    // Mids carry the intensity; silence leaves a faint, slow glow.
-    float level = (0.14 + 0.9 * e.mids + 0.9 * e.energy) * mix(1.0, 0.5, uSilence) * p_brightness;
-    fragColor = vec4(light * level, 1.0);
+    // Mids carry the intensity; quiet passages keep a faint curtain (about a
+    // quarter of the groove's brightness) and silence a slow, dim glow.
+    float level = max(0.72, 0.14 + 0.9 * e.mids + 0.9 * e.energy) * mix(1.0, 0.4, uSilence) * p_brightness;
+    // Curtains fade out towards the left and right frame edges: a fold seen
+    // edge-on right at the border otherwise reads as a bright seam.
+    float edge = smoothstep(0.0, 0.05, vUv.x) * smoothstep(1.0, 0.95, vUv.x);
+    fragColor = vec4(light * level * edge, 1.0);
 }

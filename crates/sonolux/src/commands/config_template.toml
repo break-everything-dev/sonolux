@@ -123,4 +123,4 @@ autostart = true
 # each one's parameters):
 #
 # [presets.bars]
-# bar_count = 96
+# bars = 96

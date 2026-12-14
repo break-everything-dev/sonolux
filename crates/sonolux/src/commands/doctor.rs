@@ -1,11 +1,15 @@
 //! `sonolux doctor`: explain what works in this session and how to fix what doesn't.
 
-use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 use anyhow::{bail, Result};
 use serde::Serialize;
+use sonolux_core::config::{AudioBackendKind, Config};
 use sonolux_core::ipc::{AudioState, Client, Request, Response};
 use sonolux_core::preset::PresetLibrary;
+use sonolux_platform::{BackendChoice, SessionType};
+use sonolux_render::glow::{self, HasContext};
+use sonolux_render::{OfflineRenderer, RenderSettings};
 
 use super::{config_path, pretty_path, socket_path};
 use crate::app::ipc_server::{probe, SocketState};
@@ -61,104 +65,132 @@ impl Report {
     }
 }
 
-fn env(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.is_empty())
-}
-
-/// Run a command with a timeout-free, quiet invocation; stdout on success.
-fn command_output(program: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-}
-
 fn session(report: &mut Report) {
     const S: &str = "Session";
-    let wayland = env("WAYLAND_DISPLAY");
-    let x11 = env("DISPLAY");
-    let kind = env("XDG_SESSION_TYPE").unwrap_or_default();
-    let desktop = env("XDG_CURRENT_DESKTOP").unwrap_or_else(|| "unknown desktop".into());
-    match (&wayland, &x11) {
-        (Some(w), _) => report.add(S, Level::Ok, format!("Wayland session ({w}) on {desktop}"), None),
-        (None, Some(d)) => report.add(S, Level::Ok, format!("X11 session ({d}) on {desktop}"), None),
-        (None, None) => report.add(
+    let env = sonolux_platform::detect_environment();
+    let desktop = env.desktop.clone().unwrap_or_else(|| "unknown desktop".into());
+    let wm = env.compositor.clone().or_else(|| env.x11_wm.clone()).unwrap_or_else(|| "unknown".into());
+    match env.session {
+        SessionType::Wayland => report.add(
+            S,
+            Level::Ok,
+            format!(
+                "Wayland session ({}) on {desktop}, compositor {wm}",
+                env.wayland_display.clone().unwrap_or_default()
+            ),
+            None,
+        ),
+        SessionType::X11 => report.add(
+            S,
+            Level::Ok,
+            format!(
+                "X11 session ({}) on {desktop}, window manager {wm}",
+                env.x11_display.clone().unwrap_or_default()
+            ),
+            None,
+        ),
+        SessionType::Unknown => report.add(
             S,
             Level::Fail,
-            format!("no display found (XDG_SESSION_TYPE={kind:?}); only `sonolux render` and the headless daemon work"),
+            "no display found: only `sonolux render` and `sonolux daemon --headless` work",
             Some(
-                "run Sonolux from inside your desktop session; for the systemd service run \
+                "run Sonolux inside your desktop session; for the systemd service run \
                  `systemctl --user import-environment WAYLAND_DISPLAY DISPLAY`"
                     .into(),
             ),
         ),
     }
-    platform_checks(report);
-}
-
-/// Compositor capabilities and the recommended backend.
-fn platform_checks(report: &mut Report) {
-    const S: &str = "Session";
-    // TODO(platform): use `sonolux_platform::detect_environment()` for
-    // layer-shell / XWayland availability once the crate has landed.
-    let desktop = env("XDG_CURRENT_DESKTOP").unwrap_or_default().to_lowercase();
-    if env("WAYLAND_DISPLAY").is_some() {
-        if desktop.contains("gnome") {
-            let xwayland = env("DISPLAY").is_some();
-            report.add(
-                S,
-                if xwayland { Level::Ok } else { Level::Warn },
-                if xwayland {
-                    "GNOME has no layer-shell: desktop mode uses an XWayland window (recommended backend: x11)"
-                        .to_owned()
-                } else {
-                    "GNOME without XWayland: desktop mode is unavailable; window and full-screen work".to_owned()
-                },
-                (!xwayland).then(|| "enable XWayland (it is on by default in GNOME)".to_owned()),
-            );
-        } else {
-            report.add(S, Level::Info, "recommended backend: layer-shell (KDE, sway, Hyprland...)", None);
-        }
-    } else if env("DISPLAY").is_some() {
-        let compositing = command_output("xprop", &["-root", "_NET_SUPPORTING_WM_CHECK"]).is_some();
-        report.add(S, Level::Info, "recommended backend: x11", None);
-        if !compositing {
+    if env.session == SessionType::Wayland {
+        report.add(
+            S,
+            if env.layer_shell || env.xwayland { Level::Ok } else { Level::Warn },
+            format!(
+                "layer-shell: {}, XWayland: {}",
+                if env.layer_shell { "yes" } else { "no" },
+                if env.xwayland { "yes" } else { "no" }
+            ),
+            (!env.layer_shell && !env.xwayland).then(|| "enable XWayland for desktop mode".into()),
+        );
+    }
+    if env.x11_display.is_some() && env.session != SessionType::Unknown {
+        if !env.x11_compositing && env.recommended == Some(BackendChoice::X11) {
             report.add(
                 S,
                 Level::Warn,
-                "could not query the window manager; transparency needs a compositing window manager",
-                Some("use a compositing WM (KWin, Mutter, picom with openbox/i3...)".into()),
+                "no X11 compositing manager: the desktop visualizer cannot be transparent",
+                Some("enable compositing in your window manager, or start picom".into()),
             );
         }
+        if !env.x11_input_shape && env.recommended == Some(BackendChoice::X11) {
+            report.add(S, Level::Warn, "the X server lacks input shapes: click-through will not work", None);
+        }
+    }
+    match (env.recommended, env.recommended_window) {
+        (Some(d), Some(w)) => {
+            report.add(S, Level::Ok, format!("backend: {d} for the desktop, {w} for windows"), None)
+        }
+        (None, Some(w)) => report.add(
+            S,
+            Level::Warn,
+            format!("desktop mode is not possible here; windows and full screen use {w}"),
+            None,
+        ),
+        _ => {}
+    }
+    for note in env.notes {
+        report.add(S, Level::Info, note, None);
+    }
+    match crate::accent::read_with_timeout() {
+        Some((rgb, source)) => {
+            report.add(S, Level::Ok, format!("accent colour {} (from the {source})", rgb.to_hex()), None)
+        }
+        None => report.add(
+            S,
+            Level::Info,
+            "no desktop accent colour found (palette \"accent\" uses a calm blue)",
+            None,
+        ),
     }
 }
 
 fn graphics(report: &mut Report) {
     const S: &str = "Graphics";
-    // TODO(render): probe the GL renderer/version with a headless context from
-    // `sonolux_render` once available; glxinfo/eglinfo are optional tools.
-    match command_output("glxinfo", &["-B"]) {
-        Some(text) => {
-            let field = |k: &str| {
-                text.lines()
-                    .find_map(|l| l.trim().strip_prefix(k).map(|v| v.trim().to_owned()))
-                    .unwrap_or_default()
+    let library = Arc::new(PresetLibrary::empty());
+    match OfflineRenderer::new(16, 16, library, RenderSettings::default()) {
+        Ok(off) => {
+            let gl = off.gl();
+            let (renderer, version) = match off.make_current() {
+                // SAFETY: the renderer's context was just made current on this
+                // thread; these queries only read driver strings.
+                Ok(()) => unsafe {
+                    (gl.get_parameter_string(glow::RENDERER), gl.get_parameter_string(glow::VERSION))
+                },
+                Err(e) => (format!("unknown ({e})"), String::new()),
             };
-            let renderer = field("OpenGL renderer string:");
-            let version = field("OpenGL core profile version string:");
-            let software = renderer.contains("llvmpipe") || renderer.contains("softpipe");
+            let software = ["llvmpipe", "softpipe", "swrast"].iter().any(|s| renderer.contains(s));
             report.add(
                 S,
                 if software { Level::Warn } else { Level::Ok },
                 format!("OpenGL {version} on {renderer}"),
                 software.then(|| {
-                    "software rendering is slow: lower render.fps / render.render_scale or install GPU drivers".into()
+                    "software rendering is slow: lower render.fps / render.render_scale, or install GPU drivers".into()
                 }),
             );
         }
-        None => report.add(S, Level::Info, "GL details not checked (install mesa-utils for glxinfo)", None),
+        Err(e) => report.add(
+            S,
+            Level::Fail,
+            format!("cannot create an OpenGL 3.3 context: {e}"),
+            Some("install Mesa (libegl1, libgl1-mesa-dri) or your GPU's OpenGL drivers".into()),
+        ),
     }
 }
 
-fn audio(report: &mut Report, daemon_audio: Option<(String, String, AudioState)>) {
+fn audio(
+    report: &mut Report,
+    daemon_audio: Option<(String, String, AudioState)>,
+    configured: AudioBackendKind,
+) {
     const S: &str = "Audio";
     if let Some((backend, device, state)) = daemon_audio {
         let (level, text) = match &state {
@@ -170,47 +202,50 @@ fn audio(report: &mut Report, daemon_audio: Option<(String, String, AudioState)>
         let device = if device.is_empty() { "default monitor".to_owned() } else { device };
         report.add(S, level, format!("daemon: {backend} \u{b7} {device} \u{b7} {text}"), None);
     }
-    // TODO(audio): ask `sonolux_audio` which backends are reachable once available.
-    match command_output("pactl", &["info"]) {
-        Some(info) => {
-            let server = info
-                .lines()
-                .find_map(|l| l.strip_prefix("Server Name:"))
-                .map(str::trim)
-                .unwrap_or("unknown")
-                .to_owned();
-            let sink = command_output("pactl", &["get-default-sink"]).unwrap_or_default();
-            report.add(S, Level::Ok, format!("sound server reachable: {server}"), None);
-            if sink.is_empty() {
-                report.add(
-                    S,
-                    Level::Warn,
-                    "no default output device",
-                    Some("select an output in your sound settings".into()),
-                );
-            } else {
-                report.add(S, Level::Ok, format!("monitor source: {sink}.monitor"), None);
-            }
+    let backends = sonolux_audio::available_backends();
+    for b in &backends {
+        if matches!(b.kind, AudioBackendKind::File | AudioBackendKind::Synthetic) {
+            continue;
         }
-        None => {
-            let pipewire =
-                env("XDG_RUNTIME_DIR").is_some_and(|d| std::path::Path::new(&d).join("pipewire-0").exists());
-            let pulse = env("XDG_RUNTIME_DIR")
-                .is_some_and(|d| std::path::Path::new(&d).join("pulse/native").exists());
-            match (pipewire, pulse) {
-                (true, _) => report.add(S, Level::Ok, "PipeWire socket found", None),
-                (false, true) => report.add(S, Level::Ok, "PulseAudio socket found", None),
-                _ => report.add(
-                    S,
-                    Level::Warn,
-                    "no PipeWire or PulseAudio server found",
-                    Some(
-                        "start your sound server, or use `audio.backend = \"fifo\"` (MPD) or \"synthetic\" to test"
-                            .into(),
-                    ),
-                ),
+        let wanted = configured == b.kind;
+        let level = match (b.available, wanted) {
+            (true, _) => Level::Ok,
+            (false, true) => Level::Fail,
+            (false, false) => Level::Info,
+        };
+        report.add(S, level, format!("{}: {}", b.name, b.detail), None);
+    }
+    let server = backends
+        .iter()
+        .any(|b| b.available && matches!(b.kind, AudioBackendKind::Pipewire | AudioBackendKind::Pulse));
+    if configured == AudioBackendKind::Auto && !server {
+        report.add(
+            S,
+            Level::Fail,
+            "no PipeWire or PulseAudio server answers",
+            Some(
+                "start your sound server, or set audio.backend = \"fifo\" (MPD) or \"synthetic\" to test"
+                    .into(),
+            ),
+        );
+    }
+    match sonolux_audio::list_sources() {
+        Ok(sources) => match sources.iter().find(|s| s.is_default && s.is_monitor) {
+            Some(m) => {
+                report.add(S, Level::Ok, format!("monitor source: {} ({})", m.description, m.name), None)
             }
-        }
+            None if sources.iter().any(|s| s.is_monitor) => {
+                report.add(S, Level::Warn, "no monitor of the default output found; set audio.device", None)
+            }
+            None => report.add(
+                S,
+                Level::Warn,
+                "no monitor sources: Sonolux cannot hear what is playing",
+                Some("select an output device in your sound settings".into()),
+            ),
+        },
+        Err(e) if server => report.add(S, Level::Warn, format!("cannot list sources: {e}"), None),
+        Err(_) => {}
     }
 }
 
@@ -316,7 +351,8 @@ pub fn run(global: &GlobalArgs) -> Result<()> {
     // but list the daemon section last.
     let mut daemon_report = Report::default();
     let daemon_audio = daemon(&mut daemon_report, global);
-    audio(&mut report, daemon_audio);
+    let configured = Config::load(&config_path(global)).map(|c| c.audio.backend).unwrap_or_default();
+    audio(&mut report, daemon_audio, configured);
     config_and_presets(&mut report, global)?;
     report.checks.extend(daemon_report.checks);
     let failed = report.checks.iter().filter(|c| c.level == Level::Fail).count();

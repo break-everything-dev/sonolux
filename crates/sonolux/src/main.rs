@@ -3,6 +3,7 @@
 //! See `sonolux --help`. The visualizer itself lives in [`app`]; every other
 //! command in [`commands`].
 
+mod accent;
 mod app;
 mod cli;
 mod commands;
@@ -21,8 +22,10 @@ use sonolux_core::ipc::Request;
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let long_running = matches!(cli.command, Command::Run(_) | Command::Daemon(_) | Command::Subscribe(_));
-    if !long_running {
+    let long_running = matches!(cli.command, Command::Run(_) | Command::Daemon(_));
+    // The visualizer writes to sockets and `render` to an ffmpeg pipe: there a
+    // closed pipe must be an error we handle, not a fatal signal.
+    if !long_running && !matches!(cli.command, Command::Render(_)) {
         restore_sigpipe();
     }
     init_tracing(&cli, long_running);

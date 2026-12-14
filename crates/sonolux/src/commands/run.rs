@@ -29,9 +29,15 @@ pub fn run_instance(config: &Config, args: &RunArgs) -> InstanceConfig {
     let mut inst = base;
     if let Some(mode) = args.mode {
         let mode: Mode = mode.into();
-        if mode != inst.mode && mode != Mode::Desktop && inst.output == "all" {
-            // "all" makes sense for desktop bars, not for one window.
-            inst.output = "primary".into();
+        if mode != inst.mode {
+            if mode != Mode::Desktop && inst.output == "all" {
+                // "all" makes sense for desktop bars, not for one window.
+                inst.output = "primary".into();
+            }
+            if args.instance.is_none() {
+                // `sonolux run --mode window` is not "the desktop instance".
+                inst.name = mode_name(mode).to_owned();
+            }
         }
         inst.mode = mode;
     }
@@ -42,6 +48,14 @@ pub fn run_instance(config: &Config, args: &RunArgs) -> InstanceConfig {
         inst.preset = Some(preset.clone());
     }
     inst
+}
+
+fn mode_name(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Desktop => "desktop",
+        Mode::Window => "window",
+        Mode::Fullscreen => "fullscreen",
+    }
 }
 
 fn overrides(args: &RunArgs) -> ConfigOverrides {
@@ -205,7 +219,10 @@ mod tests {
 
         let args = RunArgs { mode: Some(ModeArg::Window), preset: Some("bars".into()), ..RunArgs::default() };
         let inst = run_instance(&config, &args);
-        assert_eq!((inst.name.as_str(), inst.mode, inst.output.as_str()), ("bar", Mode::Window, "primary"));
+        assert_eq!(
+            (inst.name.as_str(), inst.mode, inst.output.as_str()),
+            ("window", Mode::Window, "primary")
+        );
         assert_eq!(inst.preset.as_deref(), Some("bars"));
 
         let args = RunArgs { instance: Some("big".into()), ..RunArgs::default() };

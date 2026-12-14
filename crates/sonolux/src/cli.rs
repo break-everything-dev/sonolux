@@ -404,7 +404,7 @@ Examples:
   sonolux render --preset bars --audio song.wav --start 33 --out bars.png
   sonolux render --preset aurora --audio song.wav --start 20 --duration 8 --out aurora.mp4
   sonolux render --all --audio song.wav --times 4,14,25.5,33,38.5 --size 480x270 --out strips/
-  sonolux render --thumbnails thumbs/ --audio song.wav")]
+  sonolux render --thumbnails")]
 pub struct RenderArgs {
     /// Preset id(s), comma-separated.
     #[arg(long, value_name = "ID", value_delimiter = ',', conflicts_with = "all")]
@@ -412,12 +412,12 @@ pub struct RenderArgs {
     /// Render every preset.
     #[arg(long)]
     pub all: bool,
-    /// Audio file to visualize (wav, flac, mp3, ogg).
+    /// Audio file to visualize (wav, flac, mp3, ogg). Default: the built-in synthetic test song.
     #[arg(long, value_name = "FILE")]
-    pub audio: PathBuf,
-    /// Start time in the audio, seconds.
-    #[arg(long, default_value_t = 0.0, value_name = "S")]
-    pub start: f64,
+    pub audio: Option<PathBuf>,
+    /// Start time in the audio, seconds (thumbnails default to a lively moment).
+    #[arg(long, value_name = "S")]
+    pub start: Option<f64>,
     /// Length in seconds (default: 10 for videos and frame directories).
     #[arg(long, value_name = "D")]
     pub duration: Option<f64>,
@@ -433,9 +433,10 @@ pub struct RenderArgs {
     /// Output path: a directory, a .png, or a .mp4/.webm/.gif video.
     #[arg(long, value_name = "PATH", required_unless_present = "thumbnails")]
     pub out: Option<PathBuf>,
-    /// Write one 384x216 thumbnail per preset into DIR (<id>.png).
-    #[arg(long, value_name = "DIR", conflicts_with_all = ["out", "times"])]
-    pub thumbnails: Option<PathBuf>,
+    /// Write one 384x216 thumbnail per preset (<id>.png) into DIR
+    /// (default: ~/.cache/sonolux/thumbnails, where the control panel looks).
+    #[arg(long, value_name = "DIR", num_args = 0..=1, conflicts_with_all = ["out", "times"])]
+    pub thumbnails: Option<Option<PathBuf>>,
     /// Render single frames at these times (seconds, comma-separated) into the --out directory.
     #[arg(long, value_name = "T,T,...", value_delimiter = ',')]
     pub times: Vec<f64>,
@@ -680,7 +681,7 @@ mod tests {
         match cli.command {
             Command::Render(r) => {
                 assert_eq!(r.preset, vec!["bars".to_owned(), "aurora".to_owned()]);
-                assert_eq!(r.start, 33.0);
+                assert_eq!(r.start, Some(33.0));
                 assert_eq!(r.size, (320, 180));
                 assert_eq!(r.params, vec![("speed".to_owned(), ParamValue::Int(2))]);
             }
@@ -689,6 +690,10 @@ mod tests {
         assert!(fails(&["render", "--all", "--preset", "x", "--audio", "a", "--out", "o"]));
         assert!(fails(&["render", "--all", "--audio", "a"]));
         assert!(!fails(&["render", "--thumbnails", "t", "--audio", "a"]));
+        let cli = parse(&["render", "--thumbnails"]);
+        assert!(
+            matches!(cli.command, Command::Render(ref r) if r.thumbnails == Some(None) && r.audio.is_none())
+        );
         assert!(fails(&["render", "--all", "--audio", "a", "--out", "o", "--size", "10"]));
     }
 

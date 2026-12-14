@@ -14,7 +14,7 @@ use super::{AppEvent, EventSink};
 
 /// Poll interval.
 const INTERVAL: Duration = Duration::from_secs(1);
-/// Directory depth scanned (presets/<id>/<file>, presets/_lib/<file>).
+/// Directory depth scanned (`presets/ID/FILE`, `presets/_lib/FILE`).
 const MAX_DEPTH: usize = 3;
 
 /// Stops the watcher thread when dropped.

@@ -143,7 +143,7 @@ impl Palette {
 /// A palette selector as written in `render.palette`, `sonolux palette`,
 /// `--palette` and the IPC `set_palette` request. This is the single parser
 /// for those strings; on the wire and in the config it stays a plain string
-/// (see [`PaletteChoice::to_string`]).
+/// (its `Display` form).
 ///
 /// * `"preset"` (or empty): each visualization's own palette;
 /// * `"auto"`: slowly cycle through the library;

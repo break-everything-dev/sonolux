@@ -57,7 +57,11 @@ fn fill_placeholder(template: &str, value: &str) -> String {
         .split_inclusive('\n')
         .map(|line| {
             let comment = line.trim_start().starts_with(['#', ';']);
-            if comment { line.to_owned() } else { line.replace(PLACEHOLDER, value) }
+            if comment {
+                line.to_owned()
+            } else {
+                line.replace(PLACEHOLDER, value)
+            }
         })
         .collect()
 }

@@ -360,3 +360,8 @@ cargo run -p sonolux-render --example preview -- --dump-shaders /tmp/shaders --p
 ```
 
 Each capture line prints the analysed audio (energy, bass, beat...) for that time.
+
+Both tools fail (non-zero exit) when the named preset does not load, and
+print why (the manifest or validation error). `--dump-shaders` without
+`--preset` and `tools/check-shaders.sh` also fail when *any* preset in the
+directory fails to load, or when no shader file was written at all.

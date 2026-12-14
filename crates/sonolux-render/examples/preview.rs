@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sonolux_core::config::AnalysisConfig;
-use sonolux_core::preset::{ParamValue, PresetLibrary};
+use sonolux_core::preset::{ParamValue, PresetError, PresetLibrary};
 use sonolux_render::{
     shader, FrameInfo, OfflineRenderer, PaletteSelector, RenderSettings, RgbaImage, Transition,
 };
@@ -161,9 +161,43 @@ fn load_library(dir: Option<&Path>) -> PresetLibrary {
     lib
 }
 
-fn main() -> Result<()> {
+/// Whether a load error is about preset `id`.
+fn concerns(error: &PresetError, id: &str) -> bool {
+    match error {
+        PresetError::Manifest { preset, .. }
+        | PresetError::Invalid { preset, .. }
+        | PresetError::Include { preset, .. } => preset == id,
+        PresetError::Io { path, .. } => Path::new(path).components().any(|c| c.as_os_str() == id),
+    }
+}
+
+/// Fail (with its load errors) when the named preset did not load.
+fn require_preset(library: &PresetLibrary, id: &str) -> Result<()> {
+    if library.get(id).is_some() {
+        return Ok(());
+    }
+    let errors: Vec<String> =
+        library.errors().iter().filter(|e| concerns(e, id)).map(|e| format!("  {e}")).collect();
+    if errors.is_empty() {
+        Err(format!("no preset {id:?} (found: {})", library.ids().collect::<Vec<_>>().join(", ")).into())
+    } else {
+        Err(format!("preset {id:?} failed to load:\n{}", errors.join("\n")).into())
+    }
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<()> {
     let args = parse_args()?;
     let library = load_library(args.presets.as_deref());
+    if let Some(id) = &args.preset {
+        require_preset(&library, id)?;
+    }
     if let Some(dir) = &args.dump_shaders {
         return dump_shaders(&library, args.preset.as_deref(), dir);
     }
@@ -364,6 +398,13 @@ fn dump_shaders(library: &PresetLibrary, only: Option<&str>, dir: &Path) -> Resu
     eprintln!("wrote {count} shader files to {}", dir.display());
     if failed {
         return Err("some presets could not be assembled".into());
+    }
+    // Checking all presets: any that failed to load fails the run too.
+    if only.is_none() && !library.errors().is_empty() {
+        return Err(format!("{} preset load error(s), see the warnings above", library.errors().len()).into());
+    }
+    if count == 0 {
+        return Err("no shader files were written (no presets found?)".into());
     }
     Ok(())
 }

@@ -1,0 +1,99 @@
+id = "pulse-ring"
+name = "Pulse Ring"
+description = "A luminous ring of spectrum spikes with lagging echo layers in shifting colours, orbited by glowing dust that bursts outwards on the beat."
+category = "modern"
+tags = ["spectrum", "circular", "particles", "club", "desktop"]
+transparent = true
+cost = "low"
+
+[defaults]
+palette = "spectrum"
+bloom = 0.6
+
+[[param]]
+id = "spikes"
+label = "Spike height"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 2.0
+step = 0.05
+description = "How far the spectrum spikes reach out of the ring"
+
+[[param]]
+id = "dust"
+label = "Dust"
+kind = "int"
+default = 700
+min = 0
+max = 1024
+step = 1
+description = "Number of orbiting dust particles"
+
+[[param]]
+id = "shake"
+label = "Bass shake"
+kind = "float"
+default = 0.5
+min = 0.0
+max = 1.5
+step = 0.05
+description = "How much the bass shakes the ring (0 = steady)"
+
+[[param]]
+id = "spin"
+label = "Spin"
+kind = "float"
+default = 0.4
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How fast the ring and dust turn with the music"
+
+# Ring shape, one texel per angle (half circle, mirrored): r = live spikes,
+# g/b/a = three echo layers that lag further and further behind.
+[[buffer]]
+id = "spikes"
+size = [256, 1]
+format = "rgba16f"
+filter = "linear"
+persistent = true
+
+[[pass]]
+name = "spikes"
+fragment = "spikes.frag"
+target = "spikes"
+inputs = ["spikes"]
+
+# Dust state, one texel per particle: (radius, angle, radial speed, glow).
+[[buffer]]
+id = "dust_state"
+size = [32, 32]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "dust-sim"
+fragment = "dust_sim.frag"
+target = "dust_state"
+inputs = ["dust_state"]
+
+[[pass]]
+name = "ring"
+vertex = "ring.vert"
+fragment = "ring.frag"
+inputs = ["spikes"]
+primitive = "triangle-strip"
+vertices = 4
+blend = "add"
+
+[[pass]]
+name = "dust"
+vertex = "dust.vert"
+fragment = "dust.frag"
+inputs = ["dust_state"]
+primitive = "triangle-strip"
+vertices = 4
+instances_param = "dust"
+blend = "add"

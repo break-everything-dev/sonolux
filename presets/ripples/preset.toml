@@ -1,0 +1,80 @@
+id = "ripples"
+name = "Ripples"
+description = "A moonlit pool: beats drop stones (placed by pitch), treble patters like rain, and the music's energy stirs a breeze; caustics dance on the floor below."
+category = "modern"
+tags = ["simulation", "water", "calm", "full-screen"]
+transparent = false
+cost = "high"
+
+[defaults]
+palette = "ocean"
+bloom = 0.5
+vignette = 0.4
+
+[[param]]
+id = "drops"
+label = "Drops"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "Size of the drops that fall on the beat"
+
+[[param]]
+id = "rain"
+label = "Rain"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How much the treble patters on the surface"
+
+[[param]]
+id = "wind"
+label = "Wind"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How much the music's energy ruffles the water"
+
+[[param]]
+id = "moon"
+label = "Moon"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 1.5
+step = 0.05
+description = "Brightness of the moon's reflection"
+
+# Water surface: r = height, g = previous height, b/a = slope of the
+# previous height (so the composite gets smooth normals from one filtered
+# read). 32-bit floats keep the wave equation clean over long runs.
+[[buffer]]
+id = "surface"
+size = [320, 180]
+format = "rgba32f"
+filter = "linear"
+wrap = "clamp"
+persistent = true
+
+[[pass]]
+name = "waves-1"
+fragment = "waves.frag"
+target = "surface"
+inputs = ["surface"]
+
+[[pass]]
+name = "waves-2"
+fragment = "waves.frag"
+target = "surface"
+inputs = ["surface"]
+
+[[pass]]
+name = "composite"
+fragment = "main.frag"
+inputs = ["surface"]

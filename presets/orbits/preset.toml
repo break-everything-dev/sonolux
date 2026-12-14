@@ -4,7 +4,7 @@ description = "A minimalist orrery: eight planets, one per frequency band, circl
 category = "modern"
 tags = ["space", "minimal", "calm", "desktop"]
 transparent = true
-cost = "low"
+cost = "medium"
 
 [defaults]
 palette = "gold"

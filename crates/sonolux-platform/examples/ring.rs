@@ -73,6 +73,9 @@ struct SurfaceState {
 }
 
 struct Demo {
+    instance: InstanceConfig,
+    /// Outputs that already have a desktop surface (hotplug demo).
+    covered: Vec<Option<String>>,
     start: Instant,
     seconds: Option<f64>,
     idle_after: Option<f64>,
@@ -227,9 +230,22 @@ impl AppHandler<()> for Demo {
         println!("EVENT occlusion id={} occluded={occluded}", id.get());
     }
 
-    fn outputs_changed(&mut self, outputs: &[OutputInfo], _proxy: &PlatformProxy<()>) {
+    fn outputs_changed(&mut self, outputs: &[OutputInfo], proxy: &PlatformProxy<()>) {
         let names: Vec<&str> = outputs.iter().map(|o| o.name.as_str()).collect();
         println!("EVENT outputs {}", names.join(","));
+        // What an app does on hotplug: cover new outputs (desktop mode).
+        if self.instance.mode == Mode::Desktop {
+            for spec in SurfaceSpec::for_instance(&self.instance, outputs) {
+                if !self.covered.contains(&spec.output) {
+                    self.covered.push(spec.output.clone());
+                    match proxy.create_surface(spec) {
+                        Ok(id) => println!("EVENT create id={}", id.get()),
+                        Err(e) => eprintln!("cannot create surface: {e}"),
+                    }
+                }
+            }
+        }
+        self.covered.retain(|o| o.as_ref().is_none_or(|n| names.contains(&n.as_str())));
     }
 
     fn fullscreen_changed(&mut self, id: SurfaceId, fullscreen: bool) {
@@ -381,6 +397,8 @@ fn main() {
     }
     let specs = SurfaceSpec::for_instance(&inst, &outputs);
     let demo = Demo {
+        covered: specs.iter().map(|s| s.output.clone()).collect(),
+        instance: inst.clone(),
         start: Instant::now(),
         seconds,
         idle_after,

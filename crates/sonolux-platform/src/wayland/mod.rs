@@ -251,13 +251,23 @@ impl WlState {
             }
         };
         let output_name = target.map(|(_, i)| i.name.clone());
+        // Some compositors (sway) send the first toplevel configure without a
+        // size or the full-screen state; start full-screen surfaces at the
+        // output's size rather than the window default.
+        let initial = match (mode, target) {
+            (Mode::Fullscreen, Some((_, i))) if i.scale > 0.0 => (
+                (f64::from(i.width) / i.scale).round() as u32,
+                (f64::from(i.height) / i.scale).round() as u32,
+            ),
+            _ => spec.window_size,
+        };
         let surf = Surf {
             gl: None,
             role,
             mode,
             output: target.map(|(o, _)| o.clone()),
             output_name,
-            logical: spec.window_size,
+            logical: initial,
             spec,
             scale,
             size: Size::default(),
@@ -446,7 +456,7 @@ impl WindowHandler for WlState {
         let Some(id) = self.find_window(window) else { return };
         let Some(s) = self.surfaces.get_mut(&id) else { return };
         let (w, h) = configure.new_size;
-        let fallback = if s.configured { s.logical } else { s.spec.window_size };
+        let fallback = s.logical;
         s.logical = (w.map_or(fallback.0, |v| v.get()), h.map_or(fallback.1, |v| v.get()));
         let fullscreen = configure.is_fullscreen();
         let mode = if fullscreen { Mode::Fullscreen } else { Mode::Window };

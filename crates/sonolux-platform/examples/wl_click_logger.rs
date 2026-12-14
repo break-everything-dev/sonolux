@@ -3,7 +3,7 @@
 //! for every pointer button press, and `CONFIGURED w h` when mapped.
 //!
 //! ```text
-//! cargo run -p sonolux-platform --example wl_click_logger -- 336699
+//! cargo run -p sonolux-platform --example wl_click_logger -- 336699 [WIDTHxHEIGHT]
 //! ```
 
 use std::io::Write;
@@ -14,7 +14,7 @@ use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
 use smithay_client_toolkit::reexports::client::protocol::{
     wl_output, wl_pointer, wl_seat, wl_shm, wl_surface,
 };
-use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
+use smithay_client_toolkit::reexports::client::{Connection, Proxy, QueueHandle};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
@@ -141,8 +141,16 @@ impl SeatHandler for Logger {
         _: &Connection,
         _: &QueueHandle<Self>,
         _: wl_seat::WlSeat,
-        _: Capability,
+        cap: Capability,
     ) {
+        // Virtual pointers come and go (remote-desktop sessions): bind again later.
+        if cap == Capability::Pointer {
+            if let Some(p) = self.pointer.take() {
+                if p.version() >= 3 {
+                    p.release();
+                }
+            }
+        }
     }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
 }
@@ -192,6 +200,13 @@ delegate_registry!(Logger);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let color = std::env::args().nth(1).and_then(|c| u32::from_str_radix(&c, 16).ok()).unwrap_or(0x33_66_99);
+    let size = std::env::args()
+        .nth(2)
+        .and_then(|s| {
+            let (w, h) = s.split_once('x')?;
+            Some((w.parse().ok()?, h.parse().ok()?))
+        })
+        .unwrap_or((640, 480));
     let conn = Connection::connect_to_env()?;
     let (globals, mut queue) = registry_queue_init(&conn)?;
     let qh = queue.handle();
@@ -203,7 +218,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     window.set_title("click-logger");
     window.set_app_id("click-logger");
     window.commit();
-    let pool = SlotPool::new(1280 * 720 * 4, &shm)?;
+    let pool = SlotPool::new((size.0 * size.1 * 4) as usize, &shm)?;
     let mut state = Logger {
         registry: RegistryState::new(&globals),
         seats: SeatState::new(&globals, &qh),
@@ -212,7 +227,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool,
         window,
         pointer: None,
-        size: (640, 480),
+        size,
         color,
         exit: false,
     };

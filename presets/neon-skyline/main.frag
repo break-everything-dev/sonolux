@@ -5,16 +5,62 @@
 
 const float STREET_Y = -0.42;
 
+vec4 envelopes() {
+    return texelFetch(levels, ivec2(ENV_TEXEL, 0), 0);
+}
+
+// Searchlights: soft beams sweeping up from behind the skyline. They stay
+// dark in quiet passages, appear with the groove and sweep faster and
+// brighter at the drop; beats make them swell (eased).
+vec3 searchlights(vec2 p, vec4 env) {
+    float amt = smoothstep(0.25, 0.75, env.x) * (1.0 + 0.3 * beatSwell());
+    if (amt <= 0.0) {
+        return vec3(0.0);
+    }
+    vec3 c = vec3(0.0);
+    vec3 beamCol = mix(palette(0.5), vec3(1.0), 0.35);
+    for (int k = 0; k < 3; k++) {
+        float fk = float(k);
+        vec2 o = vec2((fk - 1.0) * 0.95 * uAspect * 0.6 + 0.15 * sin(fk * 4.0), STREET_Y + 0.2);
+        float ang = 0.55 * sin(env.w * (1.0 + 0.23 * fk) + fk * 2.1);
+        vec2 dir = vec2(sin(ang), cos(ang));
+        vec2 q = p - o;
+        float along = dot(q, dir);
+        if (along <= 0.0) {
+            continue;
+        }
+        float across = abs(q.x * dir.y - q.y * dir.x);
+        float w = 0.015 + 0.08 * along;
+        float beam = exp(-across * across / (w * w)) * exp(-along * 0.7) * smoothstep(0.0, 0.15, along);
+        c += beamCol * beam;
+    }
+    return c * amt * 0.5;
+}
+
 // --- Sky -------------------------------------------------------------------
 vec3 sky(vec2 p) {
+    vec4 env = envelopes();
     float h = p.y - STREET_Y;
     vec3 col = mix(palette(0.22) * 0.55, palette(0.0) * 0.8, smoothstep(0.0, 1.1, h));
-    // City glow low in the sky.
-    col += palette(0.78) * 0.16 * exp(-h * 3.0) + palette(0.55) * 0.06 * exp(-h * 1.5);
-    // Clouds lit from below by the city.
+    // City glow low in the sky: it brightens with the music.
+    float cityGlow = 0.5 + 1.6 * env.x * env.x + 0.35 * beatSwell();
+    col += (palette(0.78) * 0.16 * exp(-h * 3.0) + palette(0.55) * 0.06 * exp(-h * 1.5)) * cityGlow;
+    // A hazy moon high on the left (the cool accent against the pink neon).
+    vec2 mc = vec2(-0.55 * uAspect, 0.6);
+    float md = length(p - mc);
+    float px = 2.0 / uResolution.y;
+    vec3 moonCol = mix(palette(0.5), vec3(1.0), 0.75);
+    col += moonCol * (0.06 * exp(-md / 0.35) + 0.08 * exp(-md / 0.1));
+    // Disc with soft limb darkening and faint maria.
+    float limb = sqrt(clamp(1.0 - md * md / (0.065 * 0.065), 0.0, 1.0));
+    float maria = 0.85 + 0.15 * noise((p - mc) * 40.0 + 7.0);
+    col = mix(col, moonCol * (0.55 + 0.35 * limb) * maria, clamp((0.065 - md) / px + 0.5, 0.0, 1.0));
+    col += searchlights(p, env);
+    // Clouds lit from below by the city, and drifting across the moon.
     float c = fbm(vec2(p.x * 1.2 + uTime * 0.008, p.y * 3.5), 3);
     float cloud = smoothstep(-0.05, 0.5, c) * smoothstep(1.2, 0.2, h);
-    col += mix(palette(0.78), palette(0.25), 0.5) * cloud * 0.12;
+    col = mix(col, col * 0.55, smoothstep(0.1, 0.6, c) * smoothstep(0.35, 0.0, md));
+    col += mix(palette(0.78), palette(0.25), 0.5) * cloud * 0.12 * cityGlow;
     return col;
 }
 
@@ -92,7 +138,8 @@ vec4 towers(vec2 p, bool fine, inout vec3 glow) {
         float setTop = t.top - (t.top - STREET_Y) * 0.18;
         float hwy = (hs > 0.55 && p.y > setTop) ? t.hw * 0.68 : t.hw;
         vec3 nc = neonColor(hash11(float(j) * 2.3 + 9.0));
-        float flick = 1.0 - 0.4 * uBeat * uBeat * step(0.6, hs);   // a tired neon tube
+        // Beats make the neon and the lit windows swell (eased, about +25 %).
+        float flick = 1.0 + 0.3 * beatSwell();
 
         // Roof glow (outside the tower, above the roof).
         if (k == 0 && p.y > t.top && dx < hwy + 0.03) {
@@ -133,7 +180,7 @@ vec4 towers(vec2 p, bool fine, inout vec3 glow) {
             float slowT = floor(uTime * 0.07 + hash12(wc + float(j)) * 8.0);
             float on = step(hash12(wc * 1.7 + vec2(float(j) * 31.0, slowT)), lit);
             float bright = 0.45 + 0.55 * hash12(wc + 77.0);
-            col += winCol * wx * wy * on * bright * 1.05;
+            col += winCol * wx * wy * on * bright * 1.05 * flick;
         } else {
             col += winCol * lit * 0.3;
         }
@@ -250,7 +297,7 @@ void main() {
         // Streaky wet sheen: reflections smear into vertical streaks.
         float streak = 0.6 + 0.4 * noise(vec2(p.x * 60.0, p.y * 2.5));
         float fres = mix(0.95, 0.35, depth);
-        col = palette(0.05) * 0.15 + refl * fres * mix(0.55, 1.0, puddle) * streak;
+        col = palette(0.05) * 0.15 + refl * fres * mix(0.8, 1.45, puddle) * streak;
         // Long coloured streaks under each tower: its rooftop neon and lit
         // windows smeared down the wet asphalt.
         {
@@ -262,7 +309,7 @@ void main() {
             float inside = smoothstep(t.hw, t.hw * 0.4, abs(p.x - t.cx));
             vec3 nc = neonColor(hash11(float(i) * 2.3 + 9.0));
             float sn = 0.5 + 0.5 * noise(vec2(p.x * 80.0, p.y * 2.0 + 5.0));
-            col += nc * inside * sn * exp(-depth * 2.5) * (0.06 + 0.3 * t.level) * mix(0.6, 1.0, puddle);
+            col += nc * inside * sn * exp(-depth * 2.5) * (0.09 + 0.45 * t.level) * mix(0.6, 1.0, puddle) * (1.0 + 0.3 * beatSwell());
         }
         // Splashes: little rings spreading on the street.
         vec2 sq = vec2(p.x * 14.0, p.y * 40.0);

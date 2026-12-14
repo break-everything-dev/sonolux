@@ -527,6 +527,7 @@ mod tests {
                 idle: false,
                 fps: 60.0,
                 opacity: 1.0,
+                allow_opaque_presets: false,
             }],
         }
     }

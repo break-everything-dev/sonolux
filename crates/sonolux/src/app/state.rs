@@ -336,6 +336,18 @@ impl AppState {
         if !problems.is_empty() {
             return Err(HostError { kind: ErrorKind::InvalidArgument, message: problems.join("; ") });
         }
+        if let Some(fixed) = cfg.preset.as_deref().and_then(|p| self.library.get(p)) {
+            if cfg.mode == Mode::Desktop && !cfg.allow_opaque_presets && !fixed.manifest.transparent {
+                return Err(HostError {
+                    kind: ErrorKind::Unsupported,
+                    message: format!(
+                        "{:?} is not desktop-ready (opaque background); use it in a window or full \
+                         screen, or set allow_opaque_presets = true",
+                        fixed.manifest.name
+                    ),
+                });
+            }
+        }
         let seed = self.next_seed();
         let mut inst = Instance::new(cfg, &self.config, &self.library, seed);
         if inst.preset().is_empty() {
@@ -708,18 +720,35 @@ impl AppState {
                 Err(e) => error(e.kind, e.message),
             },
             Request::SetPreset { instance, preset } => {
-                if self.library.get(&preset).is_none() {
+                let Some(found) = self.library.get(&preset).cloned() else {
                     return error(
                         ErrorKind::NotFound,
                         format!("unknown preset {preset:?}; see `sonolux list presets`"),
                     );
-                }
+                };
                 let targets = match self.targets(&instance) {
                     Ok(t) => t,
                     Err(e) => return error(e.kind, e.message),
                 };
+                // Desktop layers refuse presets that are not desktop-ready;
+                // without --instance, the other instances still switch.
+                let (allowed, refused): (Vec<usize>, Vec<usize>) =
+                    targets.into_iter().partition(|&i| self.instances[i].0.accepts(&found));
+                if allowed.is_empty() {
+                    let names: Vec<&str> = refused.iter().map(|&i| self.instances[i].0.name()).collect();
+                    return error(
+                        ErrorKind::Unsupported,
+                        format!(
+                            "{:?} is not desktop-ready: it has an opaque background and would cover the \
+                             desktop of {}. Open it with `sonolux fullscreen --preset {preset}`, or set \
+                             allow_opaque_presets = true for that instance",
+                            found.manifest.name,
+                            names.join(", ")
+                        ),
+                    );
+                }
                 let transition = self.manual_transition();
-                for idx in targets {
+                for idx in allowed {
                     self.instances[idx].0.idle.wake();
                     self.switch(idx, &preset, transition);
                 }
@@ -1048,6 +1077,16 @@ pub(crate) mod tests {
         assert_eq!(preset_of(&state, "desktop"), "bars");
         state.handle(Request::Random { instance: None }, &mut host);
         assert_ne!(preset_of(&state, "desktop"), "bars");
+        // "tunnel" is opaque: the desktop layer refuses it (QA 8)...
+        let before = preset_of(&state, "desktop");
+        let r = state.handle(Request::SetPreset { instance: None, preset: "tunnel".into() }, &mut host);
+        assert!(
+            matches!(&r, Response::Error { kind: ErrorKind::Unsupported, message } if message.contains("desktop-ready")),
+            "{r:?}"
+        );
+        assert_eq!(preset_of(&state, "desktop"), before);
+        // ...unless the instance allows opaque presets.
+        state.instance_mut("desktop").unwrap().cfg.allow_opaque_presets = true;
         let r = state.handle(Request::SetPreset { instance: None, preset: "tunnel".into() }, &mut host);
         assert_eq!(r, Response::Ok);
         assert_eq!(preset_of(&state, "desktop"), "tunnel");
@@ -1217,6 +1256,23 @@ pub(crate) mod tests {
         assert!(matches!(state.handle(Request::ReloadConfig, &mut host), Response::Error { .. }));
         assert!(!state.config().render.vsync, "a bad file keeps the old config");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opaque_presets_go_only_where_they_fit() {
+        let (mut state, mut host) = daemon();
+        state.handle(Request::OpenFullscreen { output: None, preset: None }, &mut host);
+        // Without --instance: the full-screen instance switches, the desktop keeps its preset.
+        let r = state.handle(Request::SetPreset { instance: None, preset: "tunnel".into() }, &mut host);
+        assert_eq!(r, Response::Ok);
+        assert_eq!(preset_of(&state, "fullscreen"), "tunnel");
+        assert_eq!(preset_of(&state, "desktop"), "bars");
+        // A desktop instance pinned to an opaque preset is refused at start.
+        let pinned =
+            InstanceConfig { name: "pinned".into(), preset: Some("tunnel".into()), ..Default::default() };
+        let r = state.handle(Request::StartInstance { instance: pinned }, &mut host);
+        assert!(matches!(r, Response::Error { kind: ErrorKind::Unsupported, .. }), "{r:?}");
+        assert!(!state.status().instances[0].allow_opaque_presets);
     }
 
     #[test]

@@ -143,8 +143,20 @@ pub fn reference_warnings(cfg: &Config, library: &PresetLibrary) -> Vec<String> 
         }
     }
     for inst in &cfg.instances {
-        if let Some(id) = inst.preset.as_ref().filter(|id| library.get(id).is_none()) {
-            w.push(format!("instance `{}`: unknown preset `{id}`", inst.name));
+        match inst.preset.as_ref().map(|id| (id, library.get(id))) {
+            Some((id, None)) => w.push(format!("instance `{}`: unknown preset `{id}`", inst.name)),
+            Some((id, Some(p)))
+                if inst.mode == sonolux_core::config::Mode::Desktop
+                    && !inst.allow_opaque_presets
+                    && !p.manifest.transparent =>
+            {
+                w.push(format!(
+                    "instance `{}`: preset `{id}` is not desktop-ready (opaque background); \
+                     set allow_opaque_presets = true or pick another",
+                    inst.name
+                ));
+            }
+            _ => {}
         }
     }
     for (id, params) in &cfg.presets {

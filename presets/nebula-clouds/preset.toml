@@ -1,14 +1,14 @@
 id = "nebula-clouds"
 name = "Nebula Clouds"
-description = "Drifting through volumetric clouds of glowing gas lit by hidden stars; the bass makes them glow and beats light up one region after another."
+description = "A slow flight through deep space: teal gas and golden ionisation fronts around dark dust pillars, lit by embedded stars. The bass makes the stars glow and beats light up one region after another."
 category = "modern"
 tags = ["space", "calm", "volumetric", "fullscreen"]
 transparent = false
 cost = "high"
 
 [defaults]
-palette = "nebula"
-bloom = 0.75
+palette = "deep-field"
+bloom = 0.6
 vignette = 0.4
 
 [[param]]
@@ -33,13 +33,13 @@ description = "Thickness of the gas"
 
 [[param]]
 id = "flashes"
-label = "Beat flashes"
+label = "Beat light-ups"
 kind = "float"
 default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "How brightly beats light up the clouds"
+description = "How strongly beats light up the region around a star"
 
 [[param]]
 id = "steps"
@@ -51,7 +51,7 @@ max = 64
 step = 2
 description = "Ray-march steps through the gas"
 
-# Four light slots: r = flash envelope, g = last uBeat (slot 0 only).
+# Four light slots: r = light-up envelope, g = last uBeat (slot 0), b = target.
 [[buffer]]
 id = "lights"
 size = [4, 1]
@@ -83,4 +83,4 @@ inputs = ["gas", "lights"]
 [[pass]]
 name = "composite"
 fragment = "main.frag"
-inputs = ["gas"]
+inputs = ["gas", "lights"]

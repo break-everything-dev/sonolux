@@ -1,0 +1,61 @@
+id = "ferrofluid"
+name = "Ferrofluid"
+description = "A glossy black pool of ferrofluid in a warm spotlight. The music is the magnet: the spectrum raises a field of spikes (bass in the middle), beats pull them taller, and silence lets the pool settle into a mirror."
+category = "modern"
+tags = ["3d", "studio", "cinematic", "spectrum", "dark"]
+transparent = false
+cost = "high"
+
+[defaults]
+palette = "ember"
+bloom = 0.6
+vignette = 0.45
+grain = 0.02
+
+[[param]]
+id = "spikes"
+label = "Spike height"
+kind = "float"
+default = 1.0
+min = 0.3
+max = 1.8
+step = 0.05
+description = "How tall the spikes grow with the music"
+
+[[param]]
+id = "density"
+label = "Spike density"
+kind = "float"
+default = 1.0
+min = 0.7
+max = 1.5
+step = 0.05
+description = "How closely packed the spikes are"
+
+[[param]]
+id = "speed"
+label = "Camera speed"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 3.0
+step = 0.05
+description = "How fast the camera circles the pool"
+
+# The raymarched scene at half resolution; the output pass upsamples it.
+[[buffer]]
+id = "scene"
+scale = 0.5
+format = "rgba16f"
+filter = "linear"
+wrap = "clamp"
+
+[[pass]]
+name = "march"
+fragment = "march.frag"
+target = "scene"
+
+[[pass]]
+name = "output"
+fragment = "main.frag"
+inputs = ["scene"]

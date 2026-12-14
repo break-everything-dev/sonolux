@@ -185,14 +185,13 @@ pub enum Command {
         /// Only re-scan presets (picks up edited shaders), keep the config.
         #[arg(long)]
         presets_only: bool,
-        #[command(flatten)]
-        target: Target,
     },
-    /// Stop the daemon.
-    Quit(Target),
+    /// Stop the daemon and every visualizer it shows (`sonolux stop NAME`
+    /// closes just one).
+    Quit,
     /// Check whether the daemon answers.
     #[command(hide = true)]
-    Ping(Target),
+    Ping,
 
     /// Render presets to images or video without a display.
     Render(Box<RenderArgs>),
@@ -654,6 +653,18 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(fails(&["run", "--mode", "sideways"]));
+    }
+
+    #[test]
+    fn daemon_wide_commands_take_no_instance() {
+        // `quit -i X` used to stop the whole daemon; the flag is gone.
+        assert!(fails(&["quit", "--instance", "desktop"]));
+        assert!(fails(&["reload", "-i", "desktop"]));
+        assert!(matches!(parse(&["quit"]).command, Command::Quit));
+        assert!(matches!(
+            parse(&["reload", "--presets-only"]).command,
+            Command::Reload { presets_only: true }
+        ));
     }
 
     #[test]

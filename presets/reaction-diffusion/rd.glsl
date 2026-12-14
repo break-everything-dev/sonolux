@@ -3,8 +3,8 @@
 // Grid aspect (the buffer is 384 x 216 = 16:9).
 const float GRID_ASPECT = 16.0 / 9.0;
 
-// Simulation steps per frame (= react passes in preset.toml).
-const float STEPS = 8.0;
+// Simulation steps per frame (the react pass's `repeat` in preset.toml).
+#define STEPS float(uRepeatCount)
 
 // Where the beat with index `n` plants its seed, in 0..1 grid coordinates.
 vec2 seedPos(float n) {

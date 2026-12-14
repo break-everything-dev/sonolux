@@ -1,4 +1,4 @@
-// Reaction Diffusion, one Gray-Scott step (run 8 times per frame).
+// Reaction Diffusion, one Gray-Scott step (run STEPS times per frame).
 //   dA/dt = DA lap(A) - A B^2 + f (1 - A)
 //   dB/dt = DB lap(B) + A B^2 - (k + f) B
 // with DA = 1, DB = 0.5 and a 3x3 Laplacian (centre -1, sides 0.2,

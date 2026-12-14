@@ -61,6 +61,13 @@ fragment = "trail.frag"
 target = "trail"              # draw into a buffer...
 inputs = ["trail"]            # ...reading its previous frame (ping-pong)
 
+[[pass]]                      # several simulation steps per frame
+name = "step"
+fragment = "step.frag"
+target = "sim"
+inputs = ["sim"]
+repeat = 8                    # run 8 times in a row, ping-ponging between runs
+
 [[pass]]                      # geometry pass: custom vertex shader, procedural vertices
 name = "particles"
 vertex = "particles.vert"
@@ -79,7 +86,39 @@ inputs = ["trail"]
 Rules enforced by the loader: unique ids, every referenced file/buffer/param
 exists, the last pass has no `target`, `vertices`/`instances` need a custom
 vertex shader, `instances_param` names an `int` param, `enabled_param` names a
-`bool` param.
+`bool` param, and the [resource limits](#limits).
+
+### Ids
+
+| Id | Syntax | Becomes |
+|---|---|---|
+| preset `id` | `[a-z0-9][a-z0-9-]*`, equal to the directory name | the name users type (`sonolux preset aurora`) |
+| `[[param]]` `id` | `[a-z][a-z0-9_]*` | `uniform <type> p_<id>;` (the `p_` prefix keeps it clear of GLSL names) |
+| `[[buffer]]` `id` | `[a-z][a-z0-9_]*` | `uniform sampler2D <id>;` **as is** |
+
+Because a buffer id is used verbatim as a GLSL identifier, it must also
+avoid:
+
+* **GLSL keywords and reserved words.** The usual traps are the
+  innocent-looking ones: `sample`, `centroid`, `patch`, `filter`, `input`,
+  `output`, `buffer`, `shared`, `smooth`, `flat`, `common`, `partition`,
+  `active`, `resource`, `precise`, `invariant`, `layout`, `subroutine`
+  (several are only keywords in later GLSL versions, but some drivers
+  already reject them in 3.30 shaders);
+* names starting with `gl_` or containing `__` (reserved by GLSL);
+* GLSL built-in functions (`texture`, `mix`, `length`, `step`, `max`...);
+* names from `_lib/sonolux.glsl` (`noise`, `palette`, `wave`, `spectrum`,
+  `history`, `band`, `PI`, ...) and any function or variable of your own.
+
+When such a name breaks compilation, the error ends with a `hint:` line
+naming the buffer. Prefer descriptive ids such as `trail`, `sim`, `dye`.
+
+`[[pass]]` options not shown above: `repeat = N` (1..=64, default 1) runs
+the pass N times in a row each frame, exactly as N consecutive copies of
+it would; a pass that reads its own target ping-pongs between runs, so
+`repeat = 12` is twelve Jacobi or simulation steps. `clear` applies before
+every run. Shaders see which run they are in through `uRepeatIndex` and
+`uRepeatCount` (below).
 
 ## What the engine injects
 
@@ -91,7 +130,7 @@ then `_lib/`; each file included once). Do not write `#version` yourself.
 
 ```glsl
 layout(std140) uniform SonoluxFrame {
-    vec2  uResolution;        // current render target size, pixels
+    vec2  uResolution;        // size of THIS PASS's target (a buffer, or the output), pixels
     vec2  uOutputResolution;  // final output size, pixels
     float uTime;              // seconds since this preset became active
     float uDelta;             // seconds since previous frame
@@ -112,9 +151,15 @@ layout(std140) uniform SonoluxFrame {
     float uHistoryHead;       // newest row of uHistory, as a 0..1 texture coordinate
     float uSeed;              // random 0..1, new each activation
     float uTransparent;       // 1 when drawn on a transparent desktop surface, else 0
-    float uAspect;            // uResolution.x / uResolution.y
+    float uAspect;            // uResolution.x / uResolution.y (this pass's target, too)
 };
 ```
+
+`uResolution` and `uAspect` describe the target of the pass being run, not
+the screen: in a pass drawing into a `size = [256, 256]` buffer they are
+256 x 256 and 1.0. For anything relative to the final picture (its aspect
+ratio, a size in screen pixels, the `centered()` coordinates of the output)
+in a buffer pass, use `uOutputResolution`.
 
 ### Textures (all stages)
 
@@ -124,8 +169,18 @@ layout(std140) uniform SonoluxFrame {
 | `uWaveform` | 1024 x 1, RG32F | r = left, g = right, -1..1, zero-crossing aligned |
 | `uHistory` | 512 x 256, R16F | mono spectrum history (ring buffer; use `history()`) |
 | `uPalette` | 256 x 1, RGBA8 | current palette gradient (display/sRGB values) |
-| `<buffer id>` | as declared | for each buffer listed in the pass's `inputs` |
+| `<buffer id>` | as declared | **only** in passes that list the buffer in `inputs` |
 | `p_<param>` | uniform | `float` / `int` / `bool` / `vec3` (color) per `[[param]]` |
+
+A buffer's sampler is declared only in the passes that list it in
+`inputs`. Sampling it anywhere else (including a pass that only *draws*
+into it, or a shared `.glsl` include used by several passes) is an
+"undeclared identifier" compile error; the error message then ends with a
+`hint:` line saying which pass to add it to.
+
+Also declared in every stage: `uniform int uRepeatIndex;` (0-based run of
+a `repeat`ed pass) and `uniform int uRepeatCount;` (its `repeat`, 1 for
+ordinary passes).
 
 ### Helper functions (always available, see `_lib/` for the full list)
 
@@ -200,7 +255,7 @@ the same values on every GPU. Helpers that need `gl_FragCoord` or derivatives
   before that pass every frame.
 * **Feedback / ping-pong**: a pass that targets buffer `b` *and* lists `b` in
   `inputs` reads the previous contents and writes a second texture; the
-  two swap afterwards. A pass that writes `b` without reading it draws onto
+  two swap afterwards (after every run of a `repeat`ed pass). A pass that writes `b` without reading it draws onto
   `b`'s current contents. Any pass reading `b` sees its newest contents.
   Persistent buffers survive resizes (contents are rescaled).
 * **Geometry passes**: defaults are `vertices = 3` and `instances = 1`;

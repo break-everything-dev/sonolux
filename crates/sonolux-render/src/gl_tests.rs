@@ -295,6 +295,41 @@ fn ping_pong_accumulates_and_clears_follow_the_contract() {
 }
 
 #[test]
+fn repeat_runs_a_pass_n_times_with_ping_pong() {
+    // `acc` steps 3 times per frame; `tmp` adds uRepeatIndex + 1 over 4
+    // runs (1 + 2 + 3 + 4 = 10) into a buffer cleared once per frame.
+    let manifest = FEEDBACK
+        .replace("inputs = [\"acc\"]\n", "inputs = [\"acc\"]\n    repeat = 3\n")
+        .replace("blend = \"add\"\n", "blend = \"add\"\n    repeat = 4\n")
+        .replace("format = \"rgba32f\"\n    persistent = true\n    [[buffer]]\n    id = \"tmp\"\n", "format = \"rgba32f\"\n    persistent = true\n    [[buffer]]\n    id = \"tmp\"\n    format = \"rgba32f\"\n");
+    assert_eq!(manifest.matches("repeat").count(), 2, "{manifest}");
+    let files = BTreeMap::from([
+        ("acc.frag".to_owned(), "void main() { fragColor = texture(acc, vUv) + vec4(0.125); }\n".to_owned()),
+        (
+            "tmp.frag".to_owned(),
+            "void main() { fragColor = vec4(float(uRepeatIndex + 1) / float(uRepeatCount * 16)); }\n"
+                .to_owned(),
+        ),
+        (
+            "show.frag".to_owned(),
+            "void main() { fragColor = vec4(texture(acc, vUv).r, texture(tmp, vec2(0.5)).r, 0.0, 1.0); }\n"
+                .to_owned(),
+        ),
+    ]);
+    let mut lib = PresetLibrary::empty();
+    lib.insert(Preset::from_parts("feedback", &manifest, files, PresetOrigin::Builtin).unwrap());
+    let Some(mut off) = offline(lib) else { return };
+    off.resize(32, 16).unwrap();
+    off.renderer().set_preset("feedback", Transition::Cut).unwrap();
+    for frame in 1..=2u32 {
+        run(&mut off, frame, frame + 1, false);
+        let scene = off.renderer().read_scene();
+        assert_eq!(scene[0], 0.375 * frame as f32, "acc after {frame} frames");
+        assert_eq!(scene[1], 10.0 / 64.0, "tmp: four runs, cleared once per frame");
+    }
+}
+
+#[test]
 fn present_shows_the_last_frame_without_advancing() {
     let mut lib = builtin();
     lib.insert(feedback_library().get("feedback").unwrap().as_ref().clone());

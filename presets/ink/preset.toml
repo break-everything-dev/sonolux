@@ -90,77 +90,13 @@ fragment = "divergence.frag"
 target = "pres"
 inputs = ["vel", "pres"]
 
+# Twelve Jacobi iterations of the pressure solve (ping-pong between runs).
 [[pass]]
-name = "jacobi-1"
+name = "jacobi"
 fragment = "jacobi.frag"
 target = "pres"
 inputs = ["pres"]
-
-[[pass]]
-name = "jacobi-2"
-fragment = "jacobi.frag"
-target = "pres"
-inputs = ["pres"]
-
-[[pass]]
-name = "jacobi-3"
-fragment = "jacobi.frag"
-target = "pres"
-inputs = ["pres"]
-
-[[pass]]
-name = "jacobi-4"
-fragment = "jacobi.frag"
-target = "pres"
-inputs = ["pres"]
-
-[[pass]]
-name = "jacobi-5"
-fragment = "jacobi.frag"
-target = "pres"
-inputs = ["pres"]
-
-[[pass]]
-name = "jacobi-6"
-fragment = "jacobi.frag"
-target = "pres"
-inputs = ["pres"]
-
-[[pass]]
-name = "jacobi-7"
-fragment = "jacobi.frag"
-target = "pres"
-inputs = ["pres"]
-
-[[pass]]
-name = "jacobi-8"
-fragment = "jacobi.frag"
-target = "pres"
-inputs = ["pres"]
-
-[[pass]]
-name = "jacobi-9"
-fragment = "jacobi.frag"
-target = "pres"
-inputs = ["pres"]
-
-[[pass]]
-name = "jacobi-10"
-fragment = "jacobi.frag"
-target = "pres"
-inputs = ["pres"]
-
-[[pass]]
-name = "jacobi-11"
-fragment = "jacobi.frag"
-target = "pres"
-inputs = ["pres"]
-
-[[pass]]
-name = "jacobi-12"
-fragment = "jacobi.frag"
-target = "pres"
-inputs = ["pres"]
+repeat = 12
 
 [[pass]]
 name = "project"

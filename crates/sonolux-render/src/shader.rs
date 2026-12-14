@@ -274,6 +274,8 @@ fn write_prelude(out: &mut String, preset: &Preset, stage: Stage, geometry: bool
     for input in inputs {
         let _ = writeln!(out, "uniform sampler2D {input};");
     }
+    // Which run of a `repeat`ed pass this is (0..uRepeatCount-1).
+    out.push_str("uniform int uRepeatIndex;\nuniform int uRepeatCount;\n");
     match stage {
         Stage::Vertex => out.push_str("uniform int uVertexCount;\nuniform int uInstanceCount;\n"),
         Stage::Fragment => {
@@ -283,6 +285,258 @@ fn write_prelude(out: &mut String, preset: &Preset, stage: Stage, geometry: bool
             out.push_str("out vec4 fragColor;\n");
         }
     }
+}
+
+/// GLSL keywords and reserved words that fit the `[a-z][a-z0-9_]*` id
+/// syntax: GLSL 3.30 plus the words later versions reserve, which some
+/// compilers already reject (`sample`, `patch`, `buffer`...). A buffer id
+/// becomes a GLSL identifier as is, so none of these work as one.
+pub const GLSL_RESERVED: &[&str] = &[
+    "active",
+    "asm",
+    "atomic_uint",
+    "attribute",
+    "bool",
+    "break",
+    "buffer",
+    "bvec2",
+    "bvec3",
+    "bvec4",
+    "case",
+    "cast",
+    "centroid",
+    "class",
+    "coherent",
+    "common",
+    "const",
+    "continue",
+    "default",
+    "discard",
+    "dmat2",
+    "dmat3",
+    "dmat4",
+    "do",
+    "double",
+    "dvec2",
+    "dvec3",
+    "dvec4",
+    "else",
+    "enum",
+    "extern",
+    "external",
+    "false",
+    "filter",
+    "fixed",
+    "flat",
+    "float",
+    "for",
+    "fvec2",
+    "fvec3",
+    "fvec4",
+    "goto",
+    "half",
+    "highp",
+    "hvec2",
+    "hvec3",
+    "hvec4",
+    "if",
+    "in",
+    "inline",
+    "inout",
+    "input",
+    "int",
+    "interface",
+    "invariant",
+    "isampler2d",
+    "ivec2",
+    "ivec3",
+    "ivec4",
+    "layout",
+    "long",
+    "lowp",
+    "mat2",
+    "mat3",
+    "mat4",
+    "mediump",
+    "namespace",
+    "noinline",
+    "noperspective",
+    "out",
+    "output",
+    "packed",
+    "partition",
+    "patch",
+    "precise",
+    "precision",
+    "public",
+    "readonly",
+    "resource",
+    "restrict",
+    "return",
+    "sample",
+    "shared",
+    "short",
+    "sizeof",
+    "smooth",
+    "static",
+    "struct",
+    "subroutine",
+    "superp",
+    "switch",
+    "template",
+    "this",
+    "true",
+    "typedef",
+    "uint",
+    "union",
+    "unsigned",
+    "using",
+    "uvec2",
+    "uvec3",
+    "uvec4",
+    "varying",
+    "vec2",
+    "vec3",
+    "vec4",
+    "void",
+    "volatile",
+    "while",
+    "writeonly",
+];
+
+/// GLSL built-in functions with lower-case names: a buffer with one of
+/// these ids hides the function in every pass that reads it.
+const GLSL_FUNCTIONS: &[&str] = &[
+    "abs",
+    "acos",
+    "acosh",
+    "asin",
+    "asinh",
+    "atan",
+    "atanh",
+    "ceil",
+    "clamp",
+    "cos",
+    "cosh",
+    "cross",
+    "degrees",
+    "determinant",
+    "distance",
+    "dot",
+    "exp",
+    "exp2",
+    "faceforward",
+    "floor",
+    "fract",
+    "fwidth",
+    "inverse",
+    "inversesqrt",
+    "isinf",
+    "isnan",
+    "length",
+    "log",
+    "log2",
+    "max",
+    "min",
+    "mix",
+    "mod",
+    "modf",
+    "normalize",
+    "not",
+    "pow",
+    "radians",
+    "reflect",
+    "refract",
+    "round",
+    "sign",
+    "sin",
+    "sinh",
+    "smoothstep",
+    "sqrt",
+    "step",
+    "tan",
+    "tanh",
+    "texture",
+    "transpose",
+    "trunc",
+];
+
+/// Names a buffer id must not take because they are already GLSL keywords,
+/// built-ins or functions of the shared library: why, or `None` if fine.
+pub fn buffer_id_problem(library: &PresetLibrary, id: &str) -> Option<String> {
+    if GLSL_RESERVED.contains(&id) {
+        Some(format!("`{id}` is a GLSL keyword or reserved word"))
+    } else if id.starts_with("gl_") || id.contains("__") {
+        Some(format!("`{id}`: names starting with `gl_` or containing `__` are reserved in GLSL"))
+    } else if GLSL_FUNCTIONS.contains(&id) {
+        Some(format!("`{id}` is a GLSL built-in function"))
+    } else if library_names(library).any(|n| n == id) {
+        Some(format!("`{id}` is a function or constant of the shared library (_lib/{LIBRARY_FILE})"))
+    } else {
+        None
+    }
+}
+
+/// Names defined at the top level of the shared library (functions,
+/// constants and macros), found by a light scan of its source.
+fn library_names(library: &PresetLibrary) -> impl Iterator<Item = &str> {
+    let source = library.includes().get(LIBRARY_FILE).map_or(FALLBACK_LIBRARY, String::as_str);
+    source.lines().filter_map(top_level_name)
+}
+
+/// The name a top-level line of GLSL defines: `#define NAME ...`,
+/// `const TYPE NAME = ...` or `TYPE NAME(...` (a function).
+fn top_level_name(line: &str) -> Option<&str> {
+    if let Some(rest) = line.strip_prefix("#define ") {
+        return rest.split(|c: char| c.is_whitespace() || c == '(').next();
+    }
+    if !line.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let line = line.strip_prefix("const ").unwrap_or(line);
+    let mut words = line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| !w.is_empty());
+    let _type = words.next()?;
+    words.next()
+}
+
+/// Extra lines for a failed compile of pass `index`: likely causes that
+/// the driver's message does not spell out (an empty string when none).
+///
+/// * A buffer sampled in a pass that does not list it in `inputs` is an
+///   undeclared identifier there: say so.
+/// * A buffer id that is a GLSL keyword, a built-in or a library name
+///   breaks the prelude's `uniform sampler2D <id>;`: say which.
+pub fn compile_hints(library: &PresetLibrary, preset: &Preset, index: usize, log: &str) -> String {
+    let Some(pass) = preset.manifest.passes.get(index) else { return String::new() };
+    let mut hints = String::new();
+    for buffer in &preset.manifest.buffers {
+        let id = buffer.id.as_str();
+        let declared = pass.inputs.iter().any(|i| i == id);
+        if !declared && mentions_undeclared(log, id) {
+            let _ = writeln!(
+                hints,
+                "hint: buffer `{id}` is not in this pass's `inputs`. Buffer samplers are declared \
+                 only in passes that list them: add inputs = [..., \"{id}\"] to the [[pass]]."
+            );
+        }
+        if declared {
+            if let Some(problem) = buffer_id_problem(library, id) {
+                let _ = writeln!(hints, "hint: buffer id {problem}; rename the buffer.");
+            }
+        }
+    }
+    hints
+}
+
+/// Whether a compiler log reports `id` as undeclared (Mesa writes
+/// `` `id' ``, glslang and NVIDIA `'id'` or `"id"`).
+fn mentions_undeclared(log: &str, id: &str) -> bool {
+    let quoted = [format!("`{id}'"), format!("'{id}'"), format!("\"{id}\"")];
+    log.lines().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        (lower.contains("undeclared") || lower.contains("undefined") || lower.contains("not declared"))
+            && quoted.iter().any(|q| line.contains(q.as_str()))
+    })
 }
 
 /// `#include` expansion with `#line` directives. Mirrors
@@ -434,6 +688,40 @@ mod tests {
         p.files.insert("main.frag".into(), "#include \"nope.glsl\"\nvoid main(){}\n".into());
         let err = assemble_pass(&PresetLibrary::empty(), &p, 2).unwrap_err();
         assert!(err.to_string().contains("nope.glsl"), "{err}");
+    }
+
+    #[test]
+    fn hints_for_undeclared_buffers_and_bad_ids() {
+        let lib = PresetLibrary::empty();
+        let p = preset();
+        // Pass 1 ("dots") draws into `trail` but does not read it.
+        let mesa = "0:3(30): error: `trail' undeclared\n";
+        let hint = compile_hints(&lib, &p, 1, mesa);
+        assert!(hint.contains("buffer `trail` is not in this pass's `inputs`"), "{hint}");
+        let glslang = "ERROR: 2:3: 'trail' : undeclared identifier\n";
+        assert!(compile_hints(&lib, &p, 1, glslang).contains("not in this pass's `inputs`"));
+        // Declared in pass 2: no such hint, and unrelated logs give none.
+        assert_eq!(compile_hints(&lib, &p, 2, mesa), "");
+        assert_eq!(compile_hints(&lib, &p, 1, "0:3(1): error: syntax error\n"), "");
+
+        for (id, why) in [
+            ("sample", "reserved word"),
+            ("centroid", "reserved word"),
+            ("gl_trail", "reserved in GLSL"),
+            ("a__b", "reserved in GLSL"),
+            ("mix", "built-in function"),
+            ("noise", "shared library"),
+            ("palette", "shared library"),
+            ("pi", ""),
+        ] {
+            let problem = buffer_id_problem(&lib, id).unwrap_or_default();
+            assert!(problem.contains(why), "{id}: {problem:?}");
+            assert_eq!(problem.is_empty(), why.is_empty(), "{id}");
+        }
+        assert_eq!(top_level_name("const float TAU = 6.28;"), Some("TAU"));
+        assert_eq!(top_level_name("vec3 palette(float t) {"), Some("palette"));
+        assert_eq!(top_level_name("#define SL_X(a) a"), Some("SL_X"));
+        assert_eq!(top_level_name("    float local = 1.0;"), None);
     }
 
     #[test]

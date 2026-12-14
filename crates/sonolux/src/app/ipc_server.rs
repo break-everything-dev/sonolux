@@ -6,18 +6,24 @@
 //! sends responses and, after `subscribe`, pushed events. Nothing here touches
 //! GL or the windowing system.
 
+use std::fs::File;
 use std::io::{BufReader, ErrorKind as IoErrorKind, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use sonolux_core::ipc::{read_message, ClientMessage, ErrorKind, IpcError, Request, Response, ServerMessage};
+use sonolux_core::ipc::{
+    is_trusted_uid, peer_uid, ClientMessage, ErrorKind, IpcError, LineReader, Request, Response,
+    ServerMessage, PROTOCOL_VERSION,
+};
+use sonolux_core::paths::current_uid;
 
 use super::events::{encode, EventBus, Line};
 
@@ -29,6 +35,9 @@ pub type Dispatcher = Arc<dyn Fn(Request) -> Response + Send + Sync>;
 const QUEUE: usize = 256;
 /// How long a stuck client may block its writer thread.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+/// Most simultaneous client connections; more are refused with one error line.
+/// (Each costs two threads; the CLI and the GUI need three at most.)
+pub const MAX_CONNECTIONS: usize = 32;
 
 /// What is at the socket path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,58 +46,175 @@ pub enum SocketState {
     Free,
     /// A socket file nobody listens on (a crashed daemon).
     Stale,
-    /// A live daemon.
+    /// A live daemon of ours.
     Live,
+    /// Something served by another user (with that uid): never ours to use.
+    Foreign(u32),
 }
 
 /// Look at `path` without changing anything.
 pub fn probe(path: &Path) -> SocketState {
     match UnixStream::connect(path) {
-        Ok(_) => SocketState::Live,
+        Ok(stream) => match peer_uid(&stream) {
+            Ok(uid) if !is_trusted_uid(uid) => SocketState::Foreign(uid),
+            _ => SocketState::Live,
+        },
         Err(e) if e.kind() == IoErrorKind::NotFound => SocketState::Free,
-        Err(_) if path.exists() => SocketState::Stale,
+        Err(_) if std::fs::symlink_metadata(path).is_ok() => SocketState::Stale,
         Err(_) => SocketState::Free,
     }
 }
 
-/// Create the socket's directory with mode 0700 (and tighten it if it is
-/// Sonolux's own runtime directory).
+/// The socket directory is not safe to use.
+#[derive(Debug, thiserror::Error)]
+#[error("refusing to use the socket directory {}: {reason}.\n{hint}", .dir.display())]
+pub struct UnsafeSocketDir {
+    /// The directory.
+    pub dir: PathBuf,
+    /// What is wrong with it.
+    pub reason: String,
+    /// What to do about it.
+    pub hint: &'static str,
+}
+
+const DIR_HINT: &str =
+    "Remove it if it is not yours, or point XDG_RUNTIME_DIR (or --socket / SONOLUX_SOCKET) \
+                        somewhere private, such as /run/user/$UID.";
+
+/// Make sure the socket's directory is safe, like ssh-agent and tmux do:
+///
+/// * Sonolux's own runtime directory (`$XDG_RUNTIME_DIR/sonolux`, or the
+///   `/tmp/sonolux-$UID` fallback) is created with mode 0700; an existing one
+///   must be a real directory (not a symlink) owned by us, and is tightened
+///   to 0700 if needed. One owned by someone else (squatted) is refused.
+/// * For a custom `--socket` path, the directory must be owned by us or root,
+///   and if others may write to it, it must be sticky (like `/tmp`).
 pub fn prepare_socket_dir(path: &Path) -> Result<()> {
     let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) else {
         return Ok(());
     };
-    if !dir.exists() {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-            .with_context(|| format!("cannot create socket directory {}", dir.display()))?;
-    }
-    if dir == sonolux_core::paths::runtime_dir() {
+    let own = dir == sonolux_core::paths::runtime_dir();
+    let meta = match std::fs::symlink_metadata(dir) {
+        Ok(m) => m,
+        Err(e) if e.kind() == IoErrorKind::NotFound => {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(dir)
+                .with_context(|| format!("cannot create socket directory {}", dir.display()))?;
+            std::fs::symlink_metadata(dir).with_context(|| format!("cannot inspect {}", dir.display()))?
+        }
+        Err(e) => return Err(e).with_context(|| format!("cannot inspect {}", dir.display())),
+    };
+    check_socket_dir(dir, &meta, own, current_uid())?;
+    if own && meta.mode() & 0o077 != 0 {
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
             .with_context(|| format!("cannot restrict permissions of {}", dir.display()))?;
     }
     Ok(())
 }
 
-/// Bind the daemon socket: refuses if another daemon is live, removes a stale
-/// socket file.
-pub fn bind(path: &Path) -> Result<UnixListener> {
+/// The ownership and mode rules of [`prepare_socket_dir`] (pure, for tests).
+fn check_socket_dir(
+    dir: &Path,
+    meta: &std::fs::Metadata,
+    own: bool,
+    uid: u32,
+) -> Result<(), UnsafeSocketDir> {
+    let refuse = |reason: String| UnsafeSocketDir { dir: dir.to_owned(), reason, hint: DIR_HINT };
+    if meta.file_type().is_symlink() {
+        return Err(refuse("it is a symbolic link".into()));
+    }
+    if !meta.is_dir() {
+        return Err(refuse("it is not a directory".into()));
+    }
+    let owner = meta.uid();
+    if own {
+        if owner != uid {
+            return Err(refuse(format!("it belongs to another user (uid {owner})")));
+        }
+    } else {
+        if owner != uid && owner != 0 {
+            return Err(refuse(format!("it belongs to another user (uid {owner})")));
+        }
+        let sticky = meta.mode() & 0o1000 != 0;
+        if owner != uid && meta.mode() & 0o022 != 0 && !sticky {
+            return Err(refuse("other users can write to it and it is not sticky".into()));
+        }
+    }
+    Ok(())
+}
+
+/// A bound daemon socket plus the lock that makes this process its only owner.
+#[derive(Debug)]
+pub struct BoundSocket {
+    /// The listening socket.
+    pub listener: UnixListener,
+    /// `flock`ed for the process lifetime: a second daemon (or one racing us
+    /// on a stale socket) fails to take it and reports "already running".
+    lock: File,
+}
+
+/// Take the start-up lock next to the socket (`<socket>.lock`), without waiting.
+fn lock_socket(path: &Path) -> Result<File> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    let lock_path = PathBuf::from(name);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&lock_path)
+        .with_context(|| format!("cannot open the lock file {}", lock_path.display()))?;
+    // SAFETY: flock on a file descriptor we own; it has no memory effects.
+    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if rc != 0 {
+        let err = std::io::Error::last_os_error();
+        if err.kind() == IoErrorKind::WouldBlock {
+            bail!(AlreadyRunning(path.to_owned()));
+        }
+        return Err(err).with_context(|| format!("cannot lock {}", lock_path.display()));
+    }
+    Ok(file)
+}
+
+/// Bind the daemon socket: checks the directory, takes the lock, refuses if
+/// another daemon is live, and removes a stale socket file of ours.
+pub fn bind(path: &Path) -> Result<BoundSocket> {
+    prepare_socket_dir(path)?;
+    let lock = lock_socket(path)?;
     match probe(path) {
         SocketState::Live => bail!(AlreadyRunning(path.to_owned())),
+        SocketState::Foreign(uid) => {
+            bail!("refusing to use {}: another user (uid {uid}) is listening on it", path.display())
+        }
         SocketState::Stale => {
+            let meta = std::fs::symlink_metadata(path)
+                .with_context(|| format!("cannot inspect {}", path.display()))?;
+            if meta.uid() != current_uid() {
+                bail!(
+                    "refusing to remove {}: it belongs to another user (uid {})",
+                    path.display(),
+                    meta.uid()
+                );
+            }
             tracing::info!("removing stale socket {}", path.display());
             std::fs::remove_file(path)
                 .with_context(|| format!("cannot remove stale socket {}", path.display()))?;
         }
         SocketState::Free => {}
     }
-    prepare_socket_dir(path)?;
     let listener =
         UnixListener::bind(path).with_context(|| format!("cannot listen on {}", path.display()))?;
-    // The directory is already private; this is belt and braces.
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-    Ok(listener)
+    // Only we may connect (connecting needs write permission on the socket).
+    // In a private directory this is belt and braces; for a custom path in a
+    // shared directory it matters, so a failure is fatal.
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        .with_context(|| format!("cannot restrict permissions of {}", path.display()))?;
+    Ok(BoundSocket { listener, lock })
 }
 
 /// Another daemon already owns the socket.
@@ -110,6 +236,8 @@ pub struct IpcServer {
     accept: Option<JoinHandle<()>>,
     connections: Arc<Mutex<Vec<Connection>>>,
     bus: EventBus,
+    /// Held until the socket is removed.
+    lock: Option<File>,
 }
 
 impl std::fmt::Debug for IpcServer {
@@ -118,20 +246,34 @@ impl std::fmt::Debug for IpcServer {
     }
 }
 
+/// Shared between the accept thread and the connection threads.
+struct Shared {
+    stop: Arc<AtomicBool>,
+    connections: Arc<Mutex<Vec<Connection>>>,
+    active: Arc<AtomicUsize>,
+    bus: EventBus,
+    dispatch: Dispatcher,
+}
+
 impl IpcServer {
-    /// Start serving `listener` (bound at `path`).
-    pub fn start(listener: UnixListener, path: PathBuf, bus: EventBus, dispatch: Dispatcher) -> Result<Self> {
+    /// Start serving `socket` (bound at `path`).
+    pub fn start(socket: BoundSocket, path: PathBuf, bus: EventBus, dispatch: Dispatcher) -> Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let connections: Arc<Mutex<Vec<Connection>>> = Arc::default();
-        let accept = {
-            let (stop, connections, bus) = (stop.clone(), connections.clone(), bus.clone());
-            std::thread::Builder::new()
-                .name("ipc-accept".into())
-                .spawn(move || accept_loop(&listener, &stop, &connections, &bus, &dispatch))
-                .context("cannot start IPC thread")?
+        let shared = Shared {
+            stop: stop.clone(),
+            connections: connections.clone(),
+            active: Arc::default(),
+            bus: bus.clone(),
+            dispatch,
         };
+        let listener = socket.listener;
+        let accept = std::thread::Builder::new()
+            .name("ipc-accept".into())
+            .spawn(move || accept_loop(&listener, &shared))
+            .context("cannot start IPC thread")?;
         tracing::info!("listening on {}", path.display());
-        Ok(Self { path, stop, accept: Some(accept), connections, bus })
+        Ok(Self { path, stop, accept: Some(accept), connections, bus, lock: Some(socket.lock) })
     }
 
     /// Stop accepting, let connections flush, remove the socket.
@@ -157,6 +299,8 @@ impl IpcServer {
             Err(e) if e.kind() == IoErrorKind::NotFound => {}
             Err(e) => tracing::warn!("cannot remove {}: {e}", self.path.display()),
         }
+        // Only now may another daemon take over.
+        self.lock = None;
     }
 }
 
@@ -166,19 +310,22 @@ impl Drop for IpcServer {
     }
 }
 
-fn accept_loop(
-    listener: &UnixListener,
-    stop: &AtomicBool,
-    connections: &Mutex<Vec<Connection>>,
-    bus: &EventBus,
-    dispatch: &Dispatcher,
-) {
+/// Counts a live connection; decrements when its thread ends.
+struct ActiveGuard(Arc<AtomicUsize>);
+
+impl Drop for ActiveGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn accept_loop(listener: &UnixListener, shared: &Shared) {
     static NEXT_CONN: AtomicU64 = AtomicU64::new(1);
     for stream in listener.incoming() {
-        if stop.load(Ordering::SeqCst) {
+        if shared.stop.load(Ordering::SeqCst) {
             break;
         }
-        let stream = match stream {
+        let mut stream = match stream {
             Ok(s) => s,
             Err(e) => {
                 tracing::warn!("IPC accept failed: {e}");
@@ -186,15 +333,41 @@ fn accept_loop(
                 continue;
             }
         };
+        // Only our own user (or root) may control the daemon, whatever the
+        // socket's file permissions say.
+        match peer_uid(&stream) {
+            Ok(uid) if is_trusted_uid(uid) => {}
+            Ok(uid) => {
+                tracing::warn!("refused an IPC connection from another user (uid {uid})");
+                continue;
+            }
+            Err(e) => {
+                tracing::warn!("refused an IPC connection: cannot read its credentials: {e}");
+                continue;
+            }
+        }
+        if shared.active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+            shared.active.fetch_sub(1, Ordering::SeqCst);
+            tracing::warn!("too many IPC clients (limit {MAX_CONNECTIONS}); refusing one");
+            let reply = ServerMessage::response(
+                0,
+                error(ErrorKind::Unsupported, format!("too many clients (limit {MAX_CONNECTIONS})")),
+            );
+            let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
+            let _ = stream.write_all(&encode(&reply));
+            continue;
+        }
+        let guard = ActiveGuard(shared.active.clone());
         let id = NEXT_CONN.fetch_add(1, Ordering::Relaxed);
         let Ok(keep) = stream.try_clone() else { continue };
-        let (bus, dispatch) = (bus.clone(), dispatch.clone());
-        let spawned = std::thread::Builder::new()
-            .name(format!("ipc-conn-{id}"))
-            .spawn(move || serve_connection(id, stream, &bus, &dispatch));
+        let (bus, dispatch) = (shared.bus.clone(), shared.dispatch.clone());
+        let spawned = std::thread::Builder::new().name(format!("ipc-conn-{id}")).spawn(move || {
+            let _guard = guard;
+            serve_connection(id, stream, &bus, &dispatch);
+        });
         match spawned {
             Ok(thread) => {
-                let mut conns = connections.lock().unwrap_or_else(|p| p.into_inner());
+                let mut conns = shared.connections.lock().unwrap_or_else(|p| p.into_inner());
                 conns.retain(|c| !c.thread.is_finished());
                 conns.push(Connection { stream: keep, thread });
             }
@@ -208,6 +381,55 @@ fn writer_loop(mut stream: UnixStream, rx: Receiver<Line>) {
         if stream.write_all(&line).is_err() {
             break;
         }
+    }
+}
+
+/// The request id of a line that failed to parse, if one can be found, so
+/// the error reply can still be matched by the sender.
+fn lenient_id(line: &[u8]) -> u64 {
+    if let Ok(v) = serde_json::from_slice::<serde_json::Value>(line) {
+        return v.get("id").and_then(serde_json::Value::as_u64).unwrap_or(0);
+    }
+    // Not JSON at all (for example a number out of range): look for `"id": N`.
+    let text = String::from_utf8_lossy(line);
+    text.find("\"id\"")
+        .map(|i| text[i + 4..].trim_start())
+        .and_then(|rest| rest.strip_prefix(':'))
+        .map(|rest| rest.trim_start().chars().take_while(char::is_ascii_digit).collect::<String>())
+        .and_then(|digits| digits.parse().ok())
+        .unwrap_or(0)
+}
+
+/// Parse one request line into a request, or the error to answer with.
+fn parse_request(line: &[u8]) -> (u64, Result<Request, Response>) {
+    let raw: serde_json::Value = match serde_json::from_slice(line) {
+        Ok(v) => v,
+        Err(e) => {
+            return (
+                lenient_id(line),
+                Err(error(ErrorKind::InvalidArgument, format!("not valid JSON: {e}"))),
+            );
+        }
+    };
+    let id = raw.get("id").and_then(serde_json::Value::as_u64).unwrap_or(0);
+    match raw.get("v").and_then(serde_json::Value::as_u64) {
+        Some(v) if v == u64::from(PROTOCOL_VERSION) => {}
+        other => {
+            let got = other.map_or_else(|| "none".to_owned(), |v| v.to_string());
+            return (
+                id,
+                Err(error(
+                    ErrorKind::InvalidArgument,
+                    format!(
+                        "unsupported protocol version {got} (this daemon speaks version {PROTOCOL_VERSION})"
+                    ),
+                )),
+            );
+        }
+    }
+    match serde_json::from_value::<ClientMessage>(raw) {
+        Ok(msg) => (id, Ok(msg.request)),
+        Err(e) => (id, Err(error(ErrorKind::InvalidArgument, format!("unknown or malformed request: {e}")))),
     }
 }
 
@@ -225,34 +447,37 @@ fn serve_connection(conn: u64, stream: UnixStream, bus: &EventBus, dispatch: &Di
             return;
         }
     };
-    let mut reader = BufReader::new(stream);
+    let mut reader = LineReader::new(BufReader::new(stream));
     loop {
-        let raw: serde_json::Value = match read_message(&mut reader) {
-            Ok(Some(v)) => v,
+        let line = match reader.read_line() {
+            Ok(Some(line)) => line,
             Ok(None) => break,
-            Err(IpcError::Io(e)) => {
-                tracing::debug!("IPC client {conn}: {e}");
-                break;
-            }
-            Err(e) => {
-                // Not JSON at all: answer once and keep reading.
-                let reply = ServerMessage::response(0, error(ErrorKind::InvalidArgument, e.to_string()));
+            Err(IpcError::Protocol(e)) => {
+                // An oversized line: one error, then the reader resyncs at
+                // the next newline.
+                let reply = ServerMessage::response(0, error(ErrorKind::InvalidArgument, e));
                 if tx.send(encode(&reply)).is_err() {
                     break;
                 }
                 continue;
             }
+            Err(e) => {
+                tracing::debug!("IPC client {conn}: {e}");
+                break;
+            }
         };
-        let id = raw.get("id").and_then(serde_json::Value::as_u64).unwrap_or(0);
-        let response = match serde_json::from_value::<ClientMessage>(raw) {
-            Ok(msg) => match msg.request {
-                Request::Subscribe { levels } => {
-                    bus.subscribe(conn, tx.clone(), levels);
-                    Response::Ok
+        let (id, request) = parse_request(&line);
+        let response = match request {
+            Ok(Request::Subscribe { levels }) => {
+                // Queue the reply before registering, so no event can overtake it.
+                if tx.send(encode(&ServerMessage::response(id, Response::Ok))).is_err() {
+                    break;
                 }
-                request => dispatch(request),
-            },
-            Err(e) => error(ErrorKind::InvalidArgument, format!("unknown or malformed request: {e}")),
+                bus.subscribe(conn, tx.clone(), levels);
+                continue;
+            }
+            Ok(request) => dispatch(request),
+            Err(response) => response,
         };
         if tx.send(encode(&ServerMessage::response(id, response))).is_err() {
             break;
@@ -274,7 +499,7 @@ pub fn error(kind: ErrorKind, message: impl Into<String>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sonolux_core::ipc::{Client, Event};
+    use sonolux_core::ipc::{read_message, Client, Event};
 
     fn temp_socket(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("sonolux-srv-{tag}-{}", std::process::id()));
@@ -335,6 +560,129 @@ mod tests {
         assert!(matches!(a.response, Some(Response::Error { kind: ErrorKind::InvalidArgument, .. })));
         assert_eq!(b.id, Some(9));
         assert!(matches!(b.response, Some(Response::Error { kind: ErrorKind::InvalidArgument, .. })));
+    }
+
+    fn send_lines(path: &Path, text: &[u8]) -> LineReader<BufReader<UnixStream>> {
+        let mut stream = UnixStream::connect(path).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        stream.write_all(text).unwrap();
+        LineReader::new(BufReader::new(stream))
+    }
+
+    #[test]
+    fn oversized_lines_versions_and_ids() {
+        let path = temp_socket("framing");
+        let _server =
+            IpcServer::start(bind(&path).unwrap(), path.clone(), EventBus::new(), echo_dispatch()).unwrap();
+        let mut text = vec![b'x'; 3 << 20];
+        // The tail of the long line is a valid request: it must not run.
+        text.extend_from_slice(b"{\"v\":1,\"id\":1,\"request\":{\"type\":\"quit\"}}\n\n\n");
+        text.extend_from_slice(b"{\"v\":99,\"id\":2,\"request\":{\"type\":\"ping\"}}\n");
+        text.extend_from_slice(
+            b"{\"v\":1,\"id\":3,\"request\":{\"type\":\"set_opacity\",\"opacity\":1e400}}\n",
+        );
+        text.extend_from_slice(b"{\"v\":1,\"id\":4,\"request\":{\"type\":\"ping\"}}\n");
+        let mut reader = send_lines(&path, &text);
+        let mut next = || reader.read_message::<ServerMessage>().unwrap().unwrap();
+        let big = next();
+        assert!(
+            matches!(&big.response, Some(Response::Error { message, .. }) if message.contains("too large"))
+        );
+        let version = next();
+        assert_eq!(version.id, Some(2));
+        assert!(
+            matches!(&version.response, Some(Response::Error { message, .. }) if message.contains("version 99"))
+        );
+        let not_json = next();
+        assert_eq!(not_json.id, Some(3), "the id is found even when the JSON is invalid");
+        let ping = next();
+        assert_eq!(ping.id, Some(4));
+        assert_eq!(ping.response, Some(Response::Pong { version: "test".into() }));
+    }
+
+    #[test]
+    fn connections_are_capped() {
+        let path = temp_socket("cap");
+        let _server =
+            IpcServer::start(bind(&path).unwrap(), path.clone(), EventBus::new(), echo_dispatch()).unwrap();
+        let mut clients: Vec<Client> =
+            (0..MAX_CONNECTIONS).map(|_| Client::connect(&path).unwrap()).collect();
+        // Every admitted client is served.
+        assert!(clients[MAX_CONNECTIONS - 1].request(Request::Ping).is_ok());
+        let mut refused = send_lines(&path, b"");
+        let msg: ServerMessage = refused.read_message().unwrap().unwrap();
+        assert!(
+            matches!(&msg.response, Some(Response::Error { message, .. }) if message.contains("too many"))
+        );
+        assert!(refused.read_message::<ServerMessage>().unwrap().is_none(), "then closed");
+        // Closing one frees a slot.
+        clients.pop();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            match Client::connect(&path).and_then(|mut c| c.request(Request::Ping)) {
+                Ok(_) => break,
+                Err(_) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20))
+                }
+                Err(e) => panic!("{e}"),
+            }
+        }
+    }
+
+    #[test]
+    fn socket_directories_must_be_private() {
+        let base = std::env::temp_dir().join(format!("sonolux-srv-dirs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let me = current_uid();
+        let other = me.wrapping_add(4242);
+        let dir = |name: &str, mode: u32| {
+            let d = base.join(name);
+            std::fs::create_dir(&d).unwrap();
+            std::fs::set_permissions(&d, std::fs::Permissions::from_mode(mode)).unwrap();
+            let meta = std::fs::symlink_metadata(&d).unwrap();
+            (d, meta)
+        };
+        let (d, m) = dir("private", 0o700);
+        assert!(check_socket_dir(&d, &m, true, me).is_ok());
+        // Squatted: the fallback directory belongs to someone else.
+        assert!(check_socket_dir(&d, &m, true, other).unwrap_err().reason.contains("another user"));
+        // A custom directory owned by another non-root user is refused.
+        if m.uid() != 0 {
+            assert!(check_socket_dir(&d, &m, false, other).is_err());
+        }
+        // World-writable without the sticky bit: refused unless it is ours.
+        let (d, m) = dir("open", 0o777);
+        if m.uid() == 0 && me != 0 {
+            assert!(check_socket_dir(&d, &m, false, me).is_err());
+        }
+        assert!(check_socket_dir(&d, &m, false, other).is_err() || m.uid() == other);
+        let (d, m) = dir("sticky", 0o1777);
+        if m.uid() == 0 {
+            assert!(check_socket_dir(&d, &m, false, other).is_ok(), "like /tmp");
+        }
+        let link = base.join("link");
+        std::os::unix::fs::symlink(base.join("private"), &link).unwrap();
+        let m = std::fs::symlink_metadata(&link).unwrap();
+        assert!(check_socket_dir(&link, &m, true, me).unwrap_err().reason.contains("symbolic link"));
+
+        // prepare_socket_dir tightens our own directory and refuses symlinks.
+        let path = base.join("private").join("s.sock");
+        std::fs::set_permissions(base.join("private"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        prepare_socket_dir(&path).unwrap();
+        assert!(prepare_socket_dir(&link.join("s.sock")).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_held_lock_means_already_running() {
+        let path = temp_socket("lock");
+        prepare_socket_dir(&path).unwrap();
+        drop(UnixListener::bind(&path).unwrap()); // a stale socket
+        let _other_daemon = lock_socket(&path).unwrap();
+        let err = bind(&path).unwrap_err();
+        assert!(err.downcast_ref::<AlreadyRunning>().is_some(), "{err:#}");
+        assert!(path.exists(), "the other daemon's socket is left alone");
     }
 
     #[test]

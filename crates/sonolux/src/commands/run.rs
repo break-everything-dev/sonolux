@@ -103,13 +103,23 @@ pub fn run(global: &GlobalArgs, args: &RunArgs) -> Result<()> {
     let config = load_config(&path)?;
     let instance = run_instance(&config, args);
     let socket = socket_path(global);
-    let serve_ipc = probe(&socket) != SocketState::Live;
-    if !serve_ipc {
-        tracing::info!(
-            "a daemon owns {}; this visualizer will not answer control commands",
-            socket.display()
-        );
-    }
+    let serve_ipc = match probe(&socket) {
+        SocketState::Free | SocketState::Stale => true,
+        SocketState::Live => {
+            tracing::info!(
+                "a daemon owns {}; this visualizer will not answer control commands",
+                socket.display()
+            );
+            false
+        }
+        SocketState::Foreign(uid) => {
+            tracing::warn!(
+                "{} is served by another user (uid {uid}); this visualizer will not answer control commands",
+                socket.display()
+            );
+            false
+        }
+    };
     if let Some(preset) = &instance.preset {
         let lib = sonolux_core::preset::PresetLibrary::load(&crate::app::user_preset_dirs());
         if lib.get(preset).is_none() {

@@ -124,9 +124,9 @@ pub fn launch(opts: LaunchOptions) -> Result<()> {
     let bus = events::EventBus::new();
     let mut server = match opts.serve_ipc {
         true => {
-            let listener = ipc_server::bind(&opts.socket)?;
+            let socket = ipc_server::bind(&opts.socket)?;
             Some(ipc_server::IpcServer::start(
-                listener,
+                socket,
                 opts.socket.clone(),
                 bus.clone(),
                 dispatcher(relay.sink()),

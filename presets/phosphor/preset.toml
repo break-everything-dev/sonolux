@@ -1,0 +1,122 @@
+id = "phosphor"
+name = "Phosphor"
+description = "A stereo vector scope: the left and right channels steer a glowing beam that leaves fading phosphor trails, like an old oscilloscope."
+category = "modern"
+tags = ["waveform", "stereo", "oscilloscope", "retro", "desktop"]
+transparent = true
+cost = "low"
+
+[defaults]
+palette = "bioluminescence"
+bloom = 0.7
+
+[[param]]
+id = "spread"
+label = "Loop spread"
+kind = "int"
+default = 32
+min = 0
+max = 96
+step = 1
+description = "Delay (in samples) between the two axes: 0 is a true XY scope, more opens the trace into loops"
+
+[[param]]
+id = "persistence"
+label = "Persistence"
+kind = "float"
+default = 0.4
+min = 0.0
+max = 1.0
+step = 0.05
+description = "How long the phosphor keeps glowing after the beam has passed"
+
+[[param]]
+id = "brightness"
+label = "Beam brightness"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+step = 0.05
+description = "Intensity of the beam"
+
+[[param]]
+id = "size"
+label = "Size"
+kind = "float"
+default = 1.0
+min = 0.4
+max = 1.5
+step = 0.01
+description = "Size of the scope relative to the surface"
+
+# The two deflection signals, one texel per sample: r = left, g = right,
+# lightly smoothed and with most of the bass taken out (the bass scales the
+# scope instead), so the trace draws loops rather than one tall needle.
+[[buffer]]
+id = "deflect"
+size = [1024, 1]
+format = "rgba16f"
+filter = "nearest"
+
+[[pass]]
+name = "deflect"
+fragment = "deflect.frag"
+target = "deflect"
+
+# Automatic gain: the trace's recent peak (rises fast, falls slowly).
+[[buffer]]
+id = "level"
+size = [1, 1]
+format = "rgba16f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "level"
+fragment = "level.frag"
+target = "level"
+inputs = ["level", "deflect"]
+
+# Phosphor screen at half resolution: decays every frame, the beam is
+# added on top, and the display pass shows it as soft light.
+[[buffer]]
+id = "screen"
+scale = 0.5
+format = "rgba16f"
+filter = "linear"
+persistent = true
+
+[[pass]]
+name = "decay"
+fragment = "decay.frag"
+target = "screen"
+inputs = ["screen"]
+
+[[pass]]
+name = "burn"
+vertex = "beam.vert"
+fragment = "burn.frag"
+target = "screen"
+inputs = ["deflect", "level"]
+primitive = "triangle-strip"
+vertices = 4
+instances = 1023
+blend = "add"
+
+[[pass]]
+name = "glow"
+fragment = "glow.frag"
+inputs = ["screen"]
+blend = "premultiplied"
+
+# The live beam, crisp, at full resolution.
+[[pass]]
+name = "beam"
+vertex = "beam.vert"
+fragment = "beam.frag"
+inputs = ["deflect", "level"]
+primitive = "triangle-strip"
+vertices = 4
+instances = 1023
+blend = "add"

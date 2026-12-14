@@ -5,6 +5,7 @@ category = "retro"
 tags = ["feedback", "smoke", "calm", "colourful", "full-screen"]
 transparent = false
 cost = "medium"
+thumbnail_time = 14.0
 
 [defaults]
 palette = "nebula"

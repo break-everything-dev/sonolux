@@ -1,0 +1,72 @@
+id = "kaleido-feedback"
+name = "Kaleido Feedback"
+description = "Geometric shapes burst on the beat and fly out through a turning, zooming kaleidoscope tunnel."
+category = "retro"
+tags = ["feedback", "kaleidoscope", "geometric", "energetic", "colourful", "full-screen"]
+transparent = false
+cost = "medium"
+
+[defaults]
+palette = "spectrum"
+bloom = 0.7
+vignette = 0.3
+
+[[param]]
+id = "mirrors"
+label = "Mirrors"
+kind = "int"
+default = 6
+min = 3
+max = 12
+step = 1
+description = "Number of mirrored slices in the kaleidoscope"
+
+[[param]]
+id = "speed"
+label = "Speed"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+step = 0.05
+description = "How fast the tunnel turns and zooms"
+
+[[param]]
+id = "trails"
+label = "Trails"
+kind = "float"
+default = 0.55
+min = 0.0
+max = 1.0
+step = 0.05
+description = "How long shapes leave echoes as they fly out"
+
+[[param]]
+id = "complexity"
+label = "Complexity"
+kind = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+step = 0.05
+description = "How many satellite shapes join each burst"
+
+# The tunnel: HDR colour fed back on itself through the kaleidoscope.
+[[buffer]]
+id = "tunnel"
+scale = 0.75
+format = "rgba16f"
+filter = "linear"
+wrap = "mirror"
+persistent = true
+
+[[pass]]
+name = "tunnel"
+fragment = "tunnel.frag"
+target = "tunnel"
+inputs = ["tunnel"]
+
+[[pass]]
+name = "composite"
+fragment = "main.frag"
+inputs = ["tunnel"]

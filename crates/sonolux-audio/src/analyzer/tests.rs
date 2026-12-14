@@ -1,0 +1,258 @@
+//! Behavioural tests of the complete analyzer.
+
+use std::f32::consts::TAU;
+
+use sonolux_core::audio::{hz_to_bin_position, AudioFrame, SPECTRUM_BINS};
+use sonolux_core::config::AnalysisConfig;
+
+use super::Analyzer;
+use crate::synth::SyntheticSong;
+
+const RATE: u32 = 48_000;
+
+fn sine(freq: f32, amp: f32, secs: f32, phase0: f32) -> Vec<f32> {
+    (0..(secs * RATE as f32) as usize)
+        .map(|i| amp * (TAU * freq * i as f32 / RATE as f32 + phase0).sin())
+        .collect()
+}
+
+fn interleave(l: &[f32], r: &[f32]) -> Vec<f32> {
+    l.iter().zip(r).flat_map(|(&a, &b)| [a, b]).collect()
+}
+
+/// Feed interleaved stereo in render-tick sized pieces; returns the last frame.
+fn run(a: &mut Analyzer, stereo: &[f32], fps: f32) -> AudioFrame {
+    let per_tick = (RATE as f32 / fps) as usize * 2;
+    for chunk in stereo.chunks(per_tick) {
+        a.push_interleaved(chunk, 2);
+        a.update(chunk.len() as f32 / 2.0 / RATE as f32);
+    }
+    a.frame().clone()
+}
+
+fn argmax(v: &[f32]) -> usize {
+    v.iter().enumerate().fold((0, f32::MIN), |(bi, bv), (i, &x)| if x > bv { (i, x) } else { (bi, bv) }).0
+}
+
+#[test]
+fn sine_peaks_at_its_bin_position() {
+    let cfg = AnalysisConfig::default();
+    for freq in [60.0, 1_000.0, 8_000.0] {
+        let mut a = Analyzer::new(&cfg, RATE);
+        let s = sine(freq, 0.5, 1.0, 0.0);
+        let f = run(&mut a, &interleave(&s, &s), 60.0);
+        let expected = hz_to_bin_position(freq, cfg.min_freq, cfg.max_freq) * SPECTRUM_BINS as f32 - 0.5;
+        let got = argmax(&f.spectrum) as f32;
+        assert!((got - expected).abs() <= 1.0, "{freq} Hz: bin {got}, expected {expected}");
+        assert!(f.spectrum[argmax(&f.spectrum)] > 0.7, "{freq} Hz peak too low");
+    }
+}
+
+#[test]
+fn stereo_channels_are_separate() {
+    let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+    let l = sine(440.0, 0.5, 1.0, 0.0);
+    let r = vec![0.0; l.len()];
+    let f = run(&mut a, &interleave(&l, &r), 60.0);
+    let peak = argmax(&f.spectrum_left);
+    assert!(f.spectrum_left[peak] > 0.7);
+    assert!(f.spectrum_right.iter().all(|&x| x < 0.02), "right channel shows {}", f.spectrum_right[peak]);
+    assert!(f.spectrum[peak] > 0.5 && f.spectrum[peak] < f.spectrum_left[peak]);
+    assert!(f.waveform_left.iter().any(|x| x.abs() > 0.5));
+    assert!(f.waveform_right.iter().all(|&x| x == 0.0));
+}
+
+#[test]
+fn waveform_starts_at_rising_zero_crossing() {
+    let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+    let s = sine(110.0, 0.3, 0.5, 1.0);
+    let f = run(&mut a, &interleave(&s, &s), 60.0);
+    // The trigger runs on a low-passed copy (small phase lag), so allow a few samples.
+    assert!(f.waveform_left[0].abs() < 0.1, "starts at {}", f.waveform_left[0]);
+    assert!(f.waveform_left[8] > f.waveform_left[0], "not rising");
+    assert!(f.waveform_left.iter().cloned().fold(0.0, f32::max) > 0.8, "not gain-normalised");
+}
+
+/// Sample a feature trajectory at fixed times while ticking at `fps`.
+fn trajectory(fps: f32, secs: f32) -> Vec<(f32, f32, f32, f64, u32)> {
+    let mut song = SyntheticSong::new(RATE);
+    let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+    let mut out = Vec::new();
+    let mut buf = vec![0.0; 2 * RATE as usize];
+    let mut t = 0.0f32;
+    let mut next_sample = 0.0f32;
+    let dt = 1.0 / fps;
+    let mut produced = 0usize;
+    while t < secs {
+        t += dt;
+        let target = (t * RATE as f32) as usize;
+        let n = target - produced;
+        song.fill(&mut buf[..2 * n]);
+        produced = target;
+        a.push_interleaved(&buf[..2 * n], 2);
+        let f = a.update(dt);
+        if t >= next_sample {
+            let mid = f.spectrum[SPECTRUM_BINS / 2];
+            out.push((f.features.energy, f.features.bass, mid, f.features.music_time, f.features.beat_count));
+            next_sample += 0.1;
+        }
+    }
+    out
+}
+
+#[test]
+fn smoothing_is_frame_rate_independent() {
+    let slow = trajectory(30.0, 20.0);
+    let fast = trajectory(144.0, 20.0);
+    let n = slow.len().min(fast.len());
+    let mean_diff = |f: fn(&(f32, f32, f32, f64, u32)) -> f32| {
+        (0..n).map(|i| (f(&slow[i]) - f(&fast[i])).abs()).sum::<f32>() / n as f32
+    };
+    let (de, db, dm) = (mean_diff(|x| x.0), mean_diff(|x| x.1), mean_diff(|x| x.2));
+    assert!(de < 0.05 && db < 0.06 && dm < 0.06, "envelope differences energy {de} bass {db} mid {dm}");
+    let (mt_slow, mt_fast) = (slow[n - 1].3, fast[n - 1].3);
+    assert!((mt_slow - mt_fast).abs() / mt_fast < 0.05, "music_time {mt_slow} vs {mt_fast}");
+    let (b_slow, b_fast) = (slow[n - 1].4 as i64, fast[n - 1].4 as i64);
+    assert!((b_slow - b_fast).abs() <= 1, "beats {b_slow} vs {b_fast}");
+    assert!(b_fast > 10, "the synthetic song has beats ({b_fast})");
+}
+
+#[test]
+fn pathological_input_stays_finite() {
+    let n = RATE as usize;
+    let cases: Vec<(&str, Vec<f32>)> = vec![
+        ("silence", vec![0.0; 2 * n]),
+        ("dc", vec![0.7; 2 * n]),
+        ("clipping", (0..2 * n).map(|i| if (i / 200) % 2 == 0 { 1.5 } else { -1.5 }).collect()),
+        ("denormals", vec![1e-40; 2 * n]),
+        ("nan/inf", (0..2 * n).map(|i| [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.5][i % 4]).collect()),
+        ("huge", vec![1e30; 2 * n]),
+    ];
+    for (name, samples) in cases {
+        let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+        for fps in [60.0, 1000.0] {
+            let f = run(&mut a, &samples, fps);
+            assert!(f.is_well_formed(), "{name}: malformed frame");
+            let ft = f.features;
+            for v in [ft.bass, ft.energy, ft.rms, ft.beat, ft.onset, ft.bpm, ft.silence, ft.treble] {
+                assert!(v.is_finite(), "{name}: non-finite feature");
+            }
+            assert!(
+                f.spectrum.iter().chain(&f.peaks).all(|&x| (0.0..=1.0).contains(&x)),
+                "{name}: out of range"
+            );
+            assert!(
+                f.waveform_left.iter().all(|&x| (-1.0..=1.0).contains(&x)),
+                "{name}: waveform out of range"
+            );
+        }
+    }
+    // Zero dt and absurd dt are harmless too.
+    let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+    assert!(a.update(0.0).is_well_formed());
+    assert!(a.update(f32::NAN).is_well_formed());
+    assert!(a.update(1e9).is_well_formed());
+}
+
+#[test]
+fn silence_gives_dark_frame_and_silence_flag() {
+    let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+    let f = run(&mut a, &vec![0.0; 2 * 4 * RATE as usize], 60.0);
+    assert!(f.spectrum.iter().all(|&x| x == 0.0));
+    assert_eq!(f.features.energy, 0.0);
+    assert!(f.features.silence > 0.99);
+}
+
+#[test]
+fn starved_input_counts_as_silence() {
+    let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+    let s = sine(200.0, 0.5, 1.0, 0.0);
+    run(&mut a, &interleave(&s, &s), 60.0);
+    assert!(a.frame().features.silence < 0.01);
+    // No samples at all for 5 s (e.g. a suspended PipeWire sink).
+    for _ in 0..300 {
+        a.update(1.0 / 60.0);
+    }
+    assert!(a.frame().features.silence > 0.99);
+    assert!(a.frame().features.energy < 0.01);
+}
+
+#[test]
+fn agc_makes_quiet_and_loud_material_similar() {
+    let level = |gain_db: f32| {
+        let gain = 10f32.powf(gain_db / 20.0);
+        let mut song = SyntheticSong::new(RATE);
+        let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+        let mut buf = vec![0.0; 2 * 800];
+        let (mut sum, mut n) = (0.0, 0);
+        for tick in 0..(60 * 40) {
+            song.fill(&mut buf);
+            buf.iter_mut().for_each(|x| *x *= gain);
+            a.push_interleaved(&buf, 2);
+            let e = a.update(1.0 / 60.0).features.energy;
+            // Measure in the second half (after adaptation, groove + breakdown + build).
+            if tick >= 60 * 20 {
+                sum += e;
+                n += 1;
+            }
+        }
+        sum / n as f32
+    };
+    let (quiet, loud) = (level(-30.0), level(-6.0));
+    assert!(loud > 0.3, "loud energy {loud}");
+    assert!((quiet - loud).abs() / loud < 0.15, "quiet {quiet} vs loud {loud}");
+}
+
+#[test]
+fn chunking_does_not_matter() {
+    let mut song = SyntheticSong::new(RATE);
+    let mut audio = vec![0.0; 2 * RATE as usize];
+    song.fill(&mut audio);
+    let mut whole = Analyzer::new(&AnalysisConfig::default(), RATE);
+    whole.push_interleaved(&audio, 2);
+    let a = whole.update(1.0).clone();
+    let mut pieces = Analyzer::new(&AnalysisConfig::default(), RATE);
+    for chunk in audio.chunks(777) {
+        pieces.push_interleaved(chunk, 2);
+    }
+    let b = pieces.update(1.0).clone();
+    assert_eq!(a, b);
+}
+
+#[test]
+fn mono_and_surround_inputs_work() {
+    let s = sine(300.0, 0.5, 1.0, 0.0);
+    let mut mono = Analyzer::new(&AnalysisConfig::default(), RATE);
+    mono.push_interleaved(&s, 1);
+    let m = mono.update(1.0).clone();
+    let surround: Vec<f32> = s.iter().flat_map(|&x| [x; 6]).collect();
+    let mut six = Analyzer::new(&AnalysisConfig::default(), RATE);
+    six.push_interleaved(&surround, 6);
+    let f = six.update(1.0).clone();
+    assert_eq!(m.spectrum_left, m.spectrum_right);
+    let (pm, pf) = (argmax(&m.spectrum), argmax(&f.spectrum));
+    assert_eq!(pm, pf);
+    assert!((m.spectrum[pm] - f.spectrum[pf]).abs() < 0.02);
+}
+
+#[test]
+fn config_and_rate_changes_are_safe() {
+    let mut a = Analyzer::new(&AnalysisConfig::default(), 44_100);
+    let s = sine(1_000.0, 0.5, 0.5, 0.0);
+    a.push_interleaved(&s, 1);
+    a.update(0.5);
+    for fft_size in [256, 1000, 16_384, 1 << 20] {
+        let cfg =
+            AnalysisConfig { fft_size, min_freq: -5.0, max_freq: f32::NAN, ..AnalysisConfig::default() };
+        a.set_config(&cfg);
+        a.push_interleaved(&s, 1);
+        assert!(a.update(0.1).is_well_formed());
+    }
+    for rate in [8_000, 96_000, 192_000, 0] {
+        a.set_sample_rate(rate);
+        a.push_interleaved(&s, 1);
+        assert!(a.update(0.1).is_well_formed());
+    }
+    a.reset();
+    assert_eq!(a.frame().sequence, 0);
+}

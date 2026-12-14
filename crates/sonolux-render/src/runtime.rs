@@ -403,6 +403,11 @@ impl PresetRuntime {
         self.params.iter().find(|p| p.spec.id == name).map(|p| &p.value)
     }
 
+    /// All parameters with their current values, in manifest order.
+    pub fn params(&self) -> impl Iterator<Item = (&str, &ParamValue)> {
+        self.params.iter().map(|p| (p.spec.id.as_str(), &p.value))
+    }
+
     /// Set a parameter (coerced and clamped to its spec).
     pub fn set_param(&mut self, name: &str, value: &ParamValue) -> Result<(), RenderError> {
         let param = self.params.iter_mut().find(|p| p.spec.id == name).ok_or_else(|| {

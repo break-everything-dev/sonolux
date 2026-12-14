@@ -213,6 +213,7 @@ fn params_change_output() {
     let b = run(&mut off, 5, 10, true);
     assert_ne!(a.data, b.data);
     assert_eq!(off.renderer().param("bars"), Some(&ParamValue::Int(12)));
+    assert!(off.renderer().params().contains(&("bars".to_owned(), ParamValue::Int(12))));
     // Values are clamped to the declared range and type-checked.
     off.renderer().set_param("bars", ParamValue::Int(100_000)).unwrap();
     assert_eq!(off.renderer().param("bars"), Some(&ParamValue::Int(256)));

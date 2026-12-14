@@ -214,6 +214,15 @@ impl Renderer {
         self.current.as_ref().and_then(|c| c.param(name))
     }
 
+    /// Current values of every parameter of the active preset, in manifest
+    /// order (empty when no preset is active).
+    pub fn params(&self) -> Vec<(String, ParamValue)> {
+        self.current
+            .as_ref()
+            .map(|c| c.params().map(|(k, v)| (k.to_owned(), v.clone())).collect())
+            .unwrap_or_default()
+    }
+
     /// Choose the palette; the change blends over 1.5 s.
     pub fn set_palette(&mut self, selector: PaletteSelector) {
         self.settings.palette = selector.clone();

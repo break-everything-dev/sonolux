@@ -4,7 +4,7 @@ description = "The demoscene plasma, reborn as glossy liquid light: bass, mids a
 category = "retro"
 tags = ["plasma", "demoscene", "glossy", "colourful", "full-screen"]
 transparent = false
-cost = "low"
+cost = "medium"
 
 [defaults]
 palette = "synthwave"

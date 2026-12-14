@@ -5,7 +5,7 @@ use eframe::egui::{
     StrokeKind, Ui,
 };
 use sonolux_core::ipc::{PresetInfo, Request};
-use sonolux_core::preset::Category;
+use sonolux_core::preset::{Category, Cost};
 
 use super::category_label;
 use crate::app::{not_running, page_header, SonoluxApp};
@@ -162,6 +162,16 @@ impl SonoluxApp {
                 self.gallery.desktop_only = !self.gallery.desktop_only;
             }
         });
+        // What the dots on the cards mean.
+        ui.add_space(space::XS);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.label(RichText::new("Dots show the GPU cost:").font(font::caption()).color(tokens.text_dim));
+            for (cost, label) in [(Cost::Low, "low,"), (Cost::Medium, "medium,"), (Cost::High, "high")] {
+                widgets::cost_dots(ui, tokens, cost);
+                ui.label(RichText::new(label).font(font::caption()).color(tokens.text_dim));
+            }
+        });
     }
 
     fn gallery_empty(&mut self, ui: &mut Ui, tokens: &Tokens) {
@@ -208,7 +218,9 @@ impl SonoluxApp {
         playing: bool,
     ) {
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &preset.name));
+        // The targeted desktop layers would refuse it: shown dimmed, not clickable.
+        let blocked = !preset.transparent && self.state.refuses_opaque();
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, !blocked, &preset.name));
         let hovered = response.hovered() || response.has_focus();
         let painter = ui.painter();
         let r = f32::from(radius::CARD);
@@ -233,7 +245,20 @@ impl SonoluxApp {
             CornerRadius { nw: radius::CARD, ne: radius::CARD, sw: 0, se: 0 },
             tokens,
         );
-        if hovered {
+        if blocked {
+            painter.rect_filled(
+                thumb,
+                CornerRadius { nw: radius::CARD, ne: radius::CARD, sw: 0, se: 0 },
+                fade(tokens.bg, 0.7),
+            );
+            let label = "Window or full screen only";
+            let galley =
+                painter.layout_no_wrap(label.to_owned(), font::label_small(), Color32::from_gray(225));
+            let pill =
+                Rect::from_min_size(thumb.left_top() + vec2(10.0, 10.0), vec2(galley.size().x + 20.0, 24.0));
+            painter.rect_filled(pill, 12.0, Color32::from_black_alpha(170));
+            painter.galley(pill.center() - galley.size() / 2.0, galley, Color32::from_gray(225));
+        } else if hovered {
             painter.rect_filled(
                 thumb,
                 CornerRadius { nw: radius::CARD, ne: radius::CARD, sw: 0, se: 0 },
@@ -288,8 +313,8 @@ impl SonoluxApp {
         widgets::cost_dots(&mut dots_ui, tokens, preset.cost);
         x -= 34.0;
         if preset.transparent {
-            let label = "Desktop";
-            let w = 66.0;
+            let label = "Desktop-ready";
+            let w = 98.0;
             let b = Rect::from_min_max(pos2(x - w, meta_y - 10.0), pos2(x, meta_y + 10.0));
             ui.painter().rect_filled(b, 10.0, fade(tokens.teal, if tokens.dark { 0.16 } else { 0.12 }));
             ui.painter().text(b.center(), Align2::CENTER_CENTER, label, font::label_small(), tokens.teal);
@@ -322,12 +347,18 @@ impl SonoluxApp {
         }
         widgets::focus_ring(ui, &response, rect, r, tokens);
 
-        let response = if preset.description.is_empty() {
+        let response = if blocked {
+            response.on_hover_text(
+                "Not desktop-ready: it has an opaque background and would cover your desktop. \
+                 Open it full screen with the button on the card, or allow opaque presets \
+                 for this instance in its settings.",
+            )
+        } else if preset.description.is_empty() {
             response
         } else {
             response.on_hover_text(&preset.description)
         };
-        if response.clicked() {
+        if response.clicked() && !blocked {
             if self.state.instances().is_empty() {
                 self.open_fullscreen(None, Some(preset.id.clone()));
             } else {

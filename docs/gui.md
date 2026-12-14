@@ -34,7 +34,7 @@ At the top right, the instance picker chooses whether buttons affect *all instan
 
 ![The Gallery page with search box, category filters and thumbnails](_static/gui/gallery.png)
 
-Every visualization as a thumbnail. Click one to show it on every instance (or on the one chosen in the picker). Use the search box (`Ctrl+F`) and the filter chips *All*, *Classic*, *Retro*, *Modern* and *Desktop-ready*. The coloured pill on a card says whether it can run as a transparent desktop layer; the dots show its cost. The same gallery, with every parameter documented, is in {doc}`visualizations/index`.
+Every visualization as a thumbnail. Click one to show it on every instance (or on the one chosen in the picker). Use the search box (`Ctrl+F`) and the filter chips *All*, *Classic*, *Retro*, *Modern* and *Desktop-ready*. The *Desktop-ready* pill on a card says it can run as a transparent desktop layer; the dots show its GPU cost (the legend under the filters explains them). When the cards would switch only desktop layers, visualizations that are not desktop-ready are dimmed and marked *Window or full screen only*: their opaque background would cover the desktop. Open them with the full-screen button on the card, or allow opaque presets for that instance. The same gallery, with every parameter documented, is in {doc}`visualizations/index`.
 
 ### Instances
 

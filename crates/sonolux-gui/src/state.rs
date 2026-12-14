@@ -248,6 +248,18 @@ impl AppState {
         }
     }
 
+    /// True when the instances a gallery click would switch are all desktop
+    /// layers that refuse presets that are not desktop-ready (the daemon
+    /// would answer with an error).
+    pub fn refuses_opaque(&self) -> bool {
+        let refuses =
+            |i: &InstanceStatus| i.mode == sonolux_core::config::Mode::Desktop && !i.allow_opaque_presets;
+        match self.target() {
+            Some(name) => self.instances().iter().find(|i| i.name == name).is_some_and(refuses),
+            None => !self.instances().is_empty() && self.instances().iter().all(refuses),
+        }
+    }
+
     /// Preset metadata by id.
     pub fn preset(&self, id: &str) -> Option<&PresetInfo> {
         self.presets.iter().find(|p| p.id == id)

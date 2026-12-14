@@ -85,8 +85,12 @@ impl NewInstance {
         if name.is_empty() {
             return Err("Give the instance a name.".into());
         }
-        if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            return Err("Use letters, digits, dashes or underscores in the name.".into());
+        // The daemon's rule (letters, digits, '_', '.', '-', at most 64).
+        if sonolux_core::config::check_instance_name(name).is_err() {
+            return Err(
+                "Use up to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit."
+                    .into(),
+            );
         }
         if taken.contains(&name) {
             return Err(format!("An instance called \u{201c}{name}\u{201d} already exists."));
@@ -373,6 +377,8 @@ impl SonoluxApp {
             ui.add_space(space::L);
             let h = (ui.ctx().content_rect().height() - 260.0).max(180.0);
             egui::ScrollArea::vertical().max_height(h).show(ui, |ui| {
+                // Keep the fields clear of the scroll bar.
+                ui.set_max_width(ui.available_width() - 18.0);
                 widgets::setting_row(ui, tokens, "Name", "Used by the sonolux command.", |ui| {
                     widgets::text_input(ui, &mut form.name, "desktop-2", ui.available_width())
                 });

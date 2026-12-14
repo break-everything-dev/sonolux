@@ -651,14 +651,8 @@ mod tests {
             allow_opaque_presets: false,
         };
         let clean = sanitize(Response::Instances(vec![st]));
-        let text = format!(
-            "{}",
-            instances_table(match &clean {
-                Response::Instances(i) => i,
-                _ => unreachable!(),
-            })
-            .render()
-        );
+        let Response::Instances(clean_list) = &clean else { unreachable!() };
+        let text = instances_table(clean_list).render();
         assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "{text:?}");
         assert!(text.contains("\u{fffd}[31mred"));
         let Response::Instances(i) = clean else { unreachable!() };

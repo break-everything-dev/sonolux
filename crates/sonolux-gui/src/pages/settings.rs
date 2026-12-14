@@ -29,7 +29,7 @@ pub fn format_duration(secs: f32) -> String {
     match s {
         0 => "Never".to_owned(),
         1..=59 => format!("{s} s"),
-        _ if s % 60 == 0 => format!("{} min", s / 60),
+        _ if s.is_multiple_of(60) => format!("{} min", s / 60),
         _ => format!("{} min {} s", s / 60, s % 60),
     }
 }

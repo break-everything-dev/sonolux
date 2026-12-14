@@ -245,7 +245,7 @@ impl SyntheticSong {
                 * 0.16
                 * sec.arp
                 * duck;
-            let pan = if step % 2 == 0 { 0.6 } else { -0.6 };
+            let pan = if step.is_multiple_of(2) { 0.6 } else { -0.6 };
             l += a * (1.0 - pan);
             r += a * (1.0 + pan);
         }

@@ -316,7 +316,7 @@ impl OnsetDetector {
         self.odf_filled = (self.odf_filled + 1).min(self.odf.len());
         self.frames += 1;
 
-        if self.frames % self.tempo_interval == 0 && self.odf_filled == self.odf.len() {
+        if self.frames.is_multiple_of(self.tempo_interval) && self.odf_filled == self.odf.len() {
             let len = self.odf.len();
             let start = self.odf_pos;
             let odf = &self.odf;

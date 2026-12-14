@@ -1,0 +1,492 @@
+//! Post-processing: bloom, transition mixing and the final composite.
+//!
+//! Bloom works on the HDR scene at reduced resolution: a soft-threshold
+//! bright pass (with firefly suppression) into half resolution, a chain of
+//! 5-tap downsamples, then 3x3 tent upsamples accumulated additively back up
+//! the chain. The composite adds the result to the scene, applies colour
+//! grading and a gentle highlight roll-off, and writes **premultiplied**
+//! output. For transparent surfaces alpha is raised wherever bloom adds
+//! light, so glow stays visible over any wallpaper and the output is always
+//! a valid premultiplied colour (rgb <= alpha).
+
+use glow::HasContext;
+
+use crate::gl_util::{bind_texture_unit, engine_program, uniform, RenderTarget, Sampling};
+use crate::runtime::{apply_blend, SCENE_FORMAT};
+use crate::settings::PostValues;
+use crate::shader::FULLSCREEN_VERTEX;
+use crate::RenderError;
+use sonolux_core::preset::Blend;
+
+/// Bloom pyramid depth. Level 0 is half the scene resolution.
+const BLOOM_LEVELS: usize = 5;
+/// Brightness where bloom starts (soft knee below it).
+const BLOOM_THRESHOLD: f32 = 0.55;
+const BLOOM_KNEE: f32 = 0.35;
+
+const PREFILTER_FS: &str = "#version 330 core
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+uniform vec4 uThreshold; // threshold, threshold - knee, 2 * knee, 0.25 / knee
+
+vec3 brightPass(vec3 c) {
+    float br = max(c.r, max(c.g, c.b));
+    float soft = clamp(br - uThreshold.y, 0.0, uThreshold.z);
+    soft = soft * soft * uThreshold.w;
+    return c * (max(soft, br - uThreshold.x) / max(br, 1e-4));
+}
+
+// Weight by inverse brightness so single very bright pixels do not flicker.
+vec4 tap(vec2 uv) {
+    vec3 c = max(texture(uSrc, uv).rgb, 0.0);
+    float w = 1.0 / (1.0 + max(c.r, max(c.g, c.b)));
+    return vec4(c * w, w);
+}
+
+void main() {
+    vec4 s = tap(vUv + uTexel * vec2(-1.0, -1.0)) + tap(vUv + uTexel * vec2(1.0, -1.0))
+           + tap(vUv + uTexel * vec2(-1.0, 1.0)) + tap(vUv + uTexel * vec2(1.0, 1.0));
+    fragColor = vec4(brightPass(s.rgb / max(s.a, 1e-4)), 1.0);
+}
+";
+
+const DOWN_FS: &str = "#version 330 core
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+void main() {
+    vec3 s = texture(uSrc, vUv).rgb * 4.0;
+    s += texture(uSrc, vUv + uTexel * vec2(-1.0, -1.0)).rgb;
+    s += texture(uSrc, vUv + uTexel * vec2(1.0, -1.0)).rgb;
+    s += texture(uSrc, vUv + uTexel * vec2(-1.0, 1.0)).rgb;
+    s += texture(uSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb;
+    fragColor = vec4(s * 0.125, 1.0);
+}
+";
+
+const UP_FS: &str = "#version 330 core
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+void main() {
+    vec2 d = uTexel;
+    vec3 s = texture(uSrc, vUv).rgb * 4.0;
+    s += (texture(uSrc, vUv + vec2(-d.x, 0.0)).rgb + texture(uSrc, vUv + vec2(d.x, 0.0)).rgb
+        + texture(uSrc, vUv + vec2(0.0, -d.y)).rgb + texture(uSrc, vUv + vec2(0.0, d.y)).rgb) * 2.0;
+    s += texture(uSrc, vUv - d).rgb + texture(uSrc, vUv + d).rgb
+        + texture(uSrc, vUv + vec2(d.x, -d.y)).rgb + texture(uSrc, vUv + vec2(-d.x, d.y)).rgb;
+    fragColor = vec4(s / 16.0, 1.0);
+}
+";
+
+const MIX_FS: &str = "#version 330 core
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uFrom;
+uniform sampler2D uTo;
+uniform float uProgress;
+uniform int uMode;      // 0 = crossfade, 1 = dissolve
+uniform float uSeed;
+uniform vec2 uSize;
+
+float hash(vec2 p) {
+    uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u);
+    uint n = (q.x ^ q.y) * 1597334673u;
+    return float(n >> 8u) * (1.0 / 16777216.0);
+}
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash(i);
+    float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0));
+    float d = hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+void main() {
+    vec4 a = texture(uFrom, vUv);
+    vec4 b = texture(uTo, vUv);
+    float p = clamp(uProgress, 0.0, 1.0);
+    if (uMode == 0) {
+        fragColor = mix(a, b, p * p * (3.0 - 2.0 * p));
+        return;
+    }
+    // Dissolve: an organic noise field decides when each pixel switches;
+    // a soft, slightly glowing front sweeps through it.
+    vec2 q = vUv * vec2(uSize.x / uSize.y, 1.0) * 3.0 + uSeed * 37.0;
+    float n = 0.55 * vnoise(q) + 0.3 * vnoise(q * 2.7 + 11.0) + 0.15 * vnoise(q * 7.1 + 23.0);
+    const float w = 0.12;
+    float e = smoothstep(n - w, n + w, p * (1.0 + 2.0 * w) - w);
+    vec4 c = mix(a, b, e);
+    float rim = (1.0 - abs(2.0 * e - 1.0)) * (1.0 - abs(2.0 * p - 1.0));
+    vec3 glow = (a.rgb + b.rgb) * 0.5 + 0.08;
+    c.rgb += glow * rim * 0.6;
+    c.a = max(c.a, min(1.0, max(c.r, max(c.g, c.b))));
+    fragColor = c;
+}
+";
+
+const COMPOSITE_FS: &str = "#version 330 core
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uScene;
+uniform sampler2D uBloomTex;
+uniform float uBloom;
+uniform float uOpacity;
+uniform float uTransparent;
+uniform float uSaturation;
+uniform float uVignette;
+uniform float uGrain;
+uniform float uChroma;
+uniform float uFrameNo;
+uniform vec2 uOutSize;
+
+float max3(vec3 c) { return max(c.r, max(c.g, c.b)); }
+
+// Identity below the knee, smooth shoulder towards 1 above it, and very
+// bright light drifts towards white like an overexposed sensor.
+vec3 rolloff(vec3 c) {
+    const float knee = 0.8;
+    float m = max3(c);
+    if (m <= knee) return c;
+    const float range = 1.0 - knee;
+    float mm = knee + range * (1.0 - exp(-(m - knee) / range));
+    vec3 scaled = c * (mm / m);
+    float white = clamp((m - 1.0) / (m + 1.0), 0.0, 1.0) * 0.6;
+    return mix(scaled, vec3(mm), white);
+}
+
+float hash(vec2 p, float s) {
+    uvec3 v = uvec3(uvec2(ivec2(p)), uint(s));
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z;
+    return float(v.x >> 8u) * (1.0 / 16777216.0);
+}
+
+void main() {
+    vec2 uv = vUv;
+    vec4 s;
+    if (uChroma > 0.0) {
+        vec2 d = (uv - 0.5) * uChroma * 0.01;
+        vec4 r = texture(uScene, uv + d);
+        vec4 g = texture(uScene, uv);
+        vec4 b = texture(uScene, uv - d);
+        s = vec4(r.r, g.g, b.b, max(g.a, max(r.a, b.a)));
+    } else {
+        s = texture(uScene, uv);
+    }
+    vec3 light = max(s.rgb, 0.0);
+    if (uBloom > 0.0) {
+        light += texture(uBloomTex, uv).rgb * uBloom;
+    }
+    float l = dot(light, vec3(0.2126, 0.7152, 0.0722));
+    light = max(mix(vec3(l), light, uSaturation), 0.0);
+    if (uTransparent < 0.5 && uVignette > 0.0) {
+        vec2 p = (uv - 0.5) * vec2(uOutSize.x / uOutSize.y, 1.0);
+        light *= 1.0 - uVignette * smoothstep(0.25, 1.05, length(p));
+    }
+    light = rolloff(light);
+    float a = uTransparent > 0.5 ? clamp(max(s.a, max3(light)), 0.0, 1.0) : 1.0;
+
+    float n1 = hash(gl_FragCoord.xy, uFrameNo);
+    float n2 = hash(gl_FragCoord.xy + 4099.0, uFrameNo);
+    if (uGrain > 0.0) {
+        // Luminance grain, strongest in the mid-tones, never on empty pixels.
+        float mid = 4.0 * l * (1.0 - min(l, 1.0));
+        light *= 1.0 + (n1 - 0.5) * uGrain * 0.35 * (0.35 + mid);
+    }
+    // Triangular dither hides 8-bit banding in soft glows.
+    light += (n1 + n2 - 1.0) / 255.0 * step(1.0 / 255.0, a);
+    light = clamp(light, 0.0, a);
+    fragColor = vec4(light, a) * uOpacity;
+}
+";
+
+/// Values for one composite.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CompositeParams {
+    pub post: PostValues,
+    pub opacity: f32,
+    pub transparent: bool,
+}
+
+#[derive(Debug)]
+struct Program {
+    program: glow::Program,
+    locs: Vec<Option<glow::UniformLocation>>,
+}
+
+impl Program {
+    fn new(gl: &glow::Context, name: &str, fragment: &str, uniforms: &[&str]) -> Result<Self, RenderError> {
+        let program = engine_program(gl, name, FULLSCREEN_VERTEX, fragment)?;
+        let locs = uniforms.iter().map(|u| uniform(gl, program, u)).collect();
+        Ok(Self { program, locs })
+    }
+
+    fn loc(&self, i: usize) -> Option<&glow::UniformLocation> {
+        self.locs.get(i).and_then(Option::as_ref)
+    }
+}
+
+/// Transition mixing style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MixMode {
+    Crossfade = 0,
+    Dissolve = 1,
+}
+
+#[derive(Debug)]
+pub(crate) struct Post {
+    prefilter: Program,
+    down: Program,
+    up: Program,
+    mix: Program,
+    composite: Program,
+    levels: Vec<RenderTarget>,
+    levels_for: (u32, u32),
+    mix_target: Option<RenderTarget>,
+    frame: u32,
+}
+
+// Uniform indices of the bloom programs (order of the name lists in `Post::new`).
+const TEXEL: usize = 1;
+const THRESHOLD: usize = 2;
+
+/// A texture to read plus its size (copyable, so it can refer to targets
+/// owned by `Post` itself).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SceneRef {
+    pub tex: glow::Texture,
+    pub size: (u32, u32),
+}
+
+impl SceneRef {
+    pub fn of(t: &RenderTarget) -> Self {
+        Self { tex: t.tex, size: (t.width, t.height) }
+    }
+}
+
+impl Post {
+    pub fn new(gl: &glow::Context) -> Result<Self, RenderError> {
+        let sampler = |p: &Program, name: &str, unit: i32| {
+            // SAFETY: crate-wide GL contract (see gl_util).
+            unsafe {
+                gl.use_program(Some(p.program));
+                gl.uniform_1_i32(uniform(gl, p.program, name).as_ref(), unit);
+                gl.use_program(None);
+            }
+        };
+        let prefilter = Program::new(gl, "bloom-prefilter", PREFILTER_FS, &["uSrc", "uTexel", "uThreshold"])?;
+        let down = Program::new(gl, "bloom-down", DOWN_FS, &["uSrc", "uTexel"])?;
+        let up = Program::new(gl, "bloom-up", UP_FS, &["uSrc", "uTexel"])?;
+        let mix = Program::new(gl, "transition-mix", MIX_FS, &["uProgress", "uMode", "uSeed", "uSize"])?;
+        let composite = Program::new(
+            gl,
+            "composite",
+            COMPOSITE_FS,
+            &[
+                "uBloom",
+                "uOpacity",
+                "uTransparent",
+                "uSaturation",
+                "uVignette",
+                "uGrain",
+                "uChroma",
+                "uFrameNo",
+                "uOutSize",
+            ],
+        )?;
+        for p in [&prefilter, &down, &up] {
+            sampler(p, "uSrc", 0);
+        }
+        sampler(&mix, "uFrom", 0);
+        sampler(&mix, "uTo", 1);
+        sampler(&composite, "uScene", 0);
+        sampler(&composite, "uBloomTex", 1);
+        Ok(Self {
+            prefilter,
+            down,
+            up,
+            mix,
+            composite,
+            levels: Vec::new(),
+            levels_for: (0, 0),
+            mix_target: None,
+            frame: 0,
+        })
+    }
+
+    /// Blend two scenes into the internal mix target and return it.
+    pub fn mix(
+        &mut self,
+        gl: &glow::Context,
+        from: &RenderTarget,
+        to: &RenderTarget,
+        progress: f32,
+        mode: MixMode,
+        seed: f32,
+    ) -> Result<SceneRef, RenderError> {
+        let size = (to.width, to.height);
+        if self.mix_target.as_ref().is_none_or(|t| (t.width, t.height) != size) {
+            if let Some(t) = self.mix_target.take() {
+                t.delete(gl);
+            }
+            self.mix_target =
+                Some(RenderTarget::new(gl, size.0, size.1, SCENE_FORMAT, Sampling::LINEAR_CLAMP)?);
+        }
+        let Some(target) = self.mix_target.as_ref() else {
+            return Err(RenderError::Gl("transition target missing".into()));
+        };
+        target.bind(gl);
+        apply_blend(gl, Blend::None);
+        bind_texture_unit(gl, 0, Some(from.tex));
+        bind_texture_unit(gl, 1, Some(to.tex));
+        let p = &self.mix;
+        // SAFETY: crate-wide GL contract (see gl_util).
+        unsafe {
+            gl.use_program(Some(p.program));
+            gl.uniform_1_f32(p.loc(0), progress);
+            gl.uniform_1_i32(p.loc(1), mode as i32);
+            gl.uniform_1_f32(p.loc(2), seed);
+            gl.uniform_2_f32(p.loc(3), size.0 as f32, size.1 as f32);
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+        }
+        bind_texture_unit(gl, 1, None);
+        bind_texture_unit(gl, 0, None);
+        Ok(SceneRef::of(target))
+    }
+
+    /// Release the transition target (when no transition is running).
+    pub fn release_mix_target(&mut self, gl: &glow::Context) {
+        if let Some(t) = self.mix_target.take() {
+            t.delete(gl);
+        }
+    }
+
+    /// Bloom + composite `scene` into `out` (None = default framebuffer).
+    pub fn composite(
+        &mut self,
+        gl: &glow::Context,
+        scene: SceneRef,
+        params: &CompositeParams,
+        out: Option<glow::Framebuffer>,
+        out_size: (u32, u32),
+    ) -> Result<(), RenderError> {
+        self.frame = self.frame.wrapping_add(1);
+        let bloom = params.post.bloom > 0.0;
+        if bloom {
+            self.ensure_levels(gl, scene.size)?;
+            self.run_bloom(gl, scene);
+        }
+        // SAFETY: crate-wide GL contract (see gl_util).
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, out);
+            gl.viewport(0, 0, out_size.0 as i32, out_size.1 as i32);
+        }
+        apply_blend(gl, Blend::None);
+        bind_texture_unit(gl, 0, Some(scene.tex));
+        bind_texture_unit(gl, 1, if bloom { self.levels.first().map(|l| l.tex) } else { None });
+        let c = &self.composite;
+        let pv = &params.post;
+        // SAFETY: crate-wide GL contract (see gl_util).
+        unsafe {
+            gl.use_program(Some(c.program));
+            // The pyramid sums every level; normalise so `bloom = 1` is a
+            // strong but not blown-out glow.
+            let bloom_scale = if bloom { pv.bloom * 1.6 / BLOOM_LEVELS as f32 } else { 0.0 };
+            gl.uniform_1_f32(c.loc(0), bloom_scale);
+            gl.uniform_1_f32(c.loc(1), params.opacity.clamp(0.0, 1.0));
+            gl.uniform_1_f32(c.loc(2), if params.transparent { 1.0 } else { 0.0 });
+            gl.uniform_1_f32(c.loc(3), pv.saturation);
+            gl.uniform_1_f32(c.loc(4), pv.vignette);
+            gl.uniform_1_f32(c.loc(5), pv.grain);
+            gl.uniform_1_f32(c.loc(6), pv.chromatic_aberration);
+            gl.uniform_1_f32(c.loc(7), (self.frame % 65_536) as f32);
+            gl.uniform_2_f32(c.loc(8), out_size.0 as f32, out_size.1 as f32);
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.use_program(None);
+        }
+        bind_texture_unit(gl, 1, None);
+        bind_texture_unit(gl, 0, None);
+        Ok(())
+    }
+
+    fn ensure_levels(&mut self, gl: &glow::Context, scene: (u32, u32)) -> Result<(), RenderError> {
+        if self.levels_for == scene && !self.levels.is_empty() {
+            return Ok(());
+        }
+        self.delete_levels(gl);
+        let (mut w, mut h) = ((scene.0 / 2).max(1), (scene.1 / 2).max(1));
+        for i in 0..BLOOM_LEVELS {
+            if i > 0 && (w < 4 || h < 4) {
+                break;
+            }
+            self.levels.push(RenderTarget::new(gl, w, h, SCENE_FORMAT, Sampling::LINEAR_CLAMP)?);
+            w = (w / 2).max(1);
+            h = (h / 2).max(1);
+        }
+        self.levels_for = scene;
+        Ok(())
+    }
+
+    fn run_bloom(&self, gl: &glow::Context, scene: SceneRef) {
+        let draw = |p: &Program, dst: &RenderTarget, src: SceneRef| {
+            dst.bind(gl);
+            bind_texture_unit(gl, 0, Some(src.tex));
+            // SAFETY: crate-wide GL contract (see gl_util).
+            unsafe {
+                gl.use_program(Some(p.program));
+                gl.uniform_2_f32(p.loc(TEXEL), 1.0 / src.size.0 as f32, 1.0 / src.size.1 as f32);
+                gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            }
+        };
+        apply_blend(gl, Blend::None);
+        let Some(first) = self.levels.first() else { return };
+        // SAFETY: crate-wide GL contract (see gl_util).
+        unsafe {
+            gl.use_program(Some(self.prefilter.program));
+            gl.uniform_4_f32(
+                self.prefilter.loc(THRESHOLD),
+                BLOOM_THRESHOLD,
+                BLOOM_THRESHOLD - BLOOM_KNEE,
+                2.0 * BLOOM_KNEE,
+                0.25 / BLOOM_KNEE,
+            );
+        }
+        draw(&self.prefilter, first, scene);
+        for i in 1..self.levels.len() {
+            draw(&self.down, &self.levels[i], SceneRef::of(&self.levels[i - 1]));
+        }
+        apply_blend(gl, Blend::Add);
+        for i in (0..self.levels.len().saturating_sub(1)).rev() {
+            draw(&self.up, &self.levels[i], SceneRef::of(&self.levels[i + 1]));
+        }
+        apply_blend(gl, Blend::None);
+        bind_texture_unit(gl, 0, None);
+    }
+
+    fn delete_levels(&mut self, gl: &glow::Context) {
+        for l in self.levels.drain(..) {
+            l.delete(gl);
+        }
+        self.levels_for = (0, 0);
+    }
+
+    pub fn destroy(&mut self, gl: &glow::Context) {
+        self.delete_levels(gl);
+        self.release_mix_target(gl);
+        for p in [&self.prefilter, &self.down, &self.up, &self.mix, &self.composite] {
+            // SAFETY: crate-wide GL contract (see gl_util).
+            unsafe { gl.delete_program(p.program) };
+        }
+    }
+}

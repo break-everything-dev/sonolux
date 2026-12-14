@@ -1,0 +1,407 @@
+//! The [`Renderer`]: one per GL surface.
+
+use std::sync::Arc;
+
+use glow::HasContext;
+use sonolux_core::audio::AudioFrame;
+use sonolux_core::preset::{ParamValue, PresetLibrary};
+
+use crate::audio_tex::AudioTextures;
+use crate::gl_util::{clear_bound, take_error};
+use crate::palette::{splitmix, PaletteSelector, PaletteState};
+use crate::post::{CompositeParams, Post, SceneRef};
+use crate::runtime::{FrameCommon, PresetRuntime};
+use crate::settings::RenderSettings;
+use crate::transition::{Outgoing, Transition};
+use crate::ubo::{FrameUbo, FrameUniforms};
+use crate::RenderError;
+
+/// Length of palette blends started by [`Renderer::set_palette`], seconds.
+const PALETTE_SWITCH_SECS: f32 = 1.5;
+
+/// Per-frame information from the app.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FrameInfo {
+    /// Monotonic time in seconds (any origin). Preset time (`uTime`) is
+    /// measured from the first frame a preset renders.
+    pub time: f64,
+    /// Seconds since the previous frame.
+    pub delta: f32,
+    /// Output width in pixels.
+    pub width: u32,
+    /// Output height in pixels.
+    pub height: u32,
+    /// Global opacity 0..1 (fades the whole output, including bloom).
+    pub opacity: f32,
+    /// The surface is transparent (desktop overlay): output alpha is
+    /// meaningful and premultiplied. When false the output is opaque.
+    pub transparent: bool,
+}
+
+impl FrameInfo {
+    /// Convenience constructor: opaque, full opacity.
+    pub fn new(time: f64, delta: f32, width: u32, height: u32) -> Self {
+        Self { time, delta, width, height, opacity: 1.0, transparent: false }
+    }
+}
+
+/// Renders presets into a GL framebuffer. One renderer per surface; the
+/// GL context it was created with must be current whenever it is used.
+///
+/// GL objects are not released on drop (the context may already be gone);
+/// call [`Renderer::destroy`] while the context is current.
+pub struct Renderer {
+    gl: Arc<glow::Context>,
+    library: Arc<PresetLibrary>,
+    settings: RenderSettings,
+    vao: glow::VertexArray,
+    ubo: FrameUbo,
+    audio: AudioTextures,
+    palette: PaletteState,
+    post: Post,
+    current: Option<PresetRuntime>,
+    outgoing: Option<Outgoing>,
+    /// Internal (render-scale) size of the preset outputs.
+    size: (u32, u32),
+    rng: u64,
+    destroyed: bool,
+}
+
+impl std::fmt::Debug for Renderer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Renderer")
+            .field("preset", &self.current_preset())
+            .field("size", &self.size)
+            .field("transition", &self.outgoing.as_ref().map(Outgoing::progress))
+            .finish_non_exhaustive()
+    }
+}
+
+impl Renderer {
+    /// Create a renderer. The context must be current and support OpenGL 3.3 core.
+    pub fn new(
+        gl: Arc<glow::Context>,
+        library: Arc<PresetLibrary>,
+        settings: RenderSettings,
+    ) -> Result<Self, RenderError> {
+        let version = gl.version();
+        if (version.major, version.minor) < (3, 3) || version.is_embedded {
+            return Err(RenderError::Gl(format!(
+                "OpenGL 3.3 core is required, got {}.{}{}",
+                version.major,
+                version.minor,
+                if version.is_embedded { " ES" } else { "" }
+            )));
+        }
+        let seed = settings.seed.unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0x5eed, |d| d.as_nanos() as u64)
+        });
+        // SAFETY: crate-wide GL contract (see gl_util).
+        let vao = unsafe { gl.create_vertex_array() }.map_err(RenderError::Gl)?;
+        let ubo = FrameUbo::new(&gl)?;
+        let audio = AudioTextures::new(&gl)?;
+        let post = Post::new(&gl)?;
+        let mut palette = PaletteState::new(settings.palette.clone(), splitmix(seed ^ 0xa11e));
+        palette.set_selector(settings.palette.clone(), &library, 0.0);
+        if let Some(e) = take_error(&gl) {
+            tracing::debug!("GL error 0x{e:x} during renderer setup");
+        }
+        Ok(Self {
+            gl,
+            library,
+            settings,
+            vao,
+            ubo,
+            audio,
+            palette,
+            post,
+            current: None,
+            outgoing: None,
+            size: (0, 0),
+            rng: seed,
+            destroyed: false,
+        })
+    }
+
+    /// Id of the active preset ("" before the first successful `set_preset`).
+    pub fn current_preset(&self) -> &str {
+        self.current.as_ref().map_or("", PresetRuntime::id)
+    }
+
+    /// The preset library in use.
+    pub fn library(&self) -> &Arc<PresetLibrary> {
+        &self.library
+    }
+
+    /// Replace the library (e.g. after user presets changed on disk). The
+    /// active preset keeps running until the next `set_preset`.
+    pub fn set_library(&mut self, library: Arc<PresetLibrary>) {
+        self.library = library;
+    }
+
+    /// Current settings.
+    pub fn settings(&self) -> &RenderSettings {
+        &self.settings
+    }
+
+    /// Apply new settings. Render scale and post-processing take effect on
+    /// the next frame, a changed palette blends over, and parameter
+    /// overrides apply the next time a preset is activated.
+    pub fn set_settings(&mut self, settings: RenderSettings) {
+        let palette_changed = settings.palette != self.settings.palette;
+        self.settings = settings;
+        if palette_changed {
+            self.palette.set_selector(self.settings.palette.clone(), &self.library, PALETTE_SWITCH_SECS);
+        }
+        if let Some(cur) = &mut self.current {
+            let post = self.settings.resolve_post(&cur.preset().manifest.defaults);
+            cur.set_post(post);
+        }
+    }
+
+    /// Activate a preset. On failure (unknown id, shader errors) the previous
+    /// preset keeps running and the error says which file and line failed.
+    pub fn set_preset(&mut self, id: &str, transition: Transition) -> Result<(), RenderError> {
+        self.check_alive()?;
+        let preset =
+            self.library.get(id).cloned().ok_or_else(|| RenderError::UnknownPreset(id.to_owned()))?;
+        self.rng = splitmix(self.rng);
+        let seed = (self.rng >> 40) as f32 / (1u64 << 24) as f32;
+        let size = if self.size.0 == 0 { (16, 16) } else { self.size };
+        let runtime = PresetRuntime::new(&self.gl, &self.library, preset, &self.settings, size, seed)?;
+        let palette_id = runtime.preset().manifest.defaults.palette.clone();
+        let secs = transition.duration().as_secs_f32();
+        match self.current.replace(runtime) {
+            Some(previous) if !secs.is_nan() && secs > 0.0 => {
+                if let Some(mut old) = self.outgoing.take() {
+                    old.runtime.destroy(&self.gl);
+                }
+                self.rng = splitmix(self.rng);
+                self.outgoing = Some(Outgoing {
+                    runtime: previous,
+                    mode: transition.mix_mode(),
+                    duration: secs,
+                    elapsed: 0.0,
+                    seed: (self.rng >> 40) as f32 / (1u64 << 24) as f32,
+                });
+            }
+            Some(mut previous) => {
+                previous.destroy(&self.gl);
+                self.finish_transition();
+            }
+            None => self.finish_transition(),
+        }
+        self.palette.set_preset_palette(palette_id.as_deref(), &self.library, secs.max(0.0));
+        tracing::debug!("preset {id} active");
+        Ok(())
+    }
+
+    /// Set a parameter of the active preset (coerced and clamped to its range).
+    pub fn set_param(&mut self, name: &str, value: ParamValue) -> Result<(), RenderError> {
+        self.check_alive()?;
+        self.current.as_mut().ok_or(RenderError::NoPreset)?.set_param(name, &value)
+    }
+
+    /// Current value of a parameter of the active preset.
+    pub fn param(&self, name: &str) -> Option<&ParamValue> {
+        self.current.as_ref().and_then(|c| c.param(name))
+    }
+
+    /// Choose the palette; the change blends over 1.5 s.
+    pub fn set_palette(&mut self, selector: PaletteSelector) {
+        self.settings.palette = selector.clone();
+        self.palette.set_selector(selector, &self.library, PALETTE_SWITCH_SECS);
+    }
+
+    /// The palette selector in effect.
+    pub fn palette(&self) -> &PaletteSelector {
+        self.palette.selector()
+    }
+
+    /// True while a preset transition is running.
+    pub fn in_transition(&self) -> bool {
+        self.outgoing.is_some()
+    }
+
+    /// Render one frame into `target` (None = the default framebuffer).
+    pub fn render(
+        &mut self,
+        audio: &AudioFrame,
+        info: &FrameInfo,
+        target: Option<glow::Framebuffer>,
+    ) -> Result<(), RenderError> {
+        self.check_alive()?;
+        if info.width == 0 || info.height == 0 {
+            return Ok(());
+        }
+        let gl = Arc::clone(&self.gl);
+        let gl = &*gl;
+        let delta = if info.delta.is_finite() { info.delta.clamp(0.0, 1.0) } else { 0.0 };
+        self.reset_state(gl);
+
+        let scale = self.settings.render_scale.clamp(0.1, 2.0);
+        let size = (
+            ((info.width as f32 * scale).round() as u32).max(1),
+            ((info.height as f32 * scale).round() as u32).max(1),
+        );
+        if size != self.size {
+            self.size = size;
+            if let Some(c) = &mut self.current {
+                c.resize(gl, size)?;
+            }
+            if let Some(o) = &mut self.outgoing {
+                o.runtime.resize(gl, size)?;
+            }
+        }
+
+        let f = &audio.features;
+        self.palette.update(delta, f.beat_count, &self.library);
+        if let Some(lut) = self.palette.take_upload() {
+            self.audio.set_palette(gl, lut);
+        }
+        self.audio.upload(gl, audio, delta);
+
+        let Some(current) = self.current.as_mut() else {
+            // SAFETY: crate-wide GL contract (see gl_util).
+            unsafe {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, target);
+                gl.viewport(0, 0, info.width as i32, info.height as i32);
+            }
+            clear_bound(gl, [0.0, 0.0, 0.0, if info.transparent { 0.0 } else { 1.0 }]);
+            return Ok(());
+        };
+
+        let common = FrameCommon {
+            time: info.time,
+            music_time: f.music_time,
+            base: FrameUniforms {
+                delta,
+                bass: f.bass,
+                low_mid: f.low_mid,
+                mid: f.mid,
+                high_mid: f.high_mid,
+                treble: f.treble,
+                energy: f.energy,
+                beat: f.beat,
+                beat_count: f.beat_count as f32,
+                onset: f.onset,
+                bpm: f.bpm,
+                silence: f.silence,
+                opacity: info.opacity.clamp(0.0, 1.0),
+                history_head: self.audio.history_head(),
+                transparent: if info.transparent { 1.0 } else { 0.0 },
+                ..FrameUniforms::default()
+            },
+        };
+        self.ubo.begin();
+        if let Some(o) = &mut self.outgoing {
+            o.runtime.prepare(&common, &mut self.ubo);
+        }
+        current.prepare(&common, &mut self.ubo);
+        self.ubo.upload(gl);
+
+        // SAFETY: crate-wide GL contract (see gl_util).
+        unsafe { gl.bind_vertex_array(Some(self.vao)) };
+        if let Some(o) = &mut self.outgoing {
+            o.runtime.draw(gl, &self.ubo, &self.audio);
+        }
+        current.draw(gl, &self.ubo, &self.audio);
+
+        let mut post = current.post();
+        let scene = match &mut self.outgoing {
+            Some(o) => {
+                o.elapsed += delta;
+                let p = o.progress();
+                post = o.runtime.post().lerp(post, p);
+                self.post.mix(gl, o.runtime.output(), current.output(), p, o.mode, o.seed)?
+            }
+            None => SceneRef::of(current.output()),
+        };
+        let params = CompositeParams { post, opacity: info.opacity, transparent: info.transparent };
+        let result = self.post.composite(gl, scene, &params, target, (info.width, info.height));
+
+        if self.outgoing.as_ref().is_some_and(|o| o.progress() >= 1.0) {
+            self.finish_transition();
+        }
+        // SAFETY: crate-wide GL contract (see gl_util).
+        unsafe {
+            gl.bind_vertex_array(None);
+            gl.bind_buffer_base(glow::UNIFORM_BUFFER, crate::ubo::FRAME_BINDING, None);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, target);
+        }
+        if let Some(e) = take_error(gl) {
+            tracing::warn!("GL error 0x{e:x} while rendering {}", self.current_preset());
+        }
+        result
+    }
+
+    /// Release every GL object. The context must be current. The renderer
+    /// cannot be used afterwards (calls return [`RenderError::Destroyed`]).
+    pub fn destroy(&mut self) {
+        if std::mem::replace(&mut self.destroyed, true) {
+            return;
+        }
+        let gl = Arc::clone(&self.gl);
+        if let Some(mut o) = self.outgoing.take() {
+            o.runtime.destroy(&gl);
+        }
+        if let Some(mut c) = self.current.take() {
+            c.destroy(&gl);
+        }
+        self.post.destroy(&gl);
+        self.audio.delete(&gl);
+        self.ubo.delete(&gl);
+        // SAFETY: crate-wide GL contract (see gl_util).
+        unsafe { gl.delete_vertex_array(self.vao) };
+    }
+
+    /// The GL context this renderer draws with.
+    pub fn gl(&self) -> &Arc<glow::Context> {
+        &self.gl
+    }
+
+    fn finish_transition(&mut self) {
+        if let Some(mut o) = self.outgoing.take() {
+            o.runtime.destroy(&self.gl);
+        }
+        self.post.release_mix_target(&self.gl);
+    }
+
+    fn check_alive(&self) -> Result<(), RenderError> {
+        if self.destroyed {
+            Err(RenderError::Destroyed)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Put fixed-function state into the configuration the passes assume,
+    /// whatever the platform or a GUI toolkit left behind.
+    fn reset_state(&self, gl: &glow::Context) {
+        // SAFETY: crate-wide GL contract (see gl_util).
+        unsafe {
+            gl.disable(glow::DEPTH_TEST);
+            gl.disable(glow::STENCIL_TEST);
+            gl.disable(glow::SCISSOR_TEST);
+            gl.disable(glow::CULL_FACE);
+            gl.disable(glow::BLEND);
+            gl.disable(glow::FRAMEBUFFER_SRGB);
+            gl.disable(glow::PROGRAM_POINT_SIZE);
+            gl.color_mask(true, true, true, true);
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+            gl.bind_buffer(glow::PIXEL_UNPACK_BUFFER, None);
+        }
+    }
+}
+
+impl Drop for Renderer {
+    fn drop(&mut self) {
+        if !self.destroyed {
+            tracing::debug!(
+                "Renderer dropped without destroy(); GL objects leak until the context is destroyed"
+            );
+        }
+    }
+}

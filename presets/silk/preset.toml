@@ -4,7 +4,7 @@ description = "Ribbons of silk twisting around each other like a double helix, s
 category = "modern"
 tags = ["calm", "elegant", "flowing", "desktop"]
 transparent = true
-cost = "low"
+cost = "medium"
 
 [defaults]
 palette = "pastel"

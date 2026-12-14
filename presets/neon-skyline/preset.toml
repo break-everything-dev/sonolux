@@ -1,0 +1,64 @@
+id = "neon-skyline"
+name = "Neon Skyline"
+description = "A rainy night city whose towers are the spectrum: lit windows, neon signs and wet streets reflecting it all. Downtown is the bass."
+category = "modern"
+tags = ["city", "neon", "rain", "spectrum", "cinematic"]
+transparent = false
+cost = "medium"
+
+[defaults]
+palette = "miami"
+bloom = 0.75
+vignette = 0.35
+grain = 0.03
+chromatic_aberration = 0.1
+
+[[param]]
+id = "towers"
+label = "Towers"
+kind = "int"
+default = 26
+min = 12
+max = 48
+step = 1
+description = "Number of spectrum towers across the screen"
+
+[[param]]
+id = "rain"
+label = "Rain"
+kind = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+step = 0.05
+description = "How hard it rains"
+
+[[param]]
+id = "height"
+label = "Height"
+kind = "float"
+default = 1.0
+min = 0.4
+max = 1.6
+step = 0.05
+description = "How tall the towers grow with the music"
+
+# Smoothed tower levels: they rise quickly and settle slowly, like a city
+# breathing rather than bars jumping. One texel per tower.
+[[buffer]]
+id = "levels"
+size = [64, 1]
+format = "rgba16f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "levels"
+fragment = "levels.frag"
+target = "levels"
+inputs = ["levels"]
+
+[[pass]]
+name = "city"
+fragment = "main.frag"
+inputs = ["levels"]

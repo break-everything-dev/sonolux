@@ -25,7 +25,7 @@ New here? Read these three in order and you will be watching your music dance in
 | Control everything from a terminal or a keyboard shortcut | {doc}`cli` and {doc}`background` |
 | Put the visualizer on the desktop | {doc}`desktop-mode` |
 | Go full screen | {doc}`fullscreen-mode` |
-| Browse all 36 visualizations | {doc}`visualizations/index` |
+| Browse all 35 visualizations | {doc}`visualizations/index` |
 | Change a setting | {doc}`configuration` |
 | Fix "I hear music but see nothing" | {doc}`audio` |
 | Make it lighter on your machine | {doc}`performance` |

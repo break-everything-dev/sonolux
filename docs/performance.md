@@ -58,7 +58,7 @@ Lower `silence_timeout` if you want the desktop to go quiet sooner. Raising `idl
 
   ```toml
   [playlist]
-  exclude = ["ferrofluid", "ink", "liquid-chrome", "nebula-clouds", "reaction-diffusion", "ripples", "synthwave-horizon"]
+  exclude = ["ferrofluid", "ink", "liquid-chrome", "reaction-diffusion", "ripples", "synthwave-horizon"]
   ```
 
 

@@ -19,7 +19,7 @@
     </p>
     <p>Highlights:</p>
     <ul>
-      <li>36 visualizations, from classic spectrum bars to auroras, galaxies and lava lamps</li>
+      <li>35 visualizations, from classic spectrum bars to auroras, galaxies and lava lamps</li>
       <li>A desktop layer that sits behind your windows and never blocks a click</li>
       <li>An opaque full-screen mode for parties and movie nights</li>
       <li>A small control panel, a command line, and a light background service</li>
@@ -86,7 +86,7 @@
   <releases>
     <release version="0.1.0" date="2026-12-14" type="development">
       <description>
-        <p>First public preview: 36 visualizations, desktop, window and full-screen modes, control panel, command line and background service.</p>
+        <p>First public preview: 35 visualizations, desktop, window and full-screen modes, control panel, command line and background service.</p>
       </description>
     </release>
   </releases>

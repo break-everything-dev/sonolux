@@ -96,8 +96,10 @@ saturation = 1.0
 
 # ------------------------------------------------------------- playlist ----
 [playlist]
-# The visualizations to rotate through. Empty = every one that suits the
-# instance (desktop layers only get the desktop-ready ones).
+# The visualizations to rotate through. Empty = a curated selection for the
+# instance's mode (desktop layers, or full screen and windows); ["all"] =
+# every one that suits the instance (desktop layers only get the
+# desktop-ready ones).
 presets = []
 # Visualizations never to use.
 exclude = []

@@ -138,7 +138,7 @@ pub fn check(path: &Path) -> Result<CheckReport> {
 pub fn reference_warnings(cfg: &Config, library: &PresetLibrary) -> Vec<String> {
     let mut w = Vec::new();
     for id in cfg.playlist.presets.iter().chain(&cfg.playlist.exclude) {
-        if library.get(id).is_none() {
+        if library.get(id).is_none() && id != sonolux_core::preset::ALL_PRESETS {
             w.push(format!("playlist: unknown preset `{id}`"));
         }
     }

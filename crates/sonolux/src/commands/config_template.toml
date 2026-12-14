@@ -70,7 +70,8 @@ osd = true
 saturation = 1.0
 
 [playlist]
-# Visualizations to rotate through (empty = all that suit the instance).
+# Visualizations to rotate through. Empty = a curated selection for the
+# instance's mode; ["all"] = every one that suits the instance.
 presets = []
 # Never use these.
 exclude = []

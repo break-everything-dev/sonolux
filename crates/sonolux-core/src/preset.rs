@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 use crate::config::{InstanceConfig, Mode, PlaylistConfig};
 use crate::palette::{Palette, PaletteFile};
 
+pub mod limits;
+
 /// Errors raised while loading or validating presets.
 #[derive(Debug, Clone, thiserror::Error, PartialEq)]
 pub enum PresetError {
@@ -358,6 +360,19 @@ pub struct PassSpec {
     /// Run this pass only when this bool parameter is true.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled_param: Option<String>,
+    /// Run the pass this many times in a row each frame (1..=64). A pass
+    /// that reads its own target ping-pongs between runs, so `repeat = 8`
+    /// is eight simulation steps per frame.
+    #[serde(default = "one_u32", skip_serializing_if = "is_one_u32")]
+    pub repeat: u32,
+}
+
+fn one_u32() -> u32 {
+    1
+}
+
+fn is_one_u32(v: &u32) -> bool {
+    *v == 1
 }
 
 /// Look settings a preset suggests; global config can override them.
@@ -500,6 +515,18 @@ impl Preset {
                 matches!(path.extension().and_then(|e| e.to_str()), Some("frag" | "vert" | "glsl"));
             if is_shader {
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+                // Do not read an absurdly large file into memory to reject it later.
+                let len = std::fs::metadata(&path).map_err(|e| io(&path, e))?.len();
+                if len > limits::MAX_FILE_BYTES {
+                    return Err(PresetError::Invalid {
+                        preset: dir_name,
+                        message: format!(
+                            "{name}: {} KiB is over the {} KiB file limit",
+                            len >> 10,
+                            limits::MAX_FILE_BYTES >> 10
+                        ),
+                    });
+                }
                 files.insert(name, std::fs::read_to_string(&path).map_err(|e| io(&path, e))?);
             }
         }
@@ -623,7 +650,7 @@ impl Preset {
                 );
             }
         }
-        Ok(())
+        limits::check(self).map_err(|e| self.invalid(e))
     }
 
     /// Return the source of `file` with `#include "name"` lines expanded.

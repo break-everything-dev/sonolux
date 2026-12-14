@@ -204,7 +204,9 @@ the same values on every GPU. Helpers that need `gl_FragCoord` or derivatives
   `b`'s current contents. Any pass reading `b` sees its newest contents.
   Persistent buffers survive resizes (contents are rescaled).
 * **Geometry passes**: defaults are `vertices = 3` and `instances = 1`;
-  counts from `instances_param` are clamped to 0..1048576. There is no depth
+  counts from `instances_param` are clamped to 0..1048576, and further so
+  that `vertices × instances` stays within the per-draw limit (see
+  [Limits](#limits)). There is no depth
   buffer and no face culling. `lines`/`line-strip` are 1 px wide (core
   profile); draw thick lines as triangle strips.
 * **Blend modes** (all colours are premultiplied):
@@ -221,6 +223,31 @@ the same values on every GPU. Helpers that need `gl_FragCoord` or derivatives
   light (`alpha >= max(r, g, b)`), so glow stays visible over any wallpaper.
 * **Errors** name the preset, the pass and the file, with `file:line`
   locations mapped through `#include`s.
+
+## Limits
+
+Presets are shared and downloaded, so the loader treats them as untrusted
+and rejects anything that could stall the GPU or exhaust video memory, with
+an error naming the preset and the pass. The limits are generous: the
+largest built-in uses well under a tenth of each.
+
+| What | Limit |
+|---|---|
+| `[[pass]]` entries | 32 |
+| `repeat` of one pass | 1..=64 |
+| pass runs per frame (every `repeat`, summed) | 128 |
+| `[[buffer]]` entries | 16 |
+| `vertices` (per instance) | 4 194 304 (2^22) |
+| `instances`, and values of an `instances_param` | 1 048 576 (2^20) |
+| `vertices × instances` of one draw | 16 777 216 (2^24) |
+| vertex shader runs per frame (`vertices × instances × repeat`, summed, `instances_param` at its `max`) | 67 108 864 (2^26) |
+| memory of all buffers at a 3840x2160 output (`render_scale` 1, ping-pong buffers count twice) | 512 MiB |
+| one shader file | 1 MiB |
+
+At run time the renderer also refuses buffers that would need more than
+2 GiB at the real output size (an 8K screen with `render_scale = 2`, say),
+and clamps instance counts from parameters to the per-draw limit.
+`sonolux_core::preset::limits` has the constants.
 
 ## Output conventions
 

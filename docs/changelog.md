@@ -6,7 +6,7 @@ All notable changes to Sonolux are recorded here. The format follows [Keep a Cha
 
 ### Added
 
-* First public preview: 36 visualizations (7 classic, 5 retro, 24 modern; 17 of them desktop-ready) and 18 colour palettes.
+* First public preview: 35 visualizations (7 classic, 5 retro, 23 modern; 17 of them desktop-ready) and 20 colour palettes.
 * Desktop mode: transparent, click-through layer on X11 and Wayland (layer-shell, or XWayland on GNOME).
 * Full-screen and window modes with keyboard and mouse control.
 * The `sonolux` command line, background daemon and systemd user service, and the `sonolux-gui` control panel.

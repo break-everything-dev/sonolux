@@ -18,8 +18,8 @@ Sonolux is a clean-room, MIT-licensed successor to [GLava](https://github.com/ja
 
 - **A desktop layer that does not get in the way.** Transparent, below your windows, on every workspace, out of Alt+Tab, never takes focus, and **click-through**: clicks go to whatever is behind it.
 - **Full-screen mode** in the spirit of the old Windows Media Player and Winamp visualizers: colourful, always moving, speeding up and slowing down with the music.
-- **36 visualizations**: 7 classics (bars, waveform, radial, ...), 5 retro psychedelics, and 24 brand-new scenes (auroras, galaxies, wax lamps, neon cities, cymatics, ferrofluid, ...). 17 of them are desktop-ready.
-- **18 colour palettes**, or follow your desktop's accent colour, or let them drift.
+- **35 visualizations**: 7 classics (bars, waveform, radial, ...), 5 retro psychedelics, and 23 brand-new scenes (auroras, galaxies, wax lamps, neon cities, cymatics, ferrofluid, ...). 17 of them are desktop-ready.
+- **20 colour palettes**, or follow your desktop's accent colour, or let them drift.
 - **A small GUI, a friendly CLI and a background service.** Click, type, or bind `sonolux next` to a key.
 - **Built to be light.** It idles when the music stops, pausing draws nothing, and `fps`, `render_scale` and a cost label per visualization let you tune the rest (real-GPU numbers are still to come, see below).
 - **Hear everything.** Follows your default output via PipeWire or PulseAudio, or reads an MPD FIFO.
@@ -71,7 +71,7 @@ The manual is built with Sphinx (sources in [`docs/`](docs/), ready for Read the
 - [Using the control panel](https://sonolux.readthedocs.io/en/latest/gui.html) and [the command line](https://sonolux.readthedocs.io/en/latest/cli.html)
 - [Running in the background](https://sonolux.readthedocs.io/en/latest/background.html), including keyboard shortcuts for KDE and GNOME
 - [Desktop mode](https://sonolux.readthedocs.io/en/latest/desktop-mode.html) and [full-screen mode](https://sonolux.readthedocs.io/en/latest/fullscreen-mode.html)
-- [The gallery of all 36 visualizations](https://sonolux.readthedocs.io/en/latest/visualizations/index.html) with every parameter
+- [The gallery of all 35 visualizations](https://sonolux.readthedocs.io/en/latest/visualizations/index.html) with every parameter
 - [Configuration reference](https://sonolux.readthedocs.io/en/latest/configuration.html), [audio setup](https://sonolux.readthedocs.io/en/latest/audio.html) and [performance tuning](https://sonolux.readthedocs.io/en/latest/performance.html)
 - [Writing your own visualizations](https://sonolux.readthedocs.io/en/latest/custom-presets.html)
 - [Compatibility: what was tested, and what was not](https://sonolux.readthedocs.io/en/latest/compatibility.html)

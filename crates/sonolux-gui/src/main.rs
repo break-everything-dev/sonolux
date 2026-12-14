@@ -1,1 +1,95 @@
-fn main() {}
+//! `sonolux-gui`: the Sonolux control panel.
+//!
+//! A small egui window that talks to the Sonolux daemon over its IPC socket.
+//! It never renders visualizations itself.
+
+mod app;
+mod config_edit;
+mod meter;
+mod pages;
+mod paint;
+mod state;
+mod system;
+mod theme;
+mod thumbs;
+mod widgets;
+mod worker;
+
+use anyhow::Context as _;
+use clap::Parser;
+use eframe::egui;
+
+use crate::app::{Options, Page, SonoluxApp};
+use crate::theme::Appearance;
+
+/// Desktop app id; matches the `.desktop` file and icon name.
+const APP_ID: &str = "io.github.break_everything_dev.Sonolux";
+
+/// Control panel for the Sonolux music visualizer.
+#[derive(Debug, Parser)]
+#[command(name = "sonolux-gui", version, about)]
+struct Cli {
+    /// Page to open: now, gallery, instances, tune or settings.
+    #[arg(long, value_name = "PAGE", value_parser = parse_page)]
+    page: Option<Page>,
+    /// Light or dark appearance for this run (default: the saved choice).
+    #[arg(long, value_name = "THEME", value_parser = parse_appearance)]
+    theme: Option<Appearance>,
+    /// Daemon socket (default: the per-user runtime socket).
+    #[arg(long, value_name = "PATH", env = "SONOLUX_SOCKET")]
+    socket: Option<std::path::PathBuf>,
+}
+
+fn parse_page(s: &str) -> Result<Page, String> {
+    Page::parse(s).ok_or_else(|| format!("unknown page {s:?}: use now, gallery, instances, tune or settings"))
+}
+
+fn parse_appearance(s: &str) -> Result<Appearance, String> {
+    match s.to_ascii_lowercase().as_str() {
+        "system" => Ok(Appearance::System),
+        "dark" => Ok(Appearance::Dark),
+        "light" => Ok(Appearance::Light),
+        _ => Err(format!("unknown theme {s:?}: use system, dark or light")),
+    }
+}
+
+fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "warn,sonolux_gui=info".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    let cli = Cli::parse();
+    if let Some(socket) = &cli.socket {
+        // The worker reads the socket path through sonolux_core::paths.
+        std::env::set_var("SONOLUX_SOCKET", socket);
+    }
+    let options = Options { page: cli.page, appearance: cli.theme };
+
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Sonolux")
+        .with_app_id(APP_ID)
+        .with_inner_size([960.0, 640.0])
+        .with_min_inner_size([720.0, 480.0]);
+    if let Some(icon) = app::icon_data() {
+        viewport = viewport.with_icon(icon);
+    }
+    let native = eframe::NativeOptions {
+        viewport,
+        renderer: eframe::Renderer::Glow,
+        // A control panel needs no depth/stencil buffers or multisampling.
+        depth_buffer: 0,
+        stencil_buffer: 0,
+        multisampling: 0,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Sonolux",
+        native,
+        Box::new(move |cc| Ok(Box::new(SonoluxApp::new(cc, options)?) as Box<dyn eframe::App>)),
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))
+    .context("cannot open the Sonolux window")
+}

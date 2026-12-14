@@ -1,0 +1,129 @@
+//! The main loop without any surfaces (`sonolux daemon --headless`).
+//!
+//! Runs the same [`AppState`], IPC server, playlist and audio analysis as the
+//! real visualizer, so control commands can be exercised in CI without a
+//! display or GL.
+
+use std::os::unix::net::UnixListener;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use sonolux_core::config::InstanceConfig;
+use sonolux_core::ipc::Event;
+use sonolux_core::output::OutputInfo;
+
+use super::audio::AudioInput;
+use super::events::EventBus;
+use super::ipc_server::IpcServer;
+use super::state::{AppState, Host, HostError, StateOptions};
+use super::{dispatcher, handle_event, signals, user_preset_dirs, watch, AppEvent, EventSink, LaunchOptions};
+
+/// Analysis rate while any instance is active.
+const ACTIVE_HZ: f32 = 30.0;
+
+/// A host with no windowing system: instances exist only as state.
+#[derive(Debug, Default)]
+pub struct HeadlessHost {
+    quit: bool,
+}
+
+impl Host for HeadlessHost {
+    fn outputs(&mut self) -> Result<Vec<OutputInfo>, HostError> {
+        Ok(Vec::new())
+    }
+    fn open(&mut self, _instance: &InstanceConfig) -> Result<Vec<String>, HostError> {
+        Ok(Vec::new())
+    }
+    fn close(&mut self, _name: &str) {}
+    fn quit(&mut self) {
+        self.quit = true;
+    }
+}
+
+/// Run headless until quit.
+pub fn run(opts: LaunchOptions, listener: Option<UnixListener>, relay: &signals::Relay) -> Result<()> {
+    let user_dirs = user_preset_dirs();
+    let library = Arc::new(super::state::load_library(&user_dirs));
+    let bus = EventBus::new();
+    let mut state = AppState::new(
+        opts.config.clone(),
+        library,
+        StateOptions {
+            config_path: opts.config_path.clone(),
+            user_preset_dirs: user_dirs.clone(),
+            daemon: opts.daemon,
+            overrides: opts.overrides.clone(),
+            platform: "headless".into(),
+            compositor: "none".into(),
+        },
+        bus.clone(),
+    );
+
+    let (tx, rx) = mpsc::channel::<AppEvent>();
+    let sink: EventSink = Arc::new(move |ev| tx.send(ev).is_ok());
+    let mut server = listener
+        .map(|l| IpcServer::start(l, opts.socket.clone(), bus.clone(), dispatcher(sink.clone())))
+        .transpose()?;
+    let _watcher = if opts.watch { Some(watch::spawn(user_dirs, sink.clone())?) } else { None };
+
+    let mut host = HeadlessHost::default();
+    let mut audio = AudioInput::start(state.config());
+    if let Some(inst) = opts.instance.clone() {
+        if let Err(e) = state.start(inst, &mut host) {
+            anyhow::bail!(e.message);
+        }
+    } else if opts.daemon {
+        state.start_configured(&mut host);
+    }
+    relay.connect(sink.clone());
+    tracing::info!("headless daemon ready");
+
+    let mut last_tick = Instant::now();
+    let mut active = true;
+    let mut config_serial = state.config_serial();
+    let mut sensitivity_serial = state.sensitivity().1;
+    while !host.quit && !state.quit_requested() {
+        let interval = if active {
+            Duration::from_secs_f32(1.0 / ACTIVE_HZ)
+        } else {
+            Duration::from_secs_f32(1.0 / state.config().render.idle_poll_hz.clamp(0.1, 60.0))
+        };
+        let wait = interval.saturating_sub(last_tick.elapsed());
+        match rx.recv_timeout(wait) {
+            Ok(event) => {
+                handle_event(&mut state, &mut host, event);
+                // Changes may need frames again (e.g. `next` while idle).
+                active = true;
+                continue;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+        let now = Instant::now();
+        let dt = now.duration_since(last_tick).as_secs_f32();
+        last_tick = now;
+        if state.config_serial() != config_serial {
+            config_serial = state.config_serial();
+            audio.apply_config(state.config());
+        }
+        let (sensitivity, serial) = state.sensitivity();
+        if serial != sensitivity_serial {
+            sensitivity_serial = serial;
+            audio.set_sensitivity(sensitivity);
+        }
+        let frame = audio.update(dt);
+        active = state.tick(frame, dt, now);
+        if state.audio != *audio.report() {
+            state.audio = audio.report().clone();
+        }
+    }
+
+    bus.publish(Event::ShuttingDown);
+    if let Some(server) = server.as_mut() {
+        server.shutdown();
+    }
+    tracing::info!("stopped");
+    Ok(())
+}

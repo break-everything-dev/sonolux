@@ -1,0 +1,124 @@
+# Sonolux configuration
+#
+# Every setting has a default: delete anything you don't need. After editing,
+# run `sonolux config check`, then `sonolux reload` to apply it to the running
+# daemon. Full reference: https://github.com/break-everything-dev/sonolux
+
+[audio]
+# Where sound comes from: "auto" (PipeWire, else PulseAudio), "pulse",
+# "pipewire", "fifo" (e.g. MPD's fifo output), "file" or "synthetic".
+backend = "auto"
+# Source to capture. Leave unset to follow whatever plays on your speakers
+# (the monitor of the default output). `sonolux doctor` shows what it found.
+# device = "alsa_output.usb-Example_Speakers-00.analog-stereo.monitor"
+# Named pipe and its sample rate for the "fifo" backend.
+fifo_path = "/tmp/mpd.fifo"
+fifo_sample_rate = 44100
+# Audio file for the "file" backend.
+# file = "/path/to/song.flac"
+sample_rate = 48000
+# Lower is snappier but wakes the CPU more often.
+latency_ms = 15
+
+[analysis]
+# FFT window (power of two). Larger = finer bass detail, slightly slower response.
+fft_size = 4096
+# Frequency range shown, in Hz.
+min_freq = 30.0
+max_freq = 16000.0
+# Overall reactivity (the up/down arrow keys change it live).
+sensitivity = 1.0
+# Keep visuals lively at any volume.
+auto_gain = true
+# Smoothing: attack (rise) and decay (fall), 0..1.
+attack = 0.35
+decay = 0.82
+# Higher finds more beats.
+beat_sensitivity = 1.0
+# How much loud music speeds up motion (0 = constant speed).
+music_time_reactivity = 1.0
+# Seconds below the noise floor before the music counts as stopped.
+silence_threshold_secs = 2.0
+
+[render]
+# Frame-rate cap. 30 halves the GPU work and still looks smooth for most presets.
+fps = 60
+vsync = true
+# Render at a fraction of the screen resolution and scale up (cheaper).
+render_scale = 1.0
+# Seconds of silence before fading out and going idle (0 = never idle).
+silence_timeout = 10.0
+# How often to check for sound while idle.
+idle_poll_hz = 4.0
+# Pause desktop visualizers while a full-screen app (game, video) is focused.
+pause_on_fullscreen_app = true
+# "preset" (each visualization's own colours), "auto" (slowly cycle),
+# "accent" (desktop accent colour) or a palette id (`sonolux list palettes`).
+palette = "preset"
+# Crossfade between visualizations, seconds (0 = cut).
+transition_secs = 2.0
+# Show the visualization's name when it changes (window and full-screen).
+osd = true
+
+[render.post]
+# Unset values use each visualization's suggestion.
+# bloom = 0.6
+# vignette = 0.3
+# grain = 0.0
+# chromatic_aberration = 0.0
+saturation = 1.0
+
+[playlist]
+# Visualizations to rotate through (empty = all that suit the instance).
+presets = []
+# Never use these.
+exclude = []
+shuffle = true
+# Seconds per visualization (0 = only change on request).
+duration_secs = 60.0
+# When the time is up, wait (up to 4 s) for a beat so the change lands on the music.
+switch_on_beat = true
+
+# Visualizer instances started by the daemon. Without any [[instance]] table,
+# Sonolux shows one "desktop" instance like this one.
+[[instance]]
+name = "desktop"
+# "desktop" (transparent, click-through, behind windows), "window" or "fullscreen".
+mode = "desktop"
+# "all", "primary" or a connector name such as "DP-1" (`sonolux list outputs`).
+output = "all"
+# Fixed visualization id; unset = follow the playlist.
+# preset = "bars"
+# Desktop mode: "background", "bottom" (recommended), "top" or "overlay".
+layer = "bottom"
+# Desktop mode placement: fill, top, bottom, left, right, center,
+# top-left, top-right, bottom-left, bottom-right.
+anchor = "bottom"
+# Size: pixels (300), "300px", a percentage ("35%") or "full".
+width = "full"
+height = "35%"
+# Margins in pixels: [top, right, bottom, left].
+margin = [0, 0, 0, 0]
+opacity = 1.0
+# Let clicks pass through to the desktop and windows behind.
+click_through = true
+# Also rotate through opaque visualizations on the desktop.
+allow_opaque_presets = false
+# X11 only: "auto", "desktop", "normal-below", "dock" or "override-redirect".
+x11_window_type = "auto"
+autostart = true
+
+# A second instance, e.g. a full-screen visualizer you start with
+# `sonolux start party`:
+#
+# [[instance]]
+# name = "party"
+# mode = "fullscreen"
+# output = "primary"
+# autostart = false
+
+# Per-visualization parameter overrides (`sonolux list presets --json` shows
+# each one's parameters):
+#
+# [presets.bars]
+# bar_count = 96

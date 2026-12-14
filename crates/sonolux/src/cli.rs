@@ -1,0 +1,723 @@
+//! Command-line interface definition (clap derive).
+//!
+//! Parsing only: the commands themselves live in [`crate::commands`] and
+//! [`crate::app`]. Keeping the definition separate makes it easy to unit-test
+//! and to generate completions and man pages from it.
+
+use std::path::PathBuf;
+
+use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
+use sonolux_core::config::{AudioBackendKind, Mode};
+use sonolux_core::preset::ParamValue;
+
+const AFTER_HELP: &str = "\
+Examples:
+  sonolux service enable          Start the desktop visualizer now and at every login
+  sonolux daemon                  Run the background visualizer in this terminal
+  sonolux next                    Switch to the next visualization
+  sonolux set aurora              Switch to a specific visualization
+  sonolux list presets            Show every visualization
+  sonolux fullscreen              Open the full-screen visualizer
+  sonolux run --mode window --preset bars
+                                  Try a visualization in a window
+  sonolux render --preset aurora --audio song.flac --duration 10 --out aurora.mp4
+                                  Render a video without a display
+  sonolux doctor                  Check that everything is set up correctly
+
+Control commands talk to the running daemon; start it with `sonolux daemon`
+or `sonolux service enable`. Run `sonolux <command> --help` for details.";
+
+/// Sonolux: sound made light. A music visualizer for the Linux desktop.
+#[derive(Debug, Parser)]
+#[command(
+    name = "sonolux",
+    version,
+    about = "Sonolux: sound made light. A music visualizer for the Linux desktop.",
+    long_about = "Sonolux draws music as light: as a transparent, click-through layer on \
+                  your desktop, in a window, or full screen. It works on X11 and Wayland \
+                  (KDE, GNOME, wlroots).",
+    after_help = AFTER_HELP,
+    propagate_version = true,
+    disable_help_subcommand = true
+)]
+pub struct Cli {
+    /// Options shared by every command.
+    #[command(flatten)]
+    pub global: GlobalArgs,
+    /// What to do.
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+/// Options accepted by every command.
+#[derive(Debug, Clone, Default, Args)]
+pub struct GlobalArgs {
+    /// More log output (-v info, -vv debug, -vvv trace). RUST_LOG overrides this.
+    #[arg(short, long, action = ArgAction::Count, global = true)]
+    pub verbose: u8,
+    /// Only print errors.
+    #[arg(short, long, global = true, conflicts_with = "verbose")]
+    pub quiet: bool,
+    /// Use this config file instead of ~/.config/sonolux/config.toml.
+    #[arg(long, global = true, env = "SONOLUX_CONFIG", value_name = "PATH")]
+    pub config: Option<PathBuf>,
+    /// Talk to the daemon on this socket instead of the default one.
+    #[arg(long, global = true, env = "SONOLUX_SOCKET", value_name = "PATH")]
+    pub socket: Option<PathBuf>,
+    /// Print machine-readable JSON instead of tables.
+    #[arg(long, global = true)]
+    pub json: bool,
+}
+
+/// Which instance a control command affects.
+#[derive(Debug, Clone, Default, Args)]
+pub struct Target {
+    /// Only affect this instance (default: every running instance).
+    #[arg(short, long, value_name = "NAME")]
+    pub instance: Option<String>,
+}
+
+/// Top-level commands.
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Run a visualizer in the foreground (Ctrl+C to stop).
+    ///
+    /// Without options this runs the first instance from your config (by
+    /// default a transparent bar along the bottom of every monitor). If no
+    /// daemon is running, this process also answers control commands such as
+    /// `sonolux next`.
+    #[command(after_help = "Examples:\n  sonolux run --mode window --preset aurora --watch\n  \
+                            sonolux run --mode fullscreen --output HDMI-A-1\n  \
+                            sonolux run --audio-backend file --audio-file song.flac --mode window")]
+    Run(RunArgs),
+
+    /// Run the background daemon: starts the instances from the config and
+    /// serves control commands.
+    ///
+    /// Only one daemon runs per user. It keeps running even with no visible
+    /// instance, so `sonolux fullscreen` and `sonolux start` work at any time.
+    Daemon(DaemonArgs),
+
+    /// Switch to the next visualization in the playlist.
+    Next(Target),
+    /// Switch back to the previous visualization.
+    #[command(visible_alias = "previous")]
+    Prev(Target),
+    /// Switch to a random visualization.
+    Random(Target),
+    /// Switch to a specific visualization.
+    #[command(
+        after_help = "Example:\n  sonolux set aurora --instance desktop\n\nSee `sonolux list presets` for ids."
+    )]
+    Set {
+        /// Preset id (see `sonolux list presets`).
+        preset: String,
+        #[command(flatten)]
+        target: Target,
+    },
+    /// Change a parameter of the current visualization.
+    #[command(after_help = "Examples:\n  sonolux param speed 1.5\n  sonolux param mirror true\n  \
+                            sonolux param tint '#ff8800'\n\n`sonolux list presets --json` shows each preset's parameters.")]
+    Param {
+        /// Parameter id.
+        name: String,
+        /// New value: a number, true/false, or a colour like "#ff8800".
+        #[arg(value_parser = parse_param_value, allow_hyphen_values = true)]
+        value: ParamValue,
+        #[command(flatten)]
+        target: Target,
+    },
+    /// Change the colour palette.
+    #[command(after_help = "Values:\n  preset   the visualization's own palette\n  \
+                            auto     slowly cycle through palettes\n  accent   follow the desktop accent colour\n  \
+                            <id>     a palette from `sonolux list palettes`")]
+    Palette {
+        /// `preset`, `auto`, `accent` or a palette id.
+        palette: String,
+        #[command(flatten)]
+        target: Target,
+    },
+    /// Pause rendering (uses no CPU or GPU while paused).
+    Pause(Target),
+    /// Resume rendering.
+    Resume(Target),
+    /// Pause if running, resume if paused.
+    Toggle(Target),
+    /// Set the opacity of desktop visualizers.
+    Opacity {
+        /// Opacity from 0 (invisible) to 1 (opaque).
+        #[arg(value_parser = parse_unit_interval)]
+        value: f32,
+        #[command(flatten)]
+        target: Target,
+    },
+    /// Open the full-screen visualizer (Esc closes it).
+    Fullscreen(FullscreenArgs),
+    /// Start an instance from the config, or a new one.
+    #[command(
+        after_help = "Examples:\n  sonolux start desktop\n  sonolux start --mode fullscreen --output DP-1\n  \
+                            sonolux start mini --mode window --preset bars"
+    )]
+    Start(StartArgs),
+    /// Stop (close) an instance.
+    Stop {
+        /// Instance name (see `sonolux list instances`).
+        #[arg(required_unless_present = "instance", conflicts_with = "instance")]
+        name: Option<String>,
+        #[command(flatten)]
+        target: Target,
+    },
+    /// Show what the daemon is doing.
+    Status(Target),
+    /// List presets, palettes, monitors or running instances.
+    List {
+        /// What to list.
+        what: ListKind,
+        #[command(flatten)]
+        target: Target,
+    },
+    /// Watch the daemon's events (preset changes, pauses, levels...).
+    #[command(visible_alias = "events")]
+    Subscribe(SubscribeArgs),
+    /// Re-read the config file and the preset directories.
+    Reload {
+        /// Only re-scan presets (picks up edited shaders), keep the config.
+        #[arg(long)]
+        presets_only: bool,
+        #[command(flatten)]
+        target: Target,
+    },
+    /// Stop the daemon.
+    Quit(Target),
+    /// Check whether the daemon answers.
+    #[command(hide = true)]
+    Ping(Target),
+
+    /// Render presets to images or video without a display.
+    Render(Box<RenderArgs>),
+
+    /// Create, show, check or edit the config file.
+    Config {
+        /// Action.
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
+    /// Install the daemon as a systemd user service (or XDG autostart entry).
+    Service {
+        /// Action.
+        #[command(subcommand)]
+        action: ServiceAction,
+    },
+    /// Diagnose the session, graphics, audio, config and daemon.
+    Doctor,
+    /// Open the control panel (sonolux-gui).
+    Gui {
+        /// Arguments passed to sonolux-gui.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Print a shell completion script.
+    #[command(
+        after_help = "Example:\n  sonolux completions bash > ~/.local/share/bash-completion/completions/sonolux"
+    )]
+    Completions {
+        /// Shell.
+        shell: clap_complete::Shell,
+    },
+    /// Write man pages into a directory.
+    Man {
+        /// Output directory (created if missing).
+        dir: PathBuf,
+    },
+}
+
+/// Presentation mode on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ModeArg {
+    /// Transparent, click-through layer on the desktop.
+    Desktop,
+    /// A normal window.
+    Window,
+    /// Opaque full screen.
+    Fullscreen,
+}
+
+impl From<ModeArg> for Mode {
+    fn from(m: ModeArg) -> Self {
+        match m {
+            ModeArg::Desktop => Mode::Desktop,
+            ModeArg::Window => Mode::Window,
+            ModeArg::Fullscreen => Mode::Fullscreen,
+        }
+    }
+}
+
+/// Audio backend on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum AudioBackendArg {
+    /// PipeWire if available, else PulseAudio.
+    Auto,
+    /// PulseAudio protocol (also pipewire-pulse).
+    Pulse,
+    /// Native PipeWire.
+    Pipewire,
+    /// Raw PCM from a named pipe (e.g. MPD).
+    Fifo,
+    /// An audio file (see --audio-file).
+    File,
+    /// A generated test signal.
+    Synthetic,
+}
+
+impl From<AudioBackendArg> for AudioBackendKind {
+    fn from(b: AudioBackendArg) -> Self {
+        match b {
+            AudioBackendArg::Auto => Self::Auto,
+            AudioBackendArg::Pulse => Self::Pulse,
+            AudioBackendArg::Pipewire => Self::Pipewire,
+            AudioBackendArg::Fifo => Self::Fifo,
+            AudioBackendArg::File => Self::File,
+            AudioBackendArg::Synthetic => Self::Synthetic,
+        }
+    }
+}
+
+/// `sonolux run`.
+#[derive(Debug, Clone, Default, Args)]
+pub struct RunArgs {
+    /// How to show the visualizer (default: the instance's mode from the config).
+    #[arg(long, value_enum)]
+    pub mode: Option<ModeArg>,
+    /// Show only this preset (default: follow the playlist).
+    #[arg(long, value_name = "ID")]
+    pub preset: Option<String>,
+    /// Monitor: a connector name like DP-1, `all` or `primary`.
+    #[arg(long, value_name = "NAME")]
+    pub output: Option<String>,
+    /// Use this instance from the config (or name the new one).
+    #[arg(short, long, value_name = "NAME")]
+    pub instance: Option<String>,
+    /// Audio capture backend.
+    #[arg(long, value_enum, value_name = "BACKEND")]
+    pub audio_backend: Option<AudioBackendArg>,
+    /// Play this audio file through the analyzer (implies --audio-backend file).
+    #[arg(long, value_name = "FILE")]
+    pub audio_file: Option<PathBuf>,
+    /// Window size for --mode window, e.g. 960x540.
+    #[arg(long, value_name = "WxH", value_parser = parse_size)]
+    pub size: Option<(u32, u32)>,
+    /// Reload user presets automatically when their files change.
+    #[arg(long)]
+    pub watch: bool,
+}
+
+/// `sonolux daemon`.
+#[derive(Debug, Clone, Default, Args)]
+pub struct DaemonArgs {
+    /// Return immediately and keep running in the background.
+    #[arg(long)]
+    pub detach: bool,
+    /// No windows at all: only control socket, playlist and audio (for tests and CI).
+    #[arg(long)]
+    pub headless: bool,
+    /// Reload user presets automatically when their files change.
+    #[arg(long)]
+    pub watch: bool,
+}
+
+/// `sonolux fullscreen`.
+#[derive(Debug, Clone, Default, Args)]
+pub struct FullscreenArgs {
+    /// Monitor (default: primary).
+    #[arg(long, value_name = "NAME")]
+    pub output: Option<String>,
+    /// Preset to start with (default: playlist).
+    #[arg(long, value_name = "ID")]
+    pub preset: Option<String>,
+    /// If no daemon is running, run a standalone full-screen visualizer instead of failing.
+    #[arg(long)]
+    pub fallback_run: bool,
+    #[command(flatten)]
+    pub target: Target,
+}
+
+/// `sonolux start`.
+#[derive(Debug, Clone, Default, Args)]
+pub struct StartArgs {
+    /// Instance from the config, or the name of a new instance.
+    #[arg(required_unless_present_any = ["mode", "instance"], conflicts_with = "instance")]
+    pub name: Option<String>,
+    /// Mode of a new instance.
+    #[arg(long, value_enum)]
+    pub mode: Option<ModeArg>,
+    /// Monitor: a connector name like DP-1, `all` or `primary`.
+    #[arg(long, value_name = "NAME")]
+    pub output: Option<String>,
+    /// Fixed preset (default: playlist).
+    #[arg(long, value_name = "ID")]
+    pub preset: Option<String>,
+    #[command(flatten)]
+    pub target: Target,
+}
+
+/// `sonolux subscribe`.
+#[derive(Debug, Clone, Default, Args)]
+pub struct SubscribeArgs {
+    /// Also stream audio levels (about 15 per second).
+    #[arg(long)]
+    pub levels: bool,
+    /// Exit after this many events.
+    #[arg(long, value_name = "N")]
+    pub count: Option<usize>,
+    /// Exit after this many seconds without an event.
+    #[arg(long, value_name = "SECS")]
+    pub timeout: Option<f64>,
+    #[command(flatten)]
+    pub target: Target,
+}
+
+/// What `sonolux list` lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ListKind {
+    /// Visualizations.
+    Presets,
+    /// Colour palettes.
+    Palettes,
+    /// Monitors.
+    Outputs,
+    /// Running instances.
+    Instances,
+}
+
+/// `sonolux render`.
+#[derive(Debug, Clone, Args)]
+#[command(after_help = "\
+Output (--out):
+  DIR/          PNG frames (frame-00000.png, ...); with --all, one sub-directory per preset
+  NAME.png      a single frame at --start
+  NAME.mp4|webm|gif
+                a video (needs ffmpeg); mp4/webm include the audio
+  With --all and a file name, the preset id is added: NAME-<id>.mp4
+  (or put {preset} in the name).
+
+Examples:
+  sonolux render --preset bars --audio song.wav --start 33 --out bars.png
+  sonolux render --preset aurora --audio song.wav --start 20 --duration 8 --out aurora.mp4
+  sonolux render --all --audio song.wav --times 4,14,25.5,33,38.5 --size 480x270 --out strips/
+  sonolux render --thumbnails thumbs/ --audio song.wav")]
+pub struct RenderArgs {
+    /// Preset id(s), comma-separated.
+    #[arg(long, value_name = "ID", value_delimiter = ',', conflicts_with = "all")]
+    pub preset: Vec<String>,
+    /// Render every preset.
+    #[arg(long)]
+    pub all: bool,
+    /// Audio file to visualize (wav, flac, mp3, ogg).
+    #[arg(long, value_name = "FILE")]
+    pub audio: PathBuf,
+    /// Start time in the audio, seconds.
+    #[arg(long, default_value_t = 0.0, value_name = "S")]
+    pub start: f64,
+    /// Length in seconds (default: 10 for videos and frame directories).
+    #[arg(long, value_name = "D")]
+    pub duration: Option<f64>,
+    /// Frames per second.
+    #[arg(long, default_value_t = 30, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=240))]
+    pub fps: u32,
+    /// Image size.
+    #[arg(long, default_value = "960x540", value_name = "WxH", value_parser = parse_size)]
+    pub size: (u32, u32),
+    /// Render as a transparent desktop layer (keeps alpha in PNG output).
+    #[arg(long)]
+    pub transparent: bool,
+    /// Output path: a directory, a .png, or a .mp4/.webm/.gif video.
+    #[arg(long, value_name = "PATH", required_unless_present = "thumbnails")]
+    pub out: Option<PathBuf>,
+    /// Write one 384x216 thumbnail per preset into DIR (<id>.png).
+    #[arg(long, value_name = "DIR", conflicts_with_all = ["out", "times"])]
+    pub thumbnails: Option<PathBuf>,
+    /// Render single frames at these times (seconds, comma-separated) into the --out directory.
+    #[arg(long, value_name = "T,T,...", value_delimiter = ',')]
+    pub times: Vec<f64>,
+    /// Seconds rendered before each still frame so trails and simulations settle.
+    #[arg(long, default_value_t = 1.5, value_name = "SECS")]
+    pub warmup: f64,
+    /// Palette override (`preset`, `auto` or a palette id).
+    #[arg(long, value_name = "ID")]
+    pub palette: Option<String>,
+    /// Parameter override, e.g. --param speed=1.5 (repeatable).
+    #[arg(long = "param", value_name = "NAME=VALUE", value_parser = parse_param_assignment)]
+    pub params: Vec<(String, ParamValue)>,
+}
+
+/// `sonolux config ...`.
+#[derive(Debug, Clone, Subcommand)]
+pub enum ConfigAction {
+    /// Write a commented default config file.
+    Init {
+        /// Overwrite an existing file.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Print the config file's path.
+    Path,
+    /// Print the effective configuration (file merged with defaults).
+    Show {
+        /// Print the built-in defaults instead.
+        #[arg(long)]
+        default: bool,
+    },
+    /// Validate the config file and report unknown keys.
+    Check,
+    /// Open the config file in $VISUAL / $EDITOR (creating it if needed), then check it.
+    Edit,
+}
+
+/// `sonolux service ...`.
+#[derive(Debug, Clone, Subcommand)]
+pub enum ServiceAction {
+    /// Install the systemd user unit (or the XDG autostart entry).
+    Install(ServiceOpts),
+    /// Stop, disable and remove the service.
+    Uninstall(ServiceOpts),
+    /// Start the daemon now and at every login.
+    Enable {
+        #[command(flatten)]
+        opts: ServiceOpts,
+        /// Only enable for the next login, don't start now.
+        #[arg(long)]
+        no_start: bool,
+    },
+    /// Stop the daemon and don't start it at login.
+    Disable(ServiceOpts),
+    /// Show whether the service is installed, enabled and running.
+    Status(ServiceOpts),
+}
+
+/// Options shared by `service` actions.
+#[derive(Debug, Clone, Default, Args)]
+pub struct ServiceOpts {
+    /// Use an XDG autostart entry instead of systemd (automatic when systemd user sessions are unavailable).
+    #[arg(long)]
+    pub autostart: bool,
+}
+
+/// Parse `WxH` (e.g. `960x540`).
+pub fn parse_size(s: &str) -> Result<(u32, u32), String> {
+    let (w, h) =
+        s.split_once(['x', 'X']).ok_or_else(|| format!("expected WIDTHxHEIGHT like 960x540, got {s:?}"))?;
+    let parse = |v: &str| v.trim().parse::<u32>().ok().filter(|v| (16..=8192).contains(v));
+    match (parse(w), parse(h)) {
+        (Some(w), Some(h)) => Ok((w, h)),
+        _ => Err(format!("width and height must be 16..=8192, got {s:?}")),
+    }
+}
+
+/// Parse a number in 0..=1.
+pub fn parse_unit_interval(s: &str) -> Result<f32, String> {
+    s.trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|v| (0.0..=1.0).contains(v))
+        .ok_or_else(|| format!("expected a number from 0 to 1, got {s:?}"))
+}
+
+/// Parse a parameter value: booleans, integers, floats, otherwise text.
+pub fn parse_param_value(s: &str) -> Result<ParamValue, String> {
+    let t = s.trim();
+    if t.is_empty() {
+        return Err("empty value".into());
+    }
+    Ok(match t {
+        "true" | "on" | "yes" => ParamValue::Bool(true),
+        "false" | "off" | "no" => ParamValue::Bool(false),
+        _ => {
+            if let Ok(i) = t.parse::<i64>() {
+                ParamValue::Int(i)
+            } else if let Some(f) = t.parse::<f32>().ok().filter(|f| f.is_finite()) {
+                ParamValue::Float(f)
+            } else {
+                ParamValue::Text(t.to_owned())
+            }
+        }
+    })
+}
+
+/// Parse `name=value` for `--param`.
+pub fn parse_param_assignment(s: &str) -> Result<(String, ParamValue), String> {
+    let (name, value) = s.split_once('=').ok_or_else(|| format!("expected NAME=VALUE, got {s:?}"))?;
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(format!("missing parameter name in {s:?}"));
+    }
+    Ok((name.to_owned(), parse_param_value(value)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    fn parse(args: &[&str]) -> Cli {
+        Cli::try_parse_from(std::iter::once("sonolux").chain(args.iter().copied()))
+            .unwrap_or_else(|e| panic!("{args:?}: {e}"))
+    }
+
+    fn fails(args: &[&str]) -> bool {
+        Cli::try_parse_from(std::iter::once("sonolux").chain(args.iter().copied())).is_err()
+    }
+
+    #[test]
+    fn definition_is_consistent() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn control_verbs_take_an_instance() {
+        let cli = parse(&["next", "--instance", "bar"]);
+        assert!(matches!(cli.command, Command::Next(Target { instance: Some(ref n) }) if n == "bar"));
+        let cli = parse(&["previous", "-i", "x"]);
+        assert!(matches!(cli.command, Command::Prev(_)));
+        let cli = parse(&["set", "aurora", "--instance", "desktop"]);
+        match cli.command {
+            Command::Set { preset, target } => {
+                assert_eq!(preset, "aurora");
+                assert_eq!(target.instance.as_deref(), Some("desktop"));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn global_flags_work_anywhere() {
+        let cli = parse(&["status", "--json"]);
+        assert!(cli.global.json);
+        let cli = parse(&["--json", "list", "presets"]);
+        assert!(cli.global.json);
+        assert!(matches!(cli.command, Command::List { what: ListKind::Presets, .. }));
+        let cli = parse(&["-vv", "run", "--socket", "/tmp/s.sock"]);
+        assert_eq!(cli.global.verbose, 2);
+        assert_eq!(cli.global.socket.as_deref(), Some(std::path::Path::new("/tmp/s.sock")));
+    }
+
+    #[test]
+    fn param_values_are_typed() {
+        let cli = parse(&["param", "speed", "1.5"]);
+        assert!(matches!(cli.command, Command::Param { value: ParamValue::Float(v), .. } if v == 1.5));
+        let cli = parse(&["param", "count", "-3"]);
+        assert!(matches!(cli.command, Command::Param { value: ParamValue::Int(-3), .. }));
+        let cli = parse(&["param", "mirror", "true"]);
+        assert!(matches!(cli.command, Command::Param { value: ParamValue::Bool(true), .. }));
+        let cli = parse(&["param", "tint", "#ff8800"]);
+        assert!(
+            matches!(cli.command, Command::Param { value: ParamValue::Text(ref t), .. } if t == "#ff8800")
+        );
+        assert!(fails(&["param", "speed"]));
+    }
+
+    #[test]
+    fn opacity_is_range_checked() {
+        assert!(matches!(parse(&["opacity", "0.5"]).command, Command::Opacity { value, .. } if value == 0.5));
+        assert!(fails(&["opacity", "1.5"]));
+        assert!(fails(&["opacity", "abc"]));
+    }
+
+    #[test]
+    fn run_flags() {
+        let cli = parse(&[
+            "run",
+            "--mode",
+            "window",
+            "--preset",
+            "bars",
+            "--audio-backend",
+            "synthetic",
+            "--size",
+            "640x360",
+            "--watch",
+        ]);
+        match cli.command {
+            Command::Run(r) => {
+                assert_eq!(r.mode, Some(ModeArg::Window));
+                assert_eq!(r.preset.as_deref(), Some("bars"));
+                assert_eq!(r.audio_backend, Some(AudioBackendArg::Synthetic));
+                assert_eq!(r.size, Some((640, 360)));
+                assert!(r.watch);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(fails(&["run", "--mode", "sideways"]));
+    }
+
+    #[test]
+    fn start_needs_a_name_or_mode() {
+        assert!(fails(&["start"]));
+        assert!(matches!(parse(&["start", "desktop"]).command, Command::Start(_)));
+        assert!(matches!(parse(&["start", "--mode", "fullscreen"]).command, Command::Start(_)));
+        assert!(matches!(parse(&["start", "--instance", "desktop"]).command, Command::Start(_)));
+        assert!(fails(&["stop"]));
+        assert!(matches!(parse(&["stop", "desktop"]).command, Command::Stop { .. }));
+        assert!(matches!(parse(&["stop", "-i", "desktop"]).command, Command::Stop { .. }));
+    }
+
+    #[test]
+    fn render_args() {
+        let cli = parse(&[
+            "render",
+            "--preset",
+            "bars,aurora",
+            "--audio",
+            "a.wav",
+            "--start",
+            "33",
+            "--size",
+            "320x180",
+            "--param",
+            "speed=2",
+            "--out",
+            "x.png",
+        ]);
+        match cli.command {
+            Command::Render(r) => {
+                assert_eq!(r.preset, vec!["bars".to_owned(), "aurora".to_owned()]);
+                assert_eq!(r.start, 33.0);
+                assert_eq!(r.size, (320, 180));
+                assert_eq!(r.params, vec![("speed".to_owned(), ParamValue::Int(2))]);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(fails(&["render", "--all", "--preset", "x", "--audio", "a", "--out", "o"]));
+        assert!(fails(&["render", "--all", "--audio", "a"]));
+        assert!(!fails(&["render", "--thumbnails", "t", "--audio", "a"]));
+        assert!(fails(&["render", "--all", "--audio", "a", "--out", "o", "--size", "10"]));
+    }
+
+    #[test]
+    fn subcommand_groups() {
+        assert!(matches!(
+            parse(&["config", "check"]).command,
+            Command::Config { action: ConfigAction::Check }
+        ));
+        assert!(matches!(
+            parse(&["service", "enable", "--no-start"]).command,
+            Command::Service { action: ServiceAction::Enable { no_start: true, .. } }
+        ));
+        assert!(matches!(parse(&["completions", "zsh"]).command, Command::Completions { .. }));
+        assert!(
+            matches!(parse(&["gui", "--foo", "bar"]).command, Command::Gui { ref args } if args.len() == 2)
+        );
+        assert!(matches!(parse(&["events", "--levels"]).command, Command::Subscribe(ref s) if s.levels));
+    }
+
+    #[test]
+    fn value_parsers() {
+        assert_eq!(parse_size("960x540"), Ok((960, 540)));
+        assert!(parse_size("0x5").is_err());
+        assert!(parse_size("big").is_err());
+        assert_eq!(parse_param_value("off"), Ok(ParamValue::Bool(false)));
+        assert_eq!(parse_param_value("2.5"), Ok(ParamValue::Float(2.5)));
+        assert_eq!(parse_param_value("nan"), Ok(ParamValue::Text("nan".into())));
+        assert!(parse_param_assignment("=3").is_err());
+        assert_eq!(parse_param_assignment("a=b"), Ok(("a".into(), ParamValue::Text("b".into()))));
+    }
+}

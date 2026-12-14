@@ -1,0 +1,542 @@
+//! Control verbs: talk to the running daemon over IPC and print the result.
+
+use std::io::IsTerminal;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use anyhow::{anyhow, Context, Result};
+use sonolux_core::config::{Config, InstanceConfig, Mode};
+use sonolux_core::ipc::{
+    AudioState, Client, Event, InstanceStatus, IpcError, PaletteInfo, PresetInfo, Request, Response,
+    StatusInfo,
+};
+use sonolux_core::output::OutputInfo;
+use sonolux_core::palette::Rgb;
+
+use super::{config_path, socket_path, ExitError, EXIT_NOT_RUNNING};
+use crate::cli::{FullscreenArgs, GlobalArgs, ListKind, StartArgs, SubscribeArgs};
+use crate::table::{terminal_width, Table};
+
+/// Message shown when no daemon answers.
+pub fn not_running_message(path: &Path) -> String {
+    format!(
+        "the Sonolux daemon is not running (no socket at {}).\n\
+         Start it with `sonolux daemon` or `sonolux service enable`.",
+        path.display()
+    )
+}
+
+/// Connect to the daemon, turning "not running" into a friendly exit error.
+pub fn connect(global: &GlobalArgs) -> Result<Client> {
+    let path = socket_path(global);
+    Client::connect(&path).map_err(|e| match e {
+        IpcError::NotRunning(_) => ExitError::new(EXIT_NOT_RUNNING, not_running_message(&path)).into(),
+        other => anyhow!(other).context(format!("cannot connect to {}", path.display())),
+    })
+}
+
+/// Send one request; daemon-side errors become plain messages.
+pub fn request(client: &mut Client, req: Request) -> Result<Response> {
+    client.request(req).map_err(|e| match e {
+        IpcError::Remote { message, .. } => anyhow!(message),
+        other => anyhow!(other),
+    })
+}
+
+fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
+    Ok(())
+}
+
+/// Run a simple command that answers `Ok`, then report the affected instances.
+pub fn simple(global: &GlobalArgs, req: Request, instance: Option<&str>, report: Report) -> Result<()> {
+    let mut client = connect(global)?;
+    let response = request(&mut client, req)?;
+    if global.quiet {
+        return Ok(());
+    }
+    if report == Report::Nothing {
+        if global.json {
+            print_json(&response)?;
+        }
+        return Ok(());
+    }
+    let Response::Instances(all) = request(&mut client, Request::ListInstances)? else {
+        return Err(anyhow!("unexpected reply from the daemon"));
+    };
+    let affected: Vec<&InstanceStatus> =
+        all.iter().filter(|i| instance.is_none_or(|name| i.name == name)).collect();
+    if global.json {
+        return print_json(&affected);
+    }
+    let presets = if report == Report::Preset { preset_names(&mut client) } else { Vec::new() };
+    for inst in affected {
+        let line = match report {
+            Report::Preset => {
+                let name = presets.iter().find(|(id, _)| *id == inst.preset).map_or("", |(_, n)| n.as_str());
+                format!("{}: {} ({})", inst.name, name, inst.preset)
+            }
+            Report::Pause => format!("{}: {}", inst.name, if inst.paused { "paused" } else { "playing" }),
+            Report::Palette => format!("{}: palette {}", inst.name, inst.palette),
+            Report::Opacity => format!("{}: opacity {:.2}", inst.name, inst.opacity),
+            Report::Params => {
+                let params: Vec<String> = inst.params.iter().map(|(k, v)| format!("{k}={v}")).collect();
+                format!("{}: {} {}", inst.name, inst.preset, params.join(" "))
+            }
+            Report::Nothing => continue,
+        };
+        println!("{line}");
+    }
+    Ok(())
+}
+
+/// What to print after a successful simple command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Report {
+    /// Nothing (JSON: the raw reply).
+    Nothing,
+    /// The new preset of each affected instance.
+    Preset,
+    /// Pause state.
+    Pause,
+    /// Palette.
+    Palette,
+    /// Opacity.
+    Opacity,
+    /// Parameters.
+    Params,
+}
+
+fn preset_names(client: &mut Client) -> Vec<(String, String)> {
+    match client.request(Request::ListPresets) {
+        Ok(Response::Presets(p)) => p.into_iter().map(|p| (p.id, p.name)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `sonolux status`.
+pub fn status(global: &GlobalArgs, instance: Option<&str>) -> Result<()> {
+    let mut client = connect(global)?;
+    let Response::Status(mut st) = request(&mut client, Request::Status)? else {
+        return Err(anyhow!("unexpected reply from the daemon"));
+    };
+    if let Some(name) = instance {
+        st.instances.retain(|i| i.name == name);
+        if st.instances.is_empty() {
+            return Err(anyhow!("no instance named {name:?}"));
+        }
+    }
+    if global.json {
+        return print_json(&st);
+    }
+    print!("{}", format_status(&st));
+    Ok(())
+}
+
+fn format_duration(secs: u64) -> String {
+    let (d, h, m, s) = (secs / 86_400, secs / 3600 % 24, secs / 60 % 60, secs % 60);
+    match (d, h, m) {
+        (0, 0, 0) => format!("{s}s"),
+        (0, 0, _) => format!("{m}m {s:02}s"),
+        (0, _, _) => format!("{h}h {m:02}m"),
+        _ => format!("{d}d {h}h"),
+    }
+}
+
+/// Human-readable status report.
+pub fn format_status(st: &StatusInfo) -> String {
+    let audio_state = match &st.audio_state {
+        AudioState::Playing => "playing".to_owned(),
+        AudioState::Silent => "silent".to_owned(),
+        AudioState::Connecting => "connecting".to_owned(),
+        AudioState::Error(e) => format!("error: {e}"),
+    };
+    let device =
+        if st.audio_device.is_empty() { String::new() } else { format!(" \u{b7} {}", st.audio_device) };
+    let mut out = format!(
+        "Sonolux {} \u{b7} pid {} \u{b7} up {}\n\
+         Audio     {}{} \u{b7} {}\n\
+         Platform  {} \u{b7} {}\n",
+        st.version,
+        st.pid,
+        format_duration(st.uptime_secs),
+        st.audio_backend,
+        device,
+        audio_state,
+        st.platform,
+        st.compositor,
+    );
+    if st.instances.is_empty() {
+        out.push_str("\nNo visualizer is running. Try `sonolux start desktop` or `sonolux fullscreen`.\n");
+    } else {
+        out.push('\n');
+        out.push_str(&instances_table(&st.instances).render());
+    }
+    out
+}
+
+fn mode_name(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Desktop => "desktop",
+        Mode::Window => "window",
+        Mode::Fullscreen => "fullscreen",
+    }
+}
+
+fn instances_table(instances: &[InstanceStatus]) -> Table {
+    let mut t = Table::new(["INSTANCE", "MODE", "OUTPUTS", "PRESET", "PALETTE", "STATE", "FPS", "OPACITY"]);
+    for i in instances {
+        let state = if i.paused {
+            "paused"
+        } else if i.idle {
+            "idle"
+        } else {
+            "playing"
+        };
+        let outputs = if i.outputs.is_empty() { "-".to_owned() } else { i.outputs.join(",") };
+        t.row([
+            i.name.clone(),
+            mode_name(i.mode).to_owned(),
+            outputs,
+            if i.preset.is_empty() { "(none)".to_owned() } else { i.preset.clone() },
+            i.palette.clone(),
+            state.to_owned(),
+            format!("{:.0}", i.fps),
+            format!("{:.2}", i.opacity),
+        ]);
+    }
+    t
+}
+
+/// `sonolux list ...`.
+pub fn list(global: &GlobalArgs, what: ListKind, instance: Option<&str>) -> Result<()> {
+    let mut client = connect(global)?;
+    let req = match what {
+        ListKind::Presets => Request::ListPresets,
+        ListKind::Palettes => Request::ListPalettes,
+        ListKind::Outputs => Request::ListOutputs,
+        ListKind::Instances => Request::ListInstances,
+    };
+    match request(&mut client, req)? {
+        Response::Presets(p) if global.json => print_json(&p),
+        Response::Presets(p) => {
+            print!("{}", presets_table(&p).render());
+            Ok(())
+        }
+        Response::Palettes(p) if global.json => print_json(&p),
+        Response::Palettes(p) => {
+            print!("{}", palettes_table(&p, use_color()).render());
+            Ok(())
+        }
+        Response::Outputs(o) if global.json => print_json(&o),
+        Response::Outputs(o) => {
+            if o.is_empty() {
+                println!("No monitors reported (headless daemon?).");
+            } else {
+                print!("{}", outputs_table(&o).render());
+            }
+            Ok(())
+        }
+        Response::Instances(mut i) => {
+            if let Some(name) = instance {
+                i.retain(|x| x.name == name);
+            }
+            if global.json {
+                print_json(&i)
+            } else if i.is_empty() {
+                println!("No visualizer is running.");
+                Ok(())
+            } else {
+                print!("{}", instances_table(&i).render());
+                Ok(())
+            }
+        }
+        _ => Err(anyhow!("unexpected reply from the daemon")),
+    }
+}
+
+fn use_color() -> bool {
+    std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none()
+}
+
+/// Table of presets.
+pub fn presets_table(presets: &[PresetInfo]) -> Table {
+    let mut t =
+        Table::new(["ID", "NAME", "CATEGORY", "DESKTOP", "COST", "DESCRIPTION"]).max_width(terminal_width());
+    let mut sorted: Vec<&PresetInfo> = presets.iter().collect();
+    sorted.sort_by(|a, b| (a.category, &a.id).cmp(&(b.category, &b.id)));
+    for p in sorted {
+        t.row([
+            p.id.clone(),
+            p.name.clone(),
+            p.category.to_string(),
+            if p.transparent { "\u{2713}".to_owned() } else { String::new() },
+            format!("{:?}", p.cost).to_lowercase(),
+            p.description.clone(),
+        ]);
+    }
+    t
+}
+
+fn palettes_table(palettes: &[PaletteInfo], color: bool) -> Table {
+    let mut t = Table::new(["ID", "NAME", "COLOURS"]);
+    for p in palettes {
+        let swatch = if color {
+            p.swatch
+                .iter()
+                .filter_map(|hex| Rgb::from_hex(hex))
+                .map(|c| {
+                    let [r, g, b] = c.to_srgb8();
+                    format!("\x1b[48;2;{r};{g};{b}m   \x1b[0m")
+                })
+                .collect::<String>()
+        } else {
+            p.swatch.join(" ")
+        };
+        t.row([p.id.clone(), p.name.clone(), swatch]);
+    }
+    t
+}
+
+fn outputs_table(outputs: &[OutputInfo]) -> Table {
+    let mut t = Table::new(["OUTPUT", "SIZE", "POSITION", "SCALE", "REFRESH", "PRIMARY", "DESCRIPTION"]);
+    for o in outputs {
+        t.row([
+            o.name.clone(),
+            format!("{}x{}", o.width, o.height),
+            format!("{},{}", o.x, o.y),
+            format!("{}", o.scale),
+            if o.refresh_mhz > 0 { format!("{:.0} Hz", o.refresh_mhz as f64 / 1000.0) } else { "-".into() },
+            if o.primary { "\u{2713}".into() } else { String::new() },
+            o.description.clone(),
+        ]);
+    }
+    t
+}
+
+/// `sonolux start`.
+pub fn start(global: &GlobalArgs, args: &StartArgs) -> Result<()> {
+    let name = args.name.clone().or_else(|| args.target.instance.clone());
+    let config = Config::load(&config_path(global)).context("cannot read the config file")?;
+    let configured =
+        name.as_ref().and_then(|n| config.effective_instances().into_iter().find(|i| &i.name == n));
+    let mut cfg = match (configured, args.mode) {
+        (Some(cfg), _) => cfg,
+        (None, Some(mode)) => {
+            let mode: Mode = mode.into();
+            InstanceConfig {
+                name: name.clone().unwrap_or_else(|| mode_name(mode).to_owned()),
+                mode,
+                output: if mode == Mode::Desktop { "all".into() } else { "primary".into() },
+                autostart: false,
+                ..InstanceConfig::default()
+            }
+        }
+        (None, None) => {
+            let known: Vec<String> = config.effective_instances().into_iter().map(|i| i.name).collect();
+            return Err(anyhow!(
+                "no instance named {:?} in the config (configured: {}).\nUse --mode to start a new one.",
+                name.unwrap_or_default(),
+                known.join(", ")
+            ));
+        }
+    };
+    if let Some(mode) = args.mode {
+        cfg.mode = mode.into();
+    }
+    if let Some(output) = &args.output {
+        cfg.output.clone_from(output);
+    }
+    if let Some(preset) = &args.preset {
+        cfg.preset = Some(preset.clone());
+    }
+    let instance_name = cfg.name.clone();
+    simple(global, Request::StartInstance { instance: cfg }, Some(&instance_name), Report::Preset)
+}
+
+/// `sonolux fullscreen`. Returns `Ok(false)` if the caller should fall back
+/// to a standalone full-screen visualizer.
+pub fn fullscreen(global: &GlobalArgs, args: &FullscreenArgs) -> Result<bool> {
+    let req = match &args.target.instance {
+        Some(name) => Request::StartInstance {
+            instance: InstanceConfig {
+                name: name.clone(),
+                mode: Mode::Fullscreen,
+                output: args.output.clone().unwrap_or_else(|| "primary".into()),
+                preset: args.preset.clone(),
+                autostart: false,
+                ..InstanceConfig::default()
+            },
+        },
+        None => Request::OpenFullscreen { output: args.output.clone(), preset: args.preset.clone() },
+    };
+    match simple(global, req, args.target.instance.as_deref(), Report::Nothing) {
+        Err(e)
+            if args.fallback_run
+                && e.downcast_ref::<ExitError>().is_some_and(|x| x.code == EXIT_NOT_RUNNING) =>
+        {
+            Ok(false)
+        }
+        other => other.map(|()| true),
+    }
+}
+
+/// `sonolux quit`: ask the daemon to exit and wait until it is gone.
+pub fn quit(global: &GlobalArgs) -> Result<()> {
+    let path = socket_path(global);
+    let mut client = connect(global)?;
+    request(&mut client, Request::Quit)?;
+    drop(client);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while path.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    if path.exists() {
+        return Err(anyhow!("the daemon did not exit within 5 seconds"));
+    }
+    if global.json {
+        print_json(&Response::Ok)?;
+    } else if !global.quiet {
+        println!("Sonolux daemon stopped.");
+    }
+    Ok(())
+}
+
+/// `sonolux ping`.
+pub fn ping(global: &GlobalArgs) -> Result<()> {
+    let mut client = connect(global)?;
+    match request(&mut client, Request::Ping)? {
+        Response::Pong { version } if global.json => print_json(&Response::Pong { version }),
+        Response::Pong { version } => {
+            if !global.quiet {
+                println!("pong (sonolux {version})");
+            }
+            Ok(())
+        }
+        _ => Err(anyhow!("unexpected reply from the daemon")),
+    }
+}
+
+/// `sonolux subscribe`.
+pub fn subscribe(global: &GlobalArgs, args: &SubscribeArgs) -> Result<()> {
+    let mut client = connect(global)?;
+    request(&mut client, Request::Subscribe { levels: args.levels })?;
+    let timeout = args.timeout.filter(|t| *t > 0.0).map(Duration::from_secs_f64);
+    let mut seen = 0usize;
+    while args.count.is_none_or(|c| seen < c) {
+        let event = match client.next_event(timeout) {
+            Ok(e) => e,
+            Err(IpcError::Io(e))
+                if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) =>
+            {
+                break;
+            }
+            Err(IpcError::Closed) => break,
+            Err(e) => return Err(e.into()),
+        };
+        if let Some(name) = &args.target.instance {
+            if event_instance(&event).is_some_and(|i| i != name) {
+                continue;
+            }
+        }
+        seen += 1;
+        if global.json {
+            println!("{}", serde_json::to_string(&event)?);
+        } else {
+            println!("{}", format_event(&event));
+        }
+        if matches!(event, Event::ShuttingDown) {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn event_instance(event: &Event) -> Option<&str> {
+    match event {
+        Event::PresetChanged { instance, .. }
+        | Event::InstanceStarted { instance }
+        | Event::InstanceStopped { instance }
+        | Event::PausedChanged { instance, .. } => Some(instance),
+        _ => None,
+    }
+}
+
+fn meter(v: f32) -> String {
+    let n = (v.clamp(0.0, 1.0) * 10.0).round() as usize;
+    format!("{}{}", "\u{2588}".repeat(n), "\u{b7}".repeat(10 - n))
+}
+
+/// One line describing an event.
+pub fn format_event(event: &Event) -> String {
+    match event {
+        Event::PresetChanged { instance, preset } => format!("{instance}: preset \u{2192} {preset}"),
+        Event::InstanceStarted { instance } => format!("{instance}: started"),
+        Event::InstanceStopped { instance } => format!("{instance}: stopped"),
+        Event::PausedChanged { instance, paused } => {
+            format!("{instance}: {}", if *paused { "paused" } else { "resumed" })
+        }
+        Event::ConfigReloaded => "config reloaded".into(),
+        Event::Levels { energy, bass, mid, treble, beat } => format!(
+            "energy {} bass {} mid {} treble {} {}",
+            meter(*energy),
+            meter(*bass),
+            meter(*mid),
+            meter(*treble),
+            if *beat > 0.5 { "\u{25cf}" } else { "\u{25cb}" }
+        ),
+        Event::ShuttingDown => "daemon shutting down".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_formatting() {
+        let st = StatusInfo {
+            version: "0.1.0".into(),
+            pid: 42,
+            uptime_secs: 3725,
+            audio_backend: "pulse".into(),
+            audio_device: "speakers.monitor".into(),
+            audio_state: AudioState::Playing,
+            platform: "x11".into(),
+            compositor: "KWin".into(),
+            instances: vec![InstanceStatus {
+                name: "desktop".into(),
+                mode: Mode::Desktop,
+                outputs: vec!["DP-1".into()],
+                preset: "bars".into(),
+                params: vec![],
+                palette: "preset".into(),
+                paused: false,
+                idle: true,
+                fps: 0.0,
+                opacity: 1.0,
+            }],
+        };
+        let text = format_status(&st);
+        assert!(text.contains("up 1h 02m"), "{text}");
+        assert!(text.contains("pulse \u{b7} speakers.monitor \u{b7} playing"));
+        assert!(text.contains("desktop") && text.contains("idle") && text.contains("DP-1"));
+    }
+
+    #[test]
+    fn event_formatting() {
+        assert_eq!(
+            format_event(&Event::PresetChanged { instance: "d".into(), preset: "bars".into() }),
+            "d: preset \u{2192} bars"
+        );
+        assert!(format_event(&Event::Levels { energy: 1.0, bass: 0.0, mid: 0.5, treble: 0.2, beat: 1.0 })
+            .contains('\u{25cf}'));
+    }
+
+    #[test]
+    fn durations() {
+        assert_eq!(format_duration(5), "5s");
+        assert_eq!(format_duration(65), "1m 05s");
+        assert_eq!(format_duration(90_000), "1d 1h");
+    }
+}

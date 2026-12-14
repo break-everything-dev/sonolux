@@ -8,6 +8,7 @@ in float vX;
 flat in int vChannel;
 flat in float vHalfWidth;
 flat in float vGlowR;
+flat in float vStrength;
 
 void main() {
     float d = abs(vAcross);
@@ -18,10 +19,10 @@ void main() {
 
     float o = max(d - vHalfWidth, 0.0);
     float g = glowFalloff(o, vGlowR * 0.3) * smoothstep(vGlowR, 0.0, o);
-    g *= (0.25 + 0.25 * uEnergy) * (1.0 + 0.5 * uBeat);
+    g *= (0.2 + 0.55 * uEnergy) * (1.0 + 0.4 * uBeat);
 
     // Two lines add up, so each one is a little under full strength.
-    float k = (p_stereo ? 0.72 : 1.0) * mix(1.0, 0.45, uSilence);
+    float k = (p_stereo ? 0.72 : 1.0) * mix(1.0, 0.45, uSilence) * vStrength;
     vec3 rgb = (coreCol * core + col * g * (1.0 - core)) * k;
     float a = (core + g * 0.6 * (1.0 - core)) * k;
     fragColor = vec4(rgb, a);

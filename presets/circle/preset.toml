@@ -24,11 +24,11 @@ description = "How far the waveform pushes the ring in and out"
 id = "thickness"
 label = "Thickness"
 kind = "float"
-default = 2.2
+default = 4.0
 min = 1.0
-max = 8.0
+max = 12.0
 step = 0.1
-description = "Line thickness in pixels"
+description = "Line thickness (pixels on a 1080p screen; scales with the output)"
 
 [[param]]
 id = "echoes"
@@ -57,6 +57,19 @@ max = 2.0
 step = 0.05
 description = "How fast the ring turns with the music"
 
+# The waveform, smoothed over every sample (r = left, g = right).
+[[buffer]]
+id = "smoothed"
+size = [1024, 1]
+format = "rgba16f"
+filter = "linear"
+wrap = "clamp"
+
+[[pass]]
+name = "smooth"
+fragment = "smooth.frag"
+target = "smoothed"
+
 # The ring's shape, one texel per point: r = left, g = right. High-passed
 # (bass moves the radius instead of pushing the ring off-centre), looped
 # without a seam and lightly smoothed in time.
@@ -72,7 +85,7 @@ persistent = true
 name = "shape"
 fragment = "shape.frag"
 target = "shape"
-inputs = ["shape"]
+inputs = ["shape", "smoothed"]
 
 # Echo trail at half resolution: last frame, zoomed out a little and faded.
 [[buffer]]
@@ -92,7 +105,7 @@ inputs = ["echo"]
 # The current lines, injected faintly into the echo trail.
 [[pass]]
 name = "echo-lines"
-vertex = "line.vert"
+vertex = "inject.vert"
 fragment = "inject.frag"
 target = "echo"
 inputs = ["shape"]

@@ -1,0 +1,73 @@
+id = "nebula-drift"
+name = "Nebula Drift"
+description = "Smoky clouds of colour swirl and drift on a slow current; the music's waveform breathes new colour into them."
+category = "retro"
+tags = ["feedback", "smoke", "calm", "colourful", "full-screen"]
+transparent = false
+cost = "medium"
+
+[defaults]
+palette = "nebula"
+bloom = 0.65
+vignette = 0.35
+
+[[param]]
+id = "speed"
+label = "Flow speed"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+step = 0.05
+description = "How fast the clouds swirl and drift"
+
+[[param]]
+id = "trails"
+label = "Trails"
+kind = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+step = 0.05
+description = "How long the smoke lingers before fading"
+
+[[param]]
+id = "waveform"
+label = "Waveform"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "Brightness of the waveform loop that feeds colour into the smoke"
+
+[[param]]
+id = "stars"
+label = "Stars"
+kind = "float"
+default = 0.6
+min = 0.0
+max = 1.5
+step = 0.05
+description = "Faint background stars that twinkle with the treble"
+
+# The smoke: HDR colour carried by a slowly changing flow, half resolution
+# (it is soft by nature, and half the pixels makes the feedback cheap).
+[[buffer]]
+id = "smoke"
+scale = 0.5
+format = "rgba16f"
+filter = "linear"
+wrap = "mirror"
+persistent = true
+
+[[pass]]
+name = "drift"
+fragment = "drift.frag"
+target = "smoke"
+inputs = ["smoke"]
+
+[[pass]]
+name = "composite"
+fragment = "main.frag"
+inputs = ["smoke"]

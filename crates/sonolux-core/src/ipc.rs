@@ -411,6 +411,29 @@ pub enum Event {
         /// New state.
         paused: bool,
     },
+    /// An instance's palette selector changed.
+    PaletteChanged {
+        /// Instance.
+        instance: String,
+        /// New selector (`"preset"`, `"auto"`, `"accent"`, `"#rrggbb"` or an id).
+        palette: String,
+    },
+    /// An instance's opacity changed.
+    OpacityChanged {
+        /// Instance.
+        instance: String,
+        /// New opacity 0..1.
+        opacity: f32,
+    },
+    /// A parameter of an instance's current preset changed.
+    ParamChanged {
+        /// Instance.
+        instance: String,
+        /// Parameter id.
+        name: String,
+        /// New value (after coercion to the parameter's kind and range).
+        value: ParamValue,
+    },
     /// Config was reloaded.
     ConfigReloaded,
     /// Audio levels (only with `Subscribe { levels: true }`).

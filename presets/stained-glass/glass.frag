@@ -30,9 +30,11 @@ vec3 voronoi(vec2 p, float T) {
             }
         }
     }
+    // Seeds stay within the middle ~80% of their cells, so the nearest
+    // cell's Voronoi neighbours all lie in its 3x3 block.
     float border = 1e9;
-    for (int y = -2; y <= 2; y++) {
-        for (int x = -2; x <= 2; x++) {
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
             vec2 c = bestCell + vec2(x, y);
             if (x == 0 && y == 0) {
                 continue;

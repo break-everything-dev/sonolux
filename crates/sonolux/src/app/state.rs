@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sonolux_core::audio::AudioFrame;
-use sonolux_core::config::{AudioBackendKind, Config, InstanceConfig, Mode};
+use sonolux_core::config::{AudioBackendKind, Config, InstanceConfig, Mode, RenderConfig};
 use sonolux_core::ipc::{
     AudioState, ErrorKind, Event, InstanceStatus, PaletteInfo, PresetInfo, Request, Response, StatusInfo,
 };
@@ -57,6 +57,11 @@ pub trait Host {
     fn close(&mut self, name: &str);
     /// Leave the event loop.
     fn quit(&mut self);
+    /// `[render]` keys whose change cannot be applied to the running event
+    /// loop (frame pacing and watchers are set up once).
+    fn restart_needed(&self, _old: &RenderConfig, _new: &RenderConfig) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Audio engine status shown by `sonolux status`.
@@ -517,12 +522,25 @@ impl AppState {
         tracing::info!("reloaded {} presets", self.library.len());
     }
 
-    /// Re-read the config file and apply it.
-    pub fn reload_config(&mut self, host: &mut dyn Host) -> Result<(), String> {
+    /// Re-read the config file and apply it. Returns the keys whose new
+    /// value needs a restart (also logged).
+    pub fn reload_config(&mut self, host: &mut dyn Host) -> Result<Vec<String>, String> {
         let mut cfg = Config::load(&self.opts.config_path).map_err(|e| e.to_string())?;
         self.opts.overrides.apply(&mut cfg);
         let old = std::mem::replace(&mut self.config, cfg);
         self.config_serial += 1;
+        let restart_needed = host.restart_needed(&old.render, &self.config.render);
+        if !restart_needed.is_empty() {
+            tracing::warn!(
+                "config reloaded; {} take effect after a restart of the daemon",
+                restart_needed.join(", ")
+            );
+        }
+        if !self.config.render.pause_on_fullscreen_app {
+            for (inst, _) in &mut self.instances {
+                inst.occluded = false;
+            }
+        }
         if old.analysis.sensitivity != self.config.analysis.sensitivity {
             self.sensitivity = self.config.analysis.sensitivity;
             self.sensitivity_serial += 1;
@@ -538,7 +556,7 @@ impl AppState {
         }
         self.reload_presets();
         self.bus.publish(Event::ConfigReloaded);
-        Ok(())
+        Ok(restart_needed)
     }
 
     /// Daemon: make running config instances match the new config.
@@ -746,7 +764,7 @@ impl AppState {
                 }
             }
             Request::ReloadConfig => match self.reload_config(host) {
-                Ok(()) => Response::Ok,
+                Ok(restart_needed) => Response::Reloaded { restart_needed },
                 Err(e) => error(ErrorKind::InvalidArgument, e),
             },
             Request::ReloadPresets => {
@@ -909,6 +927,13 @@ pub(crate) mod tests {
         }
         fn quit(&mut self) {
             self.quit = true;
+        }
+        fn restart_needed(&self, old: &RenderConfig, new: &RenderConfig) -> Vec<String> {
+            if old.vsync == new.vsync {
+                Vec::new()
+            } else {
+                vec!["render.vsync".into()]
+            }
         }
     }
 
@@ -1142,6 +1167,33 @@ pub(crate) mod tests {
             assert!(matches!(r, Response::Error { kind: ErrorKind::InvalidArgument, .. }), "{r:?}");
         }
         assert_eq!(host.opened, vec!["desktop"], "nothing else was opened");
+    }
+
+    #[test]
+    fn reload_reports_settings_that_need_a_restart() {
+        let dir = std::env::temp_dir().join(format!("sonolux-reload-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let mut state = state_with(config(), true);
+        state.opts.config_path = path.clone();
+        let mut host = FakeHost::default();
+        state.start_configured(&mut host);
+        state.instance_mut("desktop").unwrap().occluded = true;
+
+        std::fs::write(&path, "[render]\nfps = 30\n").unwrap();
+        let r = state.handle(Request::ReloadConfig, &mut host);
+        assert_eq!(r, Response::Reloaded { restart_needed: vec![] });
+        assert_eq!(state.config().render.fps, 30);
+
+        std::fs::write(&path, "[render]\nvsync = false\npause_on_fullscreen_app = false\n").unwrap();
+        let r = state.handle(Request::ReloadConfig, &mut host);
+        assert_eq!(r, Response::Reloaded { restart_needed: vec!["render.vsync".into()] });
+        assert!(!state.instance("desktop").unwrap().occluded, "un-paused right away");
+
+        std::fs::write(&path, "[render]\nfps = 0\n").unwrap();
+        assert!(matches!(state.handle(Request::ReloadConfig, &mut host), Response::Error { .. }));
+        assert!(!state.config().render.vsync, "a bad file keeps the old config");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

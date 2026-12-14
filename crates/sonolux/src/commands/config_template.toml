@@ -2,7 +2,8 @@
 #
 # Every setting has a default: delete anything you don't need. After editing,
 # run `sonolux config check`, then `sonolux reload` to apply it to the running
-# daemon. Full reference: https://github.com/break-everything-dev/sonolux
+# daemon (render.fps, vsync and idle_poll_hz apply at its next start).
+# Full reference: https://github.com/break-everything-dev/sonolux
 
 [audio]
 # Where sound comes from: "auto" (PipeWire, else PulseAudio), "pulse",

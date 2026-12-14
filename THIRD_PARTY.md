@@ -1,9 +1,20 @@
 # Third-party material
 
-Sonolux's own code and presets are MIT-licensed (see `LICENSE`). Anything
-bundled from elsewhere is listed here with its licence. Rust crate
-dependencies are linked, not bundled; `cargo deny check licenses` (see
-`deny.toml`) keeps them MIT-compatible.
+Sonolux's own code and presets are MIT-licensed (see `LICENSE`). Assets
+bundled from elsewhere are listed below with their licences.
+
+The binaries also statically link a few hundred Rust crates (MIT, Apache-2.0,
+BSD, ISC, Zlib, Unicode-3.0, BSL-1.0 and MPL-2.0; `cargo deny check licenses`,
+configured in `deny.toml`, keeps them MIT-compatible). Their licence notices
+must travel with binary copies: `python3 tools/third_party_licenses.py`
+collects them from the crates into `THIRD_PARTY_LICENSES.txt`, and
+`tools/install.sh` generates and installs it into `share/doc/sonolux/`.
+Packagers who build otherwise should run the same script.
+
+The MPL-2.0 crates (`symphonia`, used to decode audio files, and
+`option-ext`) are used unmodified; MPL-2.0 applies per file, so it does not
+affect Sonolux's own licence. Their source code is available from crates.io
+and <https://github.com/pdeljanov/Symphonia>.
 
 | Item | Where | Licence | Source |
 |---|---|---|---|

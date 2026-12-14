@@ -208,5 +208,10 @@ allocation), analysis only once per tick, idle when silent.
 * Public items documented (`#![warn(missing_docs)]` in library crates).
 * Unit tests next to code; integration tests in `crates/*/tests`.
 * No new dependency without a reason; every dependency must be MIT-compatible
-  (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, MPL-2.0 for build-only is OK). No GPL.
+  (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode). MPL-2.0 is fine for unmodified
+  dependencies, also at runtime (its terms are per file: `symphonia` and
+  `option-ext` are used as published, and their source is on crates.io); list
+  it. No GPL. Release binaries ship every dependency's licence notice:
+  `tools/third_party_licenses.py` generates `THIRD_PARTY_LICENSES.txt`, which
+  `tools/install.sh` installs.
 * Conventional commits (`feat(render): ...`, `fix(platform): ...`).

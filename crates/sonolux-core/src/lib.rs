@@ -6,6 +6,7 @@
 //! * [`audio`]: the [`audio::AudioFrame`] that the analyzer produces and the
 //!   renderer consumes.
 //! * [`config`]: the user configuration schema (`config.toml`).
+//! * [`config_edit`]: comment-preserving edits of `config.toml`.
 //! * [`preset`]: preset manifests and the [`preset::PresetLibrary`] loader.
 //! * [`palette`]: colour palettes with perceptual (OKLab) interpolation.
 //! * [`ipc`]: the daemon's JSON-lines protocol and framing helpers.
@@ -16,6 +17,7 @@
 
 pub mod audio;
 pub mod config;
+pub mod config_edit;
 pub mod ipc;
 pub mod output;
 pub mod palette;

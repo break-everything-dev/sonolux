@@ -5,6 +5,16 @@
 
 void main() {
     int i = int(gl_FragCoord.x);
+    float dt = clamp(uDelta, 0.0, 0.05);
+    float alive = 1.0 - uSilence;
+    if (i == ENV_TEXEL) {
+        vec4 e = texelFetch(wax, ivec2(i, 0), 0);
+        e.x = mix(e.x, uBass * alive, 1.0 - exp(-dt / 0.35));
+        e.y = mix(e.y, uEnergy * alive, 1.0 - exp(-dt / 0.8));
+        e.z = mix(e.z, clamp(0.6 * uMid + 0.4 * uHighMid, 0.0, 1.0) * alive, 1.0 - exp(-dt / 0.6));
+        fragColor = e;
+        return;
+    }
     if (i >= p_blobs) {
         fragColor = vec4(0.0);
         return;
@@ -22,9 +32,8 @@ void main() {
                  mix(y0 + r, y1 - r, h), 0.0, 0.2 + 0.6 * hash11(fi * 5.1 + 1.0));
     }
 
-    float dt = clamp(uDelta, 0.0, 0.05);
-    float alive = 1.0 - uSilence;
     float span = y1 - y0;
+    vec4 env = texelFetch(wax, ivec2(ENV_TEXEL, 0), 0);
     float hgt = (s.y - y0) / span;            // 0 at the bottom .. 1 at the top
 
     // Heating at the bottom, cooling at the top and a little everywhere.
@@ -40,7 +49,9 @@ void main() {
     float vy = s.z + acc * dt;
     // A gentle squeeze on beats.
     vy += uBeat * uBeat * 0.02 * dt * sign(temp - bal);
-    float y = s.y + vy * dt * span;
+    // Loud passages make the wax travel faster (bass most of all).
+    float pace = 0.75 + 0.6 * env.x + 0.5 * env.y;
+    float y = s.y + vy * dt * span * pace;
     if (y < y0 + r * 0.6) {
         y = y0 + r * 0.6;
         vy = max(vy, 0.0);

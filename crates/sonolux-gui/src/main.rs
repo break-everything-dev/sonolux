@@ -4,7 +4,6 @@
 //! It never renders visualizations itself.
 
 mod app;
-mod config_edit;
 mod meter;
 mod pages;
 mod paint;

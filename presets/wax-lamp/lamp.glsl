@@ -32,3 +32,17 @@ float blobRadius(int i) {
     float s = p_vessel ? 1.0 : 2.6;
     return s * (0.032 + 0.03 * hash11(float(i) * 7.31 + 0.5));
 }
+
+// Texel of the wax buffer that holds slow audio envelopes instead of a blob
+// (p_blobs never reaches it): x = slow bass, y = slow energy, z = slow mids.
+const int ENV_TEXEL = MAX_BLOBS - 1;
+
+// Eased beat swell: 0 on the beat frame, peaks ~90 ms later, gone by 250 ms
+// (uBeat = (1 - age / 0.25 s)^2). Pulses without a one-frame jump.
+float beatSwell() {
+    if (uBeat <= 0.0) {
+        return 0.0;
+    }
+    float a = 1.0 - sqrt(clamp(uBeat, 0.0, 1.0));
+    return sin(PI * a) * (1.0 - a) * 1.55;
+}

@@ -86,15 +86,31 @@ impl Config {
         Ok(toml::to_string_pretty(self)?)
     }
 
-    /// Write atomically (temp file + rename), creating parent directories.
+    /// Save to `path` without losing anything the user wrote: only the values
+    /// that differ from what the file currently says are changed, so
+    /// comments, formatting and unknown keys survive (see
+    /// [`crate::config_edit`]). A missing file is created with just the
+    /// non-default values. An existing file that is invalid is left untouched
+    /// and reported. The write is atomic and follows a symlinked file.
     pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
-        let io = |source| ConfigError::Io { path: path.to_owned(), source };
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(io)?;
-        }
-        let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, self.to_toml()?).map_err(io)?;
-        std::fs::rename(&tmp, path).map_err(io)
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(source) => return Err(ConfigError::Io { path: path.to_owned(), source }),
+        };
+        let current = Self::from_toml(&text).map_err(|e| match e {
+            ConfigError::Parse { source, .. } => ConfigError::Parse { path: path.to_owned(), source },
+            other => other,
+        })?;
+        self.validate()?;
+        let edit_error = |e: crate::config_edit::EditError| match e {
+            crate::config_edit::EditError::Io(m) => {
+                ConfigError::Io { path: path.to_owned(), source: std::io::Error::other(m) }
+            }
+            crate::config_edit::EditError::Invalid(m) => ConfigError::Invalid(m),
+        };
+        let merged = crate::config_edit::merge_into(&text, &current, self).map_err(edit_error)?;
+        crate::config_edit::write_atomically(path, &merged).map_err(edit_error)
     }
 
     /// Instances to start: the configured ones, or a single default desktop
@@ -742,6 +758,40 @@ mod tests {
         let cfg = Config { instances: vec![InstanceConfig::default()], ..Config::default() };
         let text = cfg.to_toml().unwrap();
         assert_eq!(Config::from_toml(&text).unwrap(), cfg);
+    }
+
+    #[test]
+    fn save_keeps_comments_and_follows_symlinks() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("sonolux-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("dotfiles")).unwrap();
+        let real = dir.join("dotfiles/sonolux.toml");
+        let link = dir.join("config.toml");
+        std::fs::write(&real, "# mine\n[render]\nfps = 30 # laptop\nmystery = 1\n").unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o640)).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        let mut cfg = Config::load(&link).unwrap();
+        cfg.render.vsync = false;
+        cfg.save(&link).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "link kept");
+        let text = std::fs::read_to_string(&real).unwrap();
+        assert!(text.starts_with("# mine\n") && text.contains("fps = 30 # laptop"), "{text}");
+        assert!(text.contains("mystery = 1") && text.contains("vsync = false"), "{text}");
+        assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o640);
+
+        // A new file only gets what differs from the defaults.
+        let fresh = dir.join("new/config.toml");
+        cfg.save(&fresh).unwrap();
+        assert_eq!(Config::load(&fresh).unwrap(), cfg);
+        assert!(!std::fs::read_to_string(&fresh).unwrap().contains("fft_size"));
+
+        // An invalid file on disk is never overwritten.
+        std::fs::write(&real, "[render\n").unwrap();
+        assert!(cfg.save(&link).is_err());
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "[render\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -127,8 +127,12 @@ Produced by `sonolux_audio::Analyzer::update(dt)`, consumed by the renderer.
 let mut r = Renderer::new(gl: Arc<glow::Context>, library: Arc<PresetLibrary>, settings: RenderSettings)?;
 r.set_preset("aurora", Transition::Crossfade(Duration::from_secs(2)))?;
 r.set_param("speed", ParamValue::Float(1.2))?;
-r.render(&audio_frame, &FrameInfo { time, delta, width, height, opacity }, target_fbo: Option<glow::Framebuffer>)?;
+r.render(&audio_frame, &FrameInfo { time, delta, width, height, opacity, transparent }, target_fbo: Option<glow::Framebuffer>)?;
 r.current_preset() -> &str
+// Palettes: PaletteSelector::{Preset, Named(id), Auto, Accent(Rgb)}. The app reads the desktop
+// accent colour (XDG portal `org.freedesktop.appearance accent-color`, falling back to KDE
+// kdeglobals / GNOME gsettings) and passes it as Accent(rgb).
+// Note: uOutputResolution is the preset's output size after `render_scale`, not the surface size.
 // Headless (EGL surfaceless / pbuffer) for `sonolux render`, thumbnails and tests:
 let mut off = OfflineRenderer::new(width, height, library, settings)?;
 off.render_frame(&audio_frame, &frame_info)? -> RgbaImage

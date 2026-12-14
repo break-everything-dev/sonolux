@@ -1,0 +1,355 @@
+//! Tune: the current preset's colours and parameters, applied live.
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use eframe::egui::{self, pos2, vec2, Align, Color32, Layout, Rect, RichText, Sense, Ui};
+use sonolux_core::ipc::Request;
+use sonolux_core::preset::{ParamKind, ParamSpec, ParamValue};
+
+use super::Throttle;
+use crate::app::{not_running, page_header, Page, SonoluxApp};
+use crate::paint::{self, Icon};
+use crate::state::ToastKind;
+use crate::theme::{fade, font, radius, space, Tokens};
+use crate::widgets::{self, Kind};
+
+/// State of the Tune page.
+#[derive(Debug, Default)]
+pub struct TuneUi {
+    /// Values set from this page, shown until the preset or instance changes
+    /// (the daemon's status lags a little behind a slider drag).
+    pub overrides: HashMap<String, ParamValue>,
+    /// Which (instance, preset) the overrides belong to.
+    pub owner: Option<(String, String)>,
+    /// Opacity while being dragged on the Now page.
+    pub opacity_edit: Option<f32>,
+    /// Rate limit for live updates.
+    pub throttle: Throttle,
+}
+
+/// Slider range for a numeric parameter without explicit bounds.
+pub fn param_range(spec: &ParamSpec) -> (f32, f32) {
+    let default = spec.default.as_f32().unwrap_or(0.0);
+    let lo = spec.min.unwrap_or(if default < 0.0 { default * 2.0 } else { 0.0 });
+    let hi = spec.max.unwrap_or_else(|| (default.abs() * 2.0).max(lo + 1.0));
+    if hi > lo {
+        (lo, hi)
+    } else {
+        (lo, lo + 1.0)
+    }
+}
+
+/// Step for a numeric parameter's slider.
+pub fn param_step(spec: &ParamSpec) -> f32 {
+    match (spec.kind, spec.step) {
+        (_, Some(step)) if step > 0.0 => step,
+        (ParamKind::Int, _) => 1.0,
+        _ => {
+            let (lo, hi) = param_range(spec);
+            // About 100 steps, rounded to a tidy power of ten.
+            10f32.powf(((hi - lo) / 100.0).log10().floor())
+        }
+    }
+}
+
+/// Format a value with as many decimals as its step needs.
+pub fn format_value(v: f32, step: f32) -> String {
+    let decimals = if step >= 1.0 { 0 } else { (-step.log10()).ceil().clamp(0.0, 4.0) as usize };
+    format!("{v:.decimals$}")
+}
+
+impl SonoluxApp {
+    pub(crate) fn page_tune(&mut self, ui: &mut Ui, tokens: &Tokens) {
+        if !self.state.connected() {
+            not_running(self, ui, tokens);
+            return;
+        }
+        let Some(inst) = self.state.focus().cloned() else {
+            page_header(ui, tokens, "Tune", "Nothing is running, so there is nothing to adjust yet.", |_| {});
+            if widgets::button(ui, tokens, Kind::Secondary, Some(Icon::Screens), "Go to instances").clicked()
+            {
+                self.page = Page::Instances;
+            }
+            return;
+        };
+        let owner = (inst.name.clone(), inst.preset.clone());
+        if self.tune.owner.as_ref() != Some(&owner) {
+            self.tune.overrides.clear();
+            self.tune.owner = Some(owner);
+        }
+        let preset = self.state.preset(&inst.preset).cloned();
+        let title = preset.as_ref().map_or(inst.preset.clone(), |p| p.name.clone());
+        let subtitle = format!("Changes show on {} right away.", inst.name);
+        page_header(ui, tokens, &title, &subtitle, |ui| self.instance_picker(ui, tokens, false));
+
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            widgets::card(tokens).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("Colours").font(font::title()).color(tokens.text));
+                ui.label(
+                    RichText::new("Pick a palette for this instance.")
+                        .font(font::caption())
+                        .color(tokens.text_dim),
+                );
+                ui.add_space(space::M);
+                self.palette_grid(ui, tokens, &inst.name, &inst.palette, &inst.preset);
+            });
+            ui.add_space(space::L);
+            widgets::card(tokens).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("Parameters").font(font::title()).color(tokens.text));
+                let params = preset.as_ref().map(|p| p.params.clone()).unwrap_or_default();
+                if params.is_empty() {
+                    ui.label(
+                        RichText::new(format!(
+                            "{title} has no adjustable parameters. Try another palette instead."
+                        ))
+                        .font(font::body())
+                        .color(tokens.text_dim),
+                    );
+                    return;
+                }
+                ui.label(
+                    RichText::new("Drag a slider, or focus it and use the arrow keys.")
+                        .font(font::caption())
+                        .color(tokens.text_dim),
+                );
+                ui.add_space(space::M);
+                let current: HashMap<String, ParamValue> = inst.params.iter().cloned().collect();
+                for spec in &params {
+                    let value = self
+                        .tune
+                        .overrides
+                        .get(&spec.id)
+                        .or_else(|| current.get(&spec.id))
+                        .cloned()
+                        .unwrap_or_else(|| spec.default.clone());
+                    self.param_row(ui, tokens, &inst.name, spec, value);
+                }
+                ui.add_space(space::S);
+                ui.horizontal(|ui| {
+                    let save =
+                        widgets::button(ui, tokens, Kind::Secondary, Some(Icon::Check), "Save as default")
+                            .on_hover_text(format!("Use these values whenever {title} plays"));
+                    if save.clicked() {
+                        let values: Vec<(String, ParamValue)> = params
+                            .iter()
+                            .map(|s| {
+                                let v =
+                                    self.tune.overrides.get(&s.id).or_else(|| current.get(&s.id)).cloned();
+                                (s.id.clone(), v.unwrap_or_else(|| s.default.clone()))
+                            })
+                            .filter(|(id, v)| params.iter().any(|s| &s.id == id && &s.default != v))
+                            .collect();
+                        if let Ok(editor) = &mut self.config {
+                            editor.clear_preset_overrides(&inst.preset);
+                            if !values.is_empty() {
+                                editor.set_preset_overrides(&inst.preset, values);
+                            }
+                        }
+                        self.save_config(false);
+                        self.toast(format!("Saved as the default for {title}."), ToastKind::Info);
+                    }
+                    if widgets::button(ui, tokens, Kind::Quiet, Some(Icon::Reset), "Reset all").clicked() {
+                        for spec in &params {
+                            self.set_param(&inst.name, &spec.id, spec.default.clone(), true);
+                        }
+                    }
+                });
+            });
+            ui.add_space(space::XL);
+        });
+    }
+
+    fn set_param(&mut self, instance: &str, name: &str, value: ParamValue, force: bool) {
+        self.tune.overrides.insert(name.to_owned(), value.clone());
+        if force || self.tune.throttle.ready(name, Instant::now()) {
+            self.send(
+                Request::SetParam { instance: Some(instance.to_owned()), name: name.to_owned(), value },
+                format!("change {name}"),
+                None,
+            );
+        }
+    }
+
+    fn param_row(
+        &mut self,
+        ui: &mut Ui,
+        tokens: &Tokens,
+        instance: &str,
+        spec: &ParamSpec,
+        value: ParamValue,
+    ) {
+        let help = spec.description.clone().unwrap_or_default();
+        let is_default = spec.coerce(&value).ok() == spec.coerce(&spec.default).ok();
+        let mut reset = false;
+        widgets::setting_row(ui, tokens, &spec.label, &help, |ui| {
+            ui.spacing_mut().item_spacing.x = space::S;
+            // Right-to-left: the reset button first, so controls line up.
+            let (r, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
+            if !is_default {
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+                reset =
+                    widgets::small_icon_button(&mut child, tokens, Icon::Reset, "Back to default").clicked();
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| match spec.kind {
+                ParamKind::Float | ParamKind::Int => {
+                    let (lo, hi) = param_range(spec);
+                    let step = param_step(spec);
+                    let mut v = value.as_f32().unwrap_or(lo);
+                    let response =
+                        widgets::slider_row(ui, tokens, &mut v, lo..=hi, step, |x| format_value(x, step));
+                    if response.changed() {
+                        let new = if spec.kind == ParamKind::Int {
+                            ParamValue::Int(v.round() as i64)
+                        } else {
+                            ParamValue::Float(v)
+                        };
+                        let dragging = response.dragged();
+                        self.set_param(instance, &spec.id, new, !dragging);
+                    } else if response.drag_stopped() {
+                        if let Some(v) = self.tune.overrides.get(&spec.id).cloned() {
+                            self.set_param(instance, &spec.id, v, true);
+                        }
+                    }
+                }
+                ParamKind::Bool => {
+                    let mut on = matches!(value, ParamValue::Bool(true));
+                    if widgets::toggle(ui, tokens, &mut on).changed() {
+                        self.set_param(instance, &spec.id, ParamValue::Bool(on), true);
+                    }
+                }
+                ParamKind::Color => {
+                    let hex = match &value {
+                        ParamValue::Text(s) => s.clone(),
+                        _ => "#ffffff".to_owned(),
+                    };
+                    let mut rgb = widgets::hex_color(&hex).map_or([255, 255, 255], |c| [c.r(), c.g(), c.b()]);
+                    let response = ui.color_edit_button_srgb(&mut rgb);
+                    ui.label(RichText::new(&hex).font(font::label_small()).color(tokens.text_dim));
+                    if response.changed() {
+                        let new = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+                        self.set_param(instance, &spec.id, ParamValue::Text(new), false);
+                    }
+                }
+            });
+        });
+        if reset {
+            self.set_param(instance, &spec.id, spec.default.clone(), true);
+        }
+    }
+
+    fn palette_grid(&mut self, ui: &mut Ui, tokens: &Tokens, instance: &str, current: &str, preset: &str) {
+        let mut options: Vec<(String, String)> = vec![
+            ("preset".into(), "Preset's own".into()),
+            ("auto".into(), "Auto".into()),
+            ("accent".into(), "Desktop accent".into()),
+        ];
+        options.extend(self.state.palettes.iter().map(|p| (p.id.clone(), p.name.clone())));
+        let current = if current.is_empty() { "preset" } else { current };
+        let gap = space::M;
+        let min_w = 120.0;
+        let avail = ui.available_width();
+        let cols = (((avail + gap) / (min_w + gap)).floor() as usize).max(1);
+        let tile_w = ((avail - gap * (cols - 1) as f32) / cols as f32).floor();
+        let mut chosen = None;
+        for row in options.chunks(cols) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for (id, name) in row {
+                    let (rect, response) = ui.allocate_exact_size(vec2(tile_w, 62.0), Sense::click());
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, id == current, name)
+                    });
+                    let bar = Rect::from_min_size(rect.min + vec2(0.0, 2.0), vec2(rect.width(), 32.0));
+                    let selected = id == current;
+                    if selected {
+                        paint::aurora_outline(
+                            ui.painter(),
+                            tokens,
+                            bar.expand(3.0),
+                            f32::from(radius::CONTROL) + 3.0,
+                            2.0,
+                        );
+                    } else if response.hovered() {
+                        ui.painter().rect_stroke(
+                            bar.expand(3.0),
+                            f32::from(radius::CONTROL) + 3.0,
+                            egui::Stroke::new(1.0_f32, fade(tokens.violet, 0.6)),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    let colors = self.palette_colors(id, preset, tokens);
+                    widgets::swatch_bar(ui, bar, &colors, f32::from(radius::CONTROL));
+                    if id == "accent" {
+                        paint::icon(
+                            ui.painter(),
+                            Rect::from_center_size(bar.center(), vec2(18.0, 18.0)),
+                            Icon::Sparkle,
+                            Color32::WHITE,
+                        );
+                    }
+                    let fg = if selected { tokens.text } else { tokens.text_dim };
+                    let f = if selected { font::label_small() } else { font::caption() };
+                    let galley = ui.painter().layout(name.clone(), f, fg, rect.width());
+                    ui.painter().galley(pos2(rect.left(), bar.bottom() + 8.0), galley, fg);
+                    widgets::focus_ring(ui, &response, bar, f32::from(radius::CONTROL), tokens);
+                    let tip = match id.as_str() {
+                        "preset" => "The colours the preset was designed with".to_owned(),
+                        "auto" => "Drifts slowly through all palettes".to_owned(),
+                        "accent" => "Follows your desktop's accent colour".to_owned(),
+                        _ => name.clone(),
+                    };
+                    if response.on_hover_text(tip).clicked() && !selected {
+                        chosen = Some(id.clone());
+                    }
+                }
+            });
+            ui.add_space(gap);
+        }
+        if let Some(palette) = chosen {
+            self.send(
+                Request::SetPalette { instance: Some(instance.to_owned()), palette },
+                "change the palette",
+                None,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(
+        kind: ParamKind,
+        default: ParamValue,
+        min: Option<f32>,
+        max: Option<f32>,
+        step: Option<f32>,
+    ) -> ParamSpec {
+        ParamSpec { id: "x".into(), label: "X".into(), kind, default, min, max, step, description: None }
+    }
+
+    #[test]
+    fn ranges_and_steps_have_sensible_defaults() {
+        let s = spec(ParamKind::Float, ParamValue::Float(1.0), Some(0.0), Some(4.0), Some(0.05));
+        assert_eq!(param_range(&s), (0.0, 4.0));
+        assert_eq!(param_step(&s), 0.05);
+        let open = spec(ParamKind::Float, ParamValue::Float(1.5), None, None, None);
+        assert_eq!(param_range(&open), (0.0, 3.0));
+        assert!((param_step(&open) - 0.01).abs() < 1e-6);
+        let int = spec(ParamKind::Int, ParamValue::Int(64), Some(8.0), Some(256.0), None);
+        assert_eq!(param_step(&int), 1.0);
+        let degenerate = spec(ParamKind::Float, ParamValue::Float(0.0), Some(2.0), Some(2.0), None);
+        assert_eq!(param_range(&degenerate), (2.0, 3.0));
+    }
+
+    #[test]
+    fn values_format_to_their_step() {
+        assert_eq!(format_value(1.23456, 0.05), "1.23");
+        assert_eq!(format_value(64.0, 1.0), "64");
+        assert_eq!(format_value(0.5, 0.1), "0.5");
+    }
+}

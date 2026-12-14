@@ -1,0 +1,177 @@
+//! Running the `sonolux` command, login autostart, and the GUI's own preferences.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::Sender;
+
+use sonolux_core::paths;
+
+use crate::theme::Appearance;
+
+/// A background task the UI started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Task {
+    /// `sonolux daemon --detach`.
+    StartDaemon,
+    /// `sonolux service enable`.
+    EnableAutostart,
+    /// `sonolux service disable`.
+    DisableAutostart,
+}
+
+impl Task {
+    /// Arguments for the `sonolux` command.
+    pub fn args(self) -> &'static [&'static str] {
+        match self {
+            Self::StartDaemon => &["daemon", "--detach"],
+            Self::EnableAutostart => &["service", "enable"],
+            Self::DisableAutostart => &["service", "disable"],
+        }
+    }
+
+    /// What it does, for messages ("start Sonolux").
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::StartDaemon => "start Sonolux",
+            Self::EnableAutostart => "turn on start at login",
+            Self::DisableAutostart => "turn off start at login",
+        }
+    }
+}
+
+/// Outcome of a [`Task`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskResult {
+    /// Which task.
+    pub task: Task,
+    /// `Err` holds a message for humans.
+    pub result: Result<(), String>,
+}
+
+/// The `sonolux` executable: `$SONOLUX_BIN`, else next to this program, else `$PATH`.
+pub fn sonolux_bin() -> PathBuf {
+    if let Some(bin) = std::env::var_os("SONOLUX_BIN") {
+        return PathBuf::from(bin);
+    }
+    let sibling = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("sonolux")));
+    match sibling {
+        Some(path) if path.is_file() => path,
+        _ => PathBuf::from("sonolux"),
+    }
+}
+
+/// Run `task` on a background thread; the result arrives on `done`, then `notify` is called.
+pub fn spawn_task(task: Task, done: Sender<TaskResult>, notify: impl Fn() + Send + 'static) {
+    let spawned = std::thread::Builder::new().name("sonolux-task".into()).spawn(move || {
+        let result = run_sonolux(task.args());
+        let _ = done.send(TaskResult { task, result });
+        notify();
+    });
+    if let Err(e) = spawned {
+        tracing::error!("cannot start a thread for {}: {e}", task.label());
+    }
+}
+
+fn run_sonolux(args: &[&str]) -> Result<(), String> {
+    let bin = sonolux_bin();
+    let output = Command::new(&bin)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => {
+                "The sonolux command wasn't found. Check that Sonolux is installed.".to_owned()
+            }
+            _ => format!("Couldn't run {}: {e}", bin.display()),
+        })?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let last = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+        Err(if last.is_empty() { format!("sonolux exited with {}", output.status) } else { last.to_owned() })
+    }
+}
+
+/// Is Sonolux set to start at login (systemd user unit enabled, or an XDG autostart entry)?
+pub fn autostart_enabled() -> bool {
+    let unit = paths::systemd_user_unit();
+    let wants = |target: &str| {
+        unit.parent().is_some_and(|dir| dir.join(format!("{target}.wants")).join("sonolux.service").exists())
+    };
+    wants("default.target") || wants("graphical-session.target") || paths::autostart_entry().exists()
+}
+
+/// Open a file or folder with the desktop's default application.
+pub fn open_path(path: &Path) {
+    let target = if path.exists() { path } else { path.parent().unwrap_or(path) };
+    if let Err(e) = Command::new("xdg-open")
+        .arg(target)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        tracing::warn!("xdg-open {}: {e}", target.display());
+    }
+}
+
+/// Settings of the control panel itself (`gui.toml` next to `config.toml`).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct GuiPrefs {
+    /// Light/dark choice.
+    pub appearance: Appearance,
+}
+
+impl GuiPrefs {
+    /// Where the preferences live.
+    pub fn path() -> PathBuf {
+        paths::config_dir().join("gui.toml")
+    }
+
+    /// Load (defaults when missing or unreadable).
+    pub fn load(path: &Path) -> Self {
+        std::fs::read_to_string(path).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    /// Save; failures are logged, not fatal.
+    pub fn save(&self, path: &Path) {
+        let result = toml::to_string(self).map_err(|e| e.to_string()).and_then(|text| {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(path, text).map_err(|e| e.to_string())
+        });
+        if let Err(e) = result {
+            tracing::warn!("cannot save {}: {e}", path.display());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prefs_round_trip() {
+        let dir = std::env::temp_dir().join(format!("sonolux-gui-prefs-{}", std::process::id()));
+        let path = dir.join("gui.toml");
+        assert_eq!(GuiPrefs::load(&path), GuiPrefs::default());
+        let prefs = GuiPrefs { appearance: Appearance::Light };
+        prefs.save(&path);
+        assert_eq!(GuiPrefs::load(&path), prefs);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_binary_gives_a_helpful_error() {
+        // A path that cannot exist: run_sonolux must explain instead of panicking.
+        std::env::set_var("SONOLUX_BIN", "/nonexistent/sonolux-test-binary");
+        let err = run_sonolux(&["daemon"]).unwrap_err();
+        std::env::remove_var("SONOLUX_BIN");
+        assert!(err.contains("wasn't found"), "{err}");
+    }
+}

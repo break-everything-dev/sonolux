@@ -18,6 +18,8 @@ pub const EXIT_NOT_RUNNING: u8 = 3;
 pub const EXIT_ALREADY_RUNNING: u8 = 4;
 /// Exit status for "the config file is invalid" (`run`, `daemon`).
 pub const EXIT_BAD_CONFIG: u8 = 5;
+/// Exit status for "the display server went away" (`run`, `daemon`).
+pub const EXIT_DISPLAY_GONE: u8 = 6;
 
 /// An error that maps to a specific exit status and a friendly message.
 #[derive(Debug, thiserror::Error)]

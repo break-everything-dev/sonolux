@@ -375,8 +375,12 @@ fn outputs_table(outputs: &[OutputInfo]) -> Table {
 pub fn start(global: &GlobalArgs, args: &StartArgs) -> Result<()> {
     let name = args.name.clone().or_else(|| args.target.instance.clone());
     let config = Config::load(&config_path(global)).context("cannot read the config file")?;
-    let configured =
-        name.as_ref().and_then(|n| config.effective_instances().into_iter().find(|i| &i.name == n));
+    let configured = match &name {
+        Some(n) => config.effective_instances().into_iter().find(|i| &i.name == n),
+        // Neither a name nor a mode: the first configured instance, like `run`.
+        None if args.mode.is_none() => config.effective_instances().into_iter().next(),
+        None => None,
+    };
     let mut cfg = match (configured, args.mode) {
         (Some(cfg), _) => cfg,
         (None, Some(mode)) => {
@@ -434,7 +438,13 @@ pub fn fullscreen(global: &GlobalArgs, args: &FullscreenArgs) -> Result<bool> {
         {
             Ok(false)
         }
-        other => other.map(|()| true),
+        Ok(()) => {
+            if !global.quiet && !global.json {
+                println!("Opened the full-screen visualizer (Esc closes it).");
+            }
+            Ok(true)
+        }
+        Err(e) => Err(e),
     }
 }
 

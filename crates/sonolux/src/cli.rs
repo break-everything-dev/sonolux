@@ -154,9 +154,10 @@ pub enum Command {
     },
     /// Open the full-screen visualizer (Esc closes it).
     Fullscreen(FullscreenArgs),
-    /// Start an instance from the config, or a new one.
+    /// Start an instance from the config (default: the first one), or a new one.
     #[command(
-        after_help = "Examples:\n  sonolux start desktop\n  sonolux start --mode fullscreen --output DP-1\n  \
+        after_help = "Examples:\n  sonolux start                start the first instance in the config\n  \
+                            sonolux start desktop\n  sonolux start --mode fullscreen --output DP-1\n  \
                             sonolux start mini --mode window --preset bars"
     )]
     Start(StartArgs),
@@ -344,8 +345,9 @@ pub struct FullscreenArgs {
 /// `sonolux start`.
 #[derive(Debug, Clone, Default, Args)]
 pub struct StartArgs {
-    /// Instance from the config, or the name of a new instance.
-    #[arg(required_unless_present_any = ["mode", "instance"], conflicts_with = "instance")]
+    /// Instance from the config, or the name of a new instance (default:
+    /// the first instance in the config).
+    #[arg(conflicts_with = "instance")]
     pub name: Option<String>,
     /// Mode of a new instance.
     #[arg(long, value_enum)]
@@ -668,8 +670,8 @@ mod tests {
     }
 
     #[test]
-    fn start_needs_a_name_or_mode() {
-        assert!(fails(&["start"]));
+    fn start_and_stop_arguments() {
+        assert!(matches!(parse(&["start"]).command, Command::Start(StartArgs { name: None, .. })));
         assert!(matches!(parse(&["start", "desktop"]).command, Command::Start(_)));
         assert!(matches!(parse(&["start", "--mode", "fullscreen"]).command, Command::Start(_)));
         assert!(matches!(parse(&["start", "--instance", "desktop"]).command, Command::Start(_)));

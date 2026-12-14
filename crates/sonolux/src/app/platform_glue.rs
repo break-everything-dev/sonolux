@@ -715,6 +715,29 @@ impl AppHandler<AppEvent> for Glue {
     }
 }
 
+/// A lost connection to the compositor or X server (killed, crashed,
+/// session over) becomes one clear message with its own exit status.
+fn explain_platform_error(e: sonolux_platform::PlatformError) -> anyhow::Error {
+    use sonolux_platform::PlatformError as P;
+    let detail = match &e {
+        P::Wayland(m) | P::X11(m) | P::EventLoop(m) => m.to_ascii_lowercase(),
+        _ => return anyhow!("{e}"),
+    };
+    let lost =
+        ["broken pipe", "connection reset", "io error", "i/o error", "connection closed", "connection lost"]
+            .iter()
+            .any(|needle| detail.contains(needle));
+    if lost {
+        crate::commands::ExitError::new(
+            crate::commands::EXIT_DISPLAY_GONE,
+            format!("the display server went away ({e}); stopping"),
+        )
+        .into()
+    } else {
+        anyhow!("{e}")
+    }
+}
+
 /// Run the visualizer with real surfaces until quit.
 pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) -> Result<()> {
     let user_dirs = user_preset_dirs();
@@ -790,7 +813,7 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) ->
         pending: Vec::new(),
         applied_presets: HashMap::new(),
     };
-    sonolux_platform::run(Vec::new(), platform_opts, glue).map_err(|e| anyhow!("{e}"))?;
+    sonolux_platform::run(Vec::new(), platform_opts, glue).map_err(explain_platform_error)?;
     match start_error.take() {
         Some(e) => Err(anyhow!(e)),
         None => Ok(()),

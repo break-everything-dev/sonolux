@@ -18,7 +18,7 @@ Commands fall into three groups:
 | `-i, --instance NAME` | Only affect this instance (control commands). By default they affect every running instance. |
 | `-v` / `-vv` / `-vvv`, `-q` | More or less log output. `RUST_LOG` overrides. |
 
-**Exit codes:** `0` success, `1` the command failed (the message says why), `2` a usage error, `3` there is no daemon to talk to, `4` a daemon is already running, `5` the config file is invalid (`run` and `daemon` refuse to start; `sonolux config check` lists every problem).
+**Exit codes:** `0` success, `1` the command failed (the message says why), `2` a usage error, `3` there is no daemon to talk to, `4` a daemon is already running, `5` the config file is invalid (`run` and `daemon` refuse to start; `sonolux config check` lists every problem), `6` the display server went away while running.
 
 ## Control commands
 
@@ -72,6 +72,7 @@ $ sonolux toggle                   # pause if running, resume if paused
 $ sonolux fullscreen                       # opaque, on your primary monitor; Esc closes it
 $ sonolux fullscreen --output HDMI-A-1 --preset galaxy
 $ sonolux fullscreen --fallback-run        # no daemon? run a standalone one instead of failing
+$ sonolux start                            # start the first instance in your config
 $ sonolux start desktop                    # start an instance defined in your config
 $ sonolux start mini --mode window --preset bars    # or invent a new one on the spot
 $ sonolux stop mini                        # close an instance

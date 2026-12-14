@@ -458,6 +458,7 @@ impl SonoluxApp {
                         Some(sonolux_core::ipc::AudioState::Playing) => "Hearing music".to_owned(),
                         Some(sonolux_core::ipc::AudioState::Silent) => "Waiting for sound".to_owned(),
                         Some(sonolux_core::ipc::AudioState::Connecting) => "Connecting to audio".to_owned(),
+                        Some(sonolux_core::ipc::AudioState::Paused) => "Paused".to_owned(),
                         Some(sonolux_core::ipc::AudioState::Error(_)) => "Audio problem".to_owned(),
                         None => format!("Version {version}"),
                     };

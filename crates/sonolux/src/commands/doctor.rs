@@ -185,6 +185,7 @@ fn audio(
             AudioState::Playing => (Level::Ok, "capturing, music playing".to_owned()),
             AudioState::Silent => (Level::Ok, "capturing (silent right now)".to_owned()),
             AudioState::Connecting => (Level::Warn, "connecting to the sound server".to_owned()),
+            AudioState::Paused => (Level::Ok, "capture paused while every visualizer is paused".to_owned()),
             AudioState::Error(e) => (Level::Fail, format!("capture failed: {e}")),
         };
         let device = if device.is_empty() { "default monitor".to_owned() } else { device };

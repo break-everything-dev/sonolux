@@ -66,10 +66,25 @@ fragment = "backdrop.frag"
 primitive = "triangle-strip"
 vertices = 4
 
+# Peak caps for the upper bars, one texel per bar.
+[[buffer]]
+id = "caps"
+size = [192, 1]
+format = "rgba16f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "caps"
+fragment = "caps.frag"
+target = "caps"
+inputs = ["caps"]
+
 # The bars: instances 0..n-1 rise above the line (left channel), n..2n-1
 # hang below it (right channel). Instances beyond 2n are culled.
 [[pass]]
 name = "bars"
+inputs = ["caps"]
 vertex = "bars.vert"
 fragment = "bars.frag"
 primitive = "triangle-strip"

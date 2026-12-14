@@ -11,6 +11,7 @@ flat in float vFreq;
 flat in float vLevel;
 flat in float vMaxLen;
 flat in float vLower;
+flat in float vCap;
 
 void main() {
     float alive = 1.0 - uSilence;
@@ -50,7 +51,19 @@ void main() {
         g *= (0.05 + 0.22 * vLevel) * (1.0 + 0.5 * uBeat) * alive * (1.0 - 0.5 * refl);
     }
 
-    vec3 rgb = col * a + col * g;
-    float alpha = a + g * 0.6;
+    // Peak cap: a small pale dash that holds the recent peak.
+    float cap = 0.0;
+    if (vCap > 0.0) {
+        float cd = sdRoundBox(q - vec2(0.0, vCap), vec2(vHalfW, 0.6 * vHalfW + 0.4), 0.5 * vHalfW);
+        cap = clamp(0.5 - cd, 0.0, 1.0) * 0.85 * mix(1.0, 0.3, uSilence);
+    }
+    vec3 capCol = mix(palette(0.92), vec3(1.0), 0.5);
+
+    vec3 rgb = col * a + col * g + capCol * cap;
+    float alpha = a + g * 0.6 + cap;
+    // A faint dark outline (desktop only) keeps the bars legible over light
+    // wallpapers; on dark ones it is invisible.
+    float outline = smoothstep(2.0, 0.5, d) * (1.0 - body) * 0.2 * presence * uTransparent;
+    alpha += outline;
     fragColor = vec4(rgb, alpha);
 }

@@ -8,7 +8,7 @@ Building takes a few minutes the first time (Rust compiles every dependency). La
 
 ## 1. Install Rust
 
-You need Rust **1.85 or newer**. Distribution packages are often older (Ubuntu 24.04's is 1.75), so the easy way is [rustup](https://rustup.rs):
+You need Rust **1.89 or newer**. Distribution packages are often older (Ubuntu 24.04's is 1.75), so the easy way is [rustup](https://rustup.rs):
 
 ```console
 $ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh

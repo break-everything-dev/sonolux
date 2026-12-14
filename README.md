@@ -27,7 +27,7 @@ Sonolux is a clean-room, MIT-licensed successor to [GLava](https://github.com/ja
 
 ## Quick start
 
-You need a recent [Rust](https://rustup.rs) (1.85+) and a few development libraries; the [installation page](https://sonolux.readthedocs.io/en/latest/installation.html) has exact package names for Debian/Ubuntu, Fedora, Arch and openSUSE. On Debian or Ubuntu:
+You need a recent [Rust](https://rustup.rs) (1.89+) and a few development libraries; the [installation page](https://sonolux.readthedocs.io/en/latest/installation.html) has exact package names for Debian/Ubuntu, Fedora, Arch and openSUSE. On Debian or Ubuntu:
 
 ```sh
 sudo apt install build-essential pkg-config libclang-dev git \

@@ -21,7 +21,7 @@ use sonolux_platform::{
     detect_environment, list_outputs, AppHandler, BackendChoice, DrawResult, Key, PlatformOptions,
     PlatformProxy, Size, SurfaceContext, SurfaceId, SurfaceSpec,
 };
-use sonolux_render::{FrameInfo, PaletteSelector, RenderSettings, Renderer, Transition};
+use sonolux_render::{ErrorThrottle, FrameInfo, PaletteSelector, RenderSettings, Renderer, Transition};
 
 use super::audio::AudioInput;
 use super::events::EventBus;
@@ -138,6 +138,8 @@ struct Surface {
     /// Preset whose failure was already reported (avoid log spam).
     failed_preset: Option<String>,
     last_draw: Option<Instant>,
+    /// Rate limit for render errors that repeat every frame.
+    render_errors: ErrorThrottle,
 }
 
 /// The application handler.
@@ -164,6 +166,29 @@ fn palette_selector(palette: &str, accent: Option<Rgb>) -> PaletteSelector {
     match (PaletteSelector::from_config_str(palette), accent) {
         (PaletteSelector::Accent(_), Some(rgb)) if palette.trim() == "accent" => PaletteSelector::Accent(rgb),
         (selector, _) => selector,
+    }
+}
+
+/// Log a render failure once, then at most once a minute with a repeat
+/// count (a persistent failure would otherwise log every frame).
+fn log_render_result(
+    name: &str,
+    errors: &mut ErrorThrottle,
+    result: Result<(), sonolux_render::RenderError>,
+    now: Instant,
+) {
+    match result {
+        Ok(()) => {
+            let missed = errors.success();
+            if missed > 0 {
+                tracing::info!("{name:?}: rendering recovered ({missed} more failures not logged)");
+            }
+        }
+        Err(e) => match errors.report(&e, now) {
+            Some(0) => tracing::warn!("{name:?}: {e}"),
+            Some(n) => tracing::warn!("{name:?}: {e} (failed {n} more times since the last report)"),
+            None => {}
+        },
     }
 }
 
@@ -363,6 +388,7 @@ impl AppHandler<AppEvent> for Glue {
                         config_serial: self.state.config_serial(),
                         failed_preset: None,
                         last_draw: None,
+                        render_errors: ErrorThrottle::default(),
                     },
                 );
             }
@@ -438,10 +464,11 @@ impl AppHandler<AppEvent> for Glue {
                     opacity,
                     transparent: surface.transparent,
                 };
-                if let Err(e) = surface.renderer.present(self.audio.frame(), &info, None) {
-                    tracing::warn!("{name:?}: {e}");
+                let result = surface.renderer.present(self.audio.frame(), &info, None);
+                if result.is_err() {
                     ctx.clear();
                 }
+                log_render_result(&name, &mut surface.render_errors, result, now);
             }
             return DrawResult::Idle;
         }
@@ -465,9 +492,8 @@ impl AppHandler<AppEvent> for Glue {
             opacity,
             transparent: surface.transparent,
         };
-        if let Err(e) = surface.renderer.render(self.audio.frame(), &info, None) {
-            tracing::warn!("{name:?}: {e}");
-        }
+        let result = surface.renderer.render(self.audio.frame(), &info, None);
+        log_render_result(&name, &mut surface.render_errors, result, now);
         // The last (fully faded) frame has been drawn: rest until sound
         // returns, unless a message is still fading out.
         if paused || (resting && !surface.renderer.osd_visible()) {

@@ -1,0 +1,25 @@
+[package]
+name = "sonolux-platform"
+description = "Windowing for Sonolux: X11 and Wayland surfaces, layer-shell desktop mode, click-through"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+sonolux-core.workspace = true
+glow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+winit = "0.30"
+glutin = "0.32"
+glutin-winit = "0.5"
+raw-window-handle = "0.6"
+smithay-client-toolkit = { version = "0.19", default-features = false, features = ["calloop"] }
+wayland-client = "0.31"
+x11rb = { version = "0.13", features = ["shape", "randr"] }
+
+[lints]
+workspace = true

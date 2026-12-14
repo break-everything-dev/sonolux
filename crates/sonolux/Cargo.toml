@@ -1,0 +1,35 @@
+[package]
+name = "sonolux"
+description = "Sonolux: sound made light. A beautiful music visualizer for the Linux desktop."
+readme = "../../README.md"
+keywords.workspace = true
+categories.workspace = true
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "sonolux"
+path = "src/main.rs"
+
+[dependencies]
+sonolux-core.workspace = true
+sonolux-audio.workspace = true
+sonolux-render.workspace = true
+sonolux-platform.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap_complete = "4"
+clap_mangen = "0.2"
+signal-hook = "0.3"
+
+[lints]
+workspace = true

@@ -3,6 +3,7 @@
 //! Pages live in [`crate::pages`]; each is an `impl SonoluxApp` block.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -93,6 +94,9 @@ pub struct Options {
     pub page: Option<Page>,
     /// Appearance override for this run.
     pub appearance: Option<Appearance>,
+    /// Daemon socket from `--socket` (default: the per-user runtime socket).
+    /// Passed on to the `sonolux` commands the panel runs.
+    pub socket: Option<PathBuf>,
 }
 
 /// The application.
@@ -102,6 +106,8 @@ pub struct SonoluxApp {
     messages: Receiver<WorkerMsg>,
     tasks_tx: Sender<TaskResult>,
     tasks_rx: Receiver<TaskResult>,
+    /// `--socket`, passed on to the `sonolux` commands the panel runs.
+    socket_override: Option<PathBuf>,
     pub(crate) page: Page,
     pub(crate) thumbs: Thumbnails,
     pub(crate) meter: Meter,
@@ -145,7 +151,8 @@ impl SonoluxApp {
         ctx.style_mut_of(Theme::Light, |s| s.interaction.selectable_labels = false);
 
         let repaint = ctx.clone();
-        let (worker, messages) = Worker::spawn(paths::socket_path(), move || repaint.request_repaint())?;
+        let socket = options.socket.clone().unwrap_or_else(paths::socket_path);
+        let (worker, messages) = Worker::spawn(socket, move || repaint.request_repaint())?;
         let (tasks_tx, tasks_rx) = mpsc::channel();
         let prefs = GuiPrefs::load(&GuiPrefs::path());
         let config = ConfigEditor::load(&paths::config_file()).map_err(|e| e.to_string());
@@ -157,6 +164,7 @@ impl SonoluxApp {
             messages,
             tasks_tx,
             tasks_rx,
+            socket_override: options.socket.clone(),
             page: options.page.unwrap_or(Page::Now),
             thumbs: Thumbnails::new(&ctx),
             meter: Meter::default(),
@@ -234,7 +242,9 @@ impl SonoluxApp {
             self.state.starting = Some(Instant::now());
         }
         let repaint = ctx.clone();
-        system::spawn_task(task, self.tasks_tx.clone(), move || repaint.request_repaint());
+        system::spawn_task(task, self.socket_override.clone(), self.tasks_tx.clone(), move || {
+            repaint.request_repaint();
+        });
     }
 
     /// Show a toast.

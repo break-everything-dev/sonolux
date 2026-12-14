@@ -7,16 +7,15 @@
 //!   requests with a fresh status, and reconnects (about once a second) while
 //!   the daemon is away. While connected it blocks on its command channel, so
 //!   it costs nothing when idle.
-//! * the **events** thread holds a second connection subscribed to events
-//!   (and, while the meter is visible, audio levels). It blocks on the socket.
-//!   To change the level subscription the UI shuts that socket down, which
-//!   wakes the thread to resubscribe; no polling.
+//! * the **events** thread holds a second connection, an
+//!   [`sonolux_core::ipc::EventStream`] subscribed to events (and, while the
+//!   meter is visible, audio levels). It blocks on the socket. To change the
+//!   level subscription the UI shuts that stream down through its
+//!   [`ShutdownHandle`], which wakes the thread to resubscribe; no polling.
 //!
 //! Results come back as [`WorkerMsg`]s on a channel, followed by a call to a
 //! `notify` callback (the UI passes `Context::request_repaint`).
 
-use std::io::BufReader;
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -25,8 +24,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use sonolux_core::ipc::{
-    read_message, write_message, Client, ClientMessage, Event, IpcError, PaletteInfo, PresetInfo, Request,
-    Response, ServerMessage, StatusInfo, PROTOCOL_VERSION,
+    Client, Event, IpcError, PaletteInfo, PresetInfo, Request, Response, ShutdownHandle, StatusInfo,
 };
 use sonolux_core::output::OutputInfo;
 
@@ -125,7 +123,7 @@ pub enum WorkerMsg {
 pub struct Worker {
     commands: Sender<Command>,
     want_levels: Arc<AtomicBool>,
-    event_stream: Arc<Mutex<Option<UnixStream>>>,
+    event_stream: Arc<Mutex<Option<ShutdownHandle>>>,
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
 }
@@ -189,8 +187,8 @@ impl Worker {
     /// Close the event connection so its thread reconnects with new settings.
     fn kick_events(&self) {
         if let Ok(guard) = self.event_stream.lock() {
-            if let Some(stream) = guard.as_ref() {
-                let _ = stream.shutdown(std::net::Shutdown::Both);
+            if let Some(handle) = guard.as_ref() {
+                handle.shutdown();
             }
         }
     }
@@ -239,10 +237,9 @@ pub fn describe(err: &IpcError) -> String {
         IpcError::Io(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
             "No permission to reach the Sonolux daemon's socket.".into()
         }
-        IpcError::Io(e)
-            if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut =>
-        {
-            "Sonolux didn't answer in time.".into()
+        IpcError::Timeout => "Sonolux didn't answer in time.".into(),
+        IpcError::Untrusted { uid, .. } => {
+            format!("The Sonolux socket belongs to another user (uid {uid}), so it is not used.")
         }
         other => other.to_string(),
     }
@@ -417,7 +414,7 @@ struct EventLoop {
     out: Outbox,
     control: Sender<Command>,
     want_levels: Arc<AtomicBool>,
-    stream: Arc<Mutex<Option<UnixStream>>>,
+    stream: Arc<Mutex<Option<ShutdownHandle>>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -444,40 +441,37 @@ impl EventLoop {
 
     /// One subscribed connection, until it ends.
     fn session(&self) -> Result<(), SessionEnd> {
-        let stream = UnixStream::connect(&self.socket).map_err(|_| SessionEnd::Unavailable)?;
+        let client = Client::connect(&self.socket).map_err(|_| SessionEnd::Unavailable)?;
         let levels = self.want_levels.load(Ordering::SeqCst);
-        if let (Ok(mut guard), Ok(clone)) = (self.stream.lock(), stream.try_clone()) {
-            *guard = Some(clone);
+        let mut events = client.subscribe(levels).map_err(|_| SessionEnd::Lost)?;
+        if let Ok(mut guard) = self.stream.lock() {
+            *guard = Some(events.shutdown_handle());
         }
-        let mut writer = stream.try_clone().map_err(|_| SessionEnd::Unavailable)?;
-        let mut reader = BufReader::new(stream);
-        let hello = ClientMessage { v: PROTOCOL_VERSION, id: 1, request: Request::Subscribe { levels } };
-        write_message(&mut writer, &hello).map_err(|_| SessionEnd::Lost)?;
+        // The preference may have changed before the handle was published.
+        if self.want_levels.load(Ordering::SeqCst) != levels || self.stop.load(Ordering::SeqCst) {
+            return Err(SessionEnd::Kicked);
+        }
         let mut last = Levels::default();
         loop {
-            let msg = match read_message::<_, ServerMessage>(&mut reader) {
-                Ok(Some(msg)) => msg,
-                Ok(None) | Err(_) => {
-                    if self.stop.load(Ordering::SeqCst) {
-                        return Ok(());
-                    }
-                    // A changed level preference shuts the socket down on purpose.
-                    if self.want_levels.load(Ordering::SeqCst) != levels {
-                        return Err(SessionEnd::Kicked);
-                    }
-                    return Err(SessionEnd::Lost);
-                }
-            };
-            match msg.event {
-                Some(Event::Levels { energy, bass, mid, treble, beat }) => {
+            match events.next(None) {
+                Ok(Event::Levels { energy, bass, mid, treble, beat }) => {
                     let now = Levels { energy, bass, mid, treble, beat };
                     if now.differs_from(&last) {
                         last = now;
                         self.out.send(WorkerMsg::Levels(now));
                     }
                 }
-                Some(event) => self.out.send(WorkerMsg::Event(event)),
-                None => {}
+                Ok(event) => self.out.send(WorkerMsg::Event(event)),
+                Err(_) => {
+                    if self.stop.load(Ordering::SeqCst) {
+                        return Ok(());
+                    }
+                    // A changed level preference shuts the stream down on purpose.
+                    if self.want_levels.load(Ordering::SeqCst) != levels {
+                        return Err(SessionEnd::Kicked);
+                    }
+                    return Err(SessionEnd::Lost);
+                }
             }
         }
     }
@@ -496,8 +490,10 @@ enum SessionEnd {
 mod tests {
     use super::*;
     use sonolux_core::config::Mode;
-    use sonolux_core::ipc::{AudioState, InstanceStatus};
-    use std::io::BufRead;
+    use sonolux_core::ipc::{
+        read_message, write_message, AudioState, ClientMessage, InstanceStatus, ServerMessage,
+    };
+    use std::io::{BufRead, BufReader};
     use std::os::unix::net::UnixListener;
     use std::time::Instant;
 

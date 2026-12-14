@@ -61,9 +61,21 @@ pub fn sonolux_bin() -> PathBuf {
 }
 
 /// Run `task` on a background thread; the result arrives on `done`, then `notify` is called.
-pub fn spawn_task(task: Task, done: Sender<TaskResult>, notify: impl Fn() + Send + 'static) {
+/// A custom daemon `socket` is passed on with `--socket`.
+pub fn spawn_task(
+    task: Task,
+    socket: Option<PathBuf>,
+    done: Sender<TaskResult>,
+    notify: impl Fn() + Send + 'static,
+) {
     let spawned = std::thread::Builder::new().name("sonolux-task".into()).spawn(move || {
-        let result = run_sonolux(task.args());
+        let mut args: Vec<std::ffi::OsString> = Vec::new();
+        if let Some(socket) = socket {
+            args.push("--socket".into());
+            args.push(socket.into());
+        }
+        args.extend(task.args().iter().map(Into::into));
+        let result = run_sonolux(&args);
         let _ = done.send(TaskResult { task, result });
         notify();
     });
@@ -72,9 +84,12 @@ pub fn spawn_task(task: Task, done: Sender<TaskResult>, notify: impl Fn() + Send
     }
 }
 
-fn run_sonolux(args: &[&str]) -> Result<(), String> {
-    let bin = sonolux_bin();
-    let output = Command::new(&bin)
+fn run_sonolux<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> Result<(), String> {
+    run_with(&sonolux_bin(), args)
+}
+
+fn run_with<S: AsRef<std::ffi::OsStr>>(bin: &Path, args: &[S]) -> Result<(), String> {
+    let output = Command::new(bin)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -168,10 +183,8 @@ mod tests {
 
     #[test]
     fn missing_binary_gives_a_helpful_error() {
-        // A path that cannot exist: run_sonolux must explain instead of panicking.
-        std::env::set_var("SONOLUX_BIN", "/nonexistent/sonolux-test-binary");
-        let err = run_sonolux(&["daemon"]).unwrap_err();
-        std::env::remove_var("SONOLUX_BIN");
+        // A path that cannot exist: run_with must explain instead of panicking.
+        let err = run_with(Path::new("/nonexistent/sonolux-test-binary"), &["daemon"]).unwrap_err();
         assert!(err.contains("wasn't found"), "{err}");
     }
 }

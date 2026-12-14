@@ -370,7 +370,7 @@ pub struct SubscribeArgs {
     #[arg(long, value_name = "N")]
     pub count: Option<usize>,
     /// Exit after this many seconds without an event.
-    #[arg(long, value_name = "SECS")]
+    #[arg(long, value_name = "SECS", value_parser = parse_timeout)]
     pub timeout: Option<f64>,
     #[command(flatten)]
     pub target: Target,
@@ -514,6 +514,15 @@ pub fn parse_size(s: &str) -> Result<(u32, u32), String> {
     }
 }
 
+/// Parse a finite, non-negative number of seconds (at most a day).
+pub fn parse_timeout(s: &str) -> Result<f64, String> {
+    s.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && (0.0..=86_400.0).contains(v))
+        .ok_or_else(|| format!("expected a number of seconds from 0 to 86400, got {s:?}"))
+}
+
 /// Parse a number in 0..=1.
 pub fn parse_unit_interval(s: &str) -> Result<f32, String> {
     s.trim()
@@ -614,6 +623,17 @@ mod tests {
             matches!(cli.command, Command::Param { value: ParamValue::Text(ref t), .. } if t == "#ff8800")
         );
         assert!(fails(&["param", "speed"]));
+    }
+
+    #[test]
+    fn numbers_from_the_command_line_are_finite() {
+        assert!(fails(&["subscribe", "--timeout", "inf"]));
+        assert!(fails(&["subscribe", "--timeout", "nan"]));
+        assert!(fails(&["subscribe", "--timeout", "-1"]));
+        assert!(
+            matches!(parse(&["subscribe", "--timeout", "1.5"]).command, Command::Subscribe(ref s) if s.timeout == Some(1.5))
+        );
+        assert!(fails(&["opacity", "nan"]));
     }
 
     #[test]

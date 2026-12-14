@@ -61,11 +61,7 @@ fn main() -> anyhow::Result<()> {
         .with_writer(std::io::stderr)
         .init();
     let cli = Cli::parse();
-    if let Some(socket) = &cli.socket {
-        // The worker reads the socket path through sonolux_core::paths.
-        std::env::set_var("SONOLUX_SOCKET", socket);
-    }
-    let options = Options { page: cli.page, appearance: cli.theme };
+    let options = Options { page: cli.page, appearance: cli.theme, socket: cli.socket };
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Sonolux")

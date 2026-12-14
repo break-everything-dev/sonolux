@@ -92,8 +92,13 @@ fn init_tracing(cli: &Cli, long_running: bool) {
         _ => "trace",
     };
     // Our crates at the chosen level, everything else one notch quieter.
+    // The audio decoder logs raw errors ("probe reach EOF") that our own
+    // messages already explain; only show them when debugging.
+    let decoder = if cli.global.verbose >= 2 { "debug" } else { "off" };
     let default = format!(
-        "{},sonolux={level},sonolux_core={level},sonolux_audio={level},sonolux_render={level},sonolux_platform={level}",
+        "{},sonolux={level},sonolux_core={level},sonolux_audio={level},sonolux_render={level},sonolux_platform={level},\
+         symphonia={decoder},symphonia_core={decoder},symphonia_bundle_mp3={decoder},symphonia_format_riff={decoder},\
+         symphonia_format_ogg={decoder},symphonia_bundle_flac={decoder}",
         if cli.global.verbose >= 2 { "info" } else { "warn" }
     );
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default));

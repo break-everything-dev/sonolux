@@ -50,8 +50,8 @@ impl Pcm {
     fn load(path: Option<&Path>) -> Result<Self> {
         match path {
             Some(p) => {
-                let audio =
-                    sonolux_audio::decode_file(p).with_context(|| format!("cannot use {}", p.display()))?;
+                // The error already names the file and the cause (once).
+                let audio = sonolux_audio::decode_file(p).map_err(|e| anyhow!("{e}"))?;
                 Ok(Self {
                     rate: audio.sample_rate,
                     channels: audio.channels,
@@ -503,16 +503,8 @@ pub fn run(global: &GlobalArgs, args: &RenderArgs) -> Result<()> {
         }
     }
     let size = if thumbnails.is_some() { THUMB_SIZE } else { args.size };
-    let pcm = Pcm::load(args.audio.as_deref())?;
-    let duration = args.duration.unwrap_or(DEFAULT_DURATION).max(1.0 / f64::from(args.fps));
-    let start = args.start.unwrap_or_else(|| match (&thumbnails, &args.audio) {
-        (Some(_), None) => SYNTH_HIGHLIGHT,
-        (Some(_), Some(_)) => (pcm.duration() * 0.66).min((pcm.duration() - 1.0).max(0.0)),
-        _ => 0.0,
-    });
-    if start > pcm.duration() {
-        bail!("--start {start} is past the end of the audio ({:.1} s)", pcm.duration());
-    }
+    // Check everything that can be checked before the (slow) audio decode
+    // and GL set-up: output paths, palette.
     let many = ids.len() > 1;
     let targets: Vec<(String, Target)> = ids
         .iter()
@@ -547,6 +539,27 @@ pub fn run(global: &GlobalArgs, args: &RenderArgs) -> Result<()> {
         };
         settings.palette = crate::app::palette_selector(p, accent);
     }
+
+    let pcm = Pcm::load(args.audio.as_deref())?;
+    let duration = args.duration.unwrap_or(DEFAULT_DURATION).max(1.0 / f64::from(args.fps));
+    let default_start = match (&thumbnails, &args.audio) {
+        (Some(_), None) => SYNTH_HIGHLIGHT,
+        (Some(_), Some(_)) => (pcm.duration() * 0.66).min((pcm.duration() - 1.0).max(0.0)),
+        _ => 0.0,
+    };
+    // Thumbnails use each preset's own moment (`thumbnail_time`) when it has one.
+    let start_for = |id: &str| -> f64 {
+        args.start.unwrap_or_else(|| {
+            thumbnails
+                .as_ref()
+                .and_then(|_| library.get(id)?.manifest.thumbnail_time)
+                .map_or(default_start, |t| f64::from(t).min((pcm.duration() - 1.0).max(0.0)))
+        })
+    };
+    if let Some(start) = args.start.filter(|s| *s > pcm.duration()) {
+        bail!("--start {start} is past the end of the audio ({:.1} s)", pcm.duration());
+    }
+    let starts: Vec<f64> = targets.iter().map(|(id, _)| start_for(id)).collect();
     let renderer = OfflineRenderer::new(size.0, size.1, library.clone(), settings)
         .map_err(|e| anyhow!("cannot create a headless OpenGL context: {e}"))?;
     let progress = std::io::stderr().is_terminal() && !global.quiet;
@@ -560,7 +573,7 @@ pub fn run(global: &GlobalArgs, args: &RenderArgs) -> Result<()> {
         if progress {
             eprint!("\r  {id} ({}/{})   ", n + 1, targets.len());
         }
-        match job.render(id, target, start, duration) {
+        match job.render(id, target, starts[n], duration) {
             Ok(path) => {
                 if progress {
                     eprint!("\r\x1b[2K");

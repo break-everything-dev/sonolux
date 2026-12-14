@@ -517,9 +517,13 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
                 Some(new) if new != old => {
                     let r = desktop_px_rect(&s.spec, new);
                     tracing::info!("{id}: monitor {} changed, moving to {r:?}", new.info.name);
-                    if let (Some(xid), Some(x11)) = (s.xid, &self.x11) {
-                        let _ = x11.configure(xid, r.x, r.y, r.width, r.height);
-                    }
+                    // The window was created non-resizable (min = max size
+                    // hints), so update the hints or the WM keeps the old size.
+                    let size = PhysicalSize::new(r.width, r.height);
+                    s.window.set_min_inner_size(Some(size));
+                    s.window.set_max_inner_size(Some(size));
+                    let _ = s.window.request_inner_size(size);
+                    s.window.set_outer_position(PhysicalPosition::new(r.x, r.y));
                     s.monitor = Some(new.clone());
                 }
                 Some(_) => {}

@@ -1,14 +1,12 @@
 //! Test helper for headless wlroots compositors (sway): creates a virtual
 //! pointer (`zwlr_virtual_pointer_v1`) and keeps it alive, so the seat has
 //! a pointer capability and `swaymsg seat - cursor set/press/release` can
-//! drive real `wl_pointer` events. Exits on stdin EOF.
+//! drive real `wl_pointer` events. Runs until killed.
 //!
 //! ```text
 //! cargo run -p sonolux-platform --example wl_virtual_pointer &
 //! swaymsg seat - cursor set 640 400; swaymsg seat - cursor press button1
 //! ```
-
-use std::io::Read;
 
 use smithay_client_toolkit::reexports::client::globals::{registry_queue_init, GlobalListContents};
 use smithay_client_toolkit::reexports::client::protocol::{wl_registry, wl_seat};
@@ -56,8 +54,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _pointer = manager.create_virtual_pointer(Some(&seat), &qh, ());
     queue.roundtrip(&mut State)?;
     println!("VIRTUAL-POINTER ready");
-    // Keep the device (and thus the seat's pointer capability) until EOF.
-    let mut sink = Vec::new();
-    let _ = std::io::stdin().read_to_end(&mut sink);
-    Ok(())
+    // Keep the device (and thus the seat's pointer capability) until killed;
+    // dispatching also notices the compositor going away.
+    loop {
+        queue.blocking_dispatch(&mut State)?;
+    }
 }

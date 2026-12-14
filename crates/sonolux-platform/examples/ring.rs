@@ -256,7 +256,7 @@ impl AppHandler<()> for Demo {
     }
 }
 
-fn parse<T: serde_like::FromArg>(v: &str, what: &str) -> T {
+fn parse<T: cli::FromArg>(v: &str, what: &str) -> T {
     T::from_arg(v).unwrap_or_else(|| {
         eprintln!("invalid {what}: {v}");
         std::process::exit(2)
@@ -264,7 +264,7 @@ fn parse<T: serde_like::FromArg>(v: &str, what: &str) -> T {
 }
 
 /// Tiny argument parsing for enums, without pulling in an argument parser.
-mod serde_like {
+mod cli {
     use super::*;
     pub trait FromArg: Sized {
         fn from_arg(s: &str) -> Option<Self>;

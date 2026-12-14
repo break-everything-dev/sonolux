@@ -252,13 +252,6 @@ impl X11Helper {
         self.conn.flush().map_err(PlatformError::x11)
     }
 
-    /// Move/resize a window directly (used after output changes).
-    pub(crate) fn configure(&self, win: Window, x: i32, y: i32, w: u32, h: u32) -> Result<(), PlatformError> {
-        let aux = ConfigureWindowAux::new().x(x).y(y).width(w).height(h);
-        self.conn.configure_window(win, &aux).map_err(PlatformError::x11)?;
-        self.conn.flush().map_err(PlatformError::x11)
-    }
-
     /// Ask the WM (again) for the desktop states, for WMs that ignore the
     /// initial property. Harmless when the states are already set.
     pub(crate) fn reassert_desktop_state(&self, win: Window, layer: Layer) -> Result<(), PlatformError> {

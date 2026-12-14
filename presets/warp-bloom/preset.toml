@@ -5,6 +5,7 @@ category = "retro"
 tags = ["feedback", "particles", "psychedelic", "energetic", "colourful", "full-screen"]
 transparent = false
 cost = "medium"
+thumbnail_time = 38.5
 
 [defaults]
 palette = "neon-noir"

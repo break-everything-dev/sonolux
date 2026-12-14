@@ -50,3 +50,16 @@ vec3 inkAbsorb(float t) {
     // tones pale washes.
     return -log(clamp(c, 0.04, 1.0)) * 0.85 + 0.1 + 0.6 * (1.0 - luma(raw));
 }
+
+// Glowing dye for the dark-water look: the palette colour at t, normalised
+// so the palette's deep tones still glow, scaled to carry about as much
+// "ink" (for buoyancy) as an absorbing dye.
+vec3 inkGlow(float t) {
+    vec3 c = palette(t);
+    return c / max(max(c.r, max(c.g, c.b)), 0.2) * 1.4;
+}
+
+// What a source pours in: glowing dye in dark water, absorbance on paper.
+vec3 inkDye(float tGlow, float tPaper) {
+    return p_paper ? inkAbsorb(tPaper) : inkGlow(tGlow);
+}

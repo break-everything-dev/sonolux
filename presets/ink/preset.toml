@@ -1,14 +1,14 @@
 id = "ink"
 name = "Ink"
-description = "Ink in water: drops fall on the beat and bloom into curling plumes, while the music feeds threads of colour that swirl and mix."
+description = "Glowing ink in dark water: drops fall on the beat and bloom into curling plumes, while bass, mids and treble feed threads of their own colour that swirl and mix."
 category = "modern"
 tags = ["simulation", "fluid", "calm", "organic", "full-screen"]
 transparent = false
 cost = "high"
 
 [defaults]
-palette = "ocean"
-bloom = 0.15
+palette = "vapor"
+bloom = 0.4
 vignette = 0.35
 
 [[param]]
@@ -40,6 +40,13 @@ min = 0.0
 max = 2.0
 step = 0.05
 description = "How much ink the music pours in as thin threads"
+
+[[param]]
+id = "paper"
+label = "Milky water"
+kind = "bool"
+default = false
+description = "Dark ink in bright, milky water instead of glowing ink in dark water"
 
 [[param]]
 id = "linger"

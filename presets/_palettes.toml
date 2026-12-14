@@ -100,3 +100,9 @@ id = "hubble"
 name = "Hubble"
 colors = ["#010307", "#03121b", "#08384a", "#0f7a84", "#58c4b4", "#f29b38", "#ffeccb"]
 positions = [0.0, 0.12, 0.3, 0.48, 0.64, 0.84, 1.0]
+
+[[palette]]
+id = "starlight"
+name = "Starlight"
+colors = ["#02030a", "#0b1640", "#1f4fa8", "#5aa2ff", "#cfe3ff", "#ffd9a0", "#ffae55"]
+positions = [0.0, 0.14, 0.32, 0.5, 0.68, 0.84, 1.0]

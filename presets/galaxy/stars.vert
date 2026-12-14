@@ -60,14 +60,16 @@ void main() {
     b *= 1.0 + uTreble * 0.9 * smoothstep(0.15, 0.6, b) * max(tw, -0.6);
 
     float alive = mix(1.0, 0.55, uSilence) * (1.0 + 1.2 * galRing(a));
-    b *= alive * 1.1 * (0.75 + 0.55 * uEnergy + 0.25 * easeOutCubic(uBeat) * arm);
+    b *= alive * 1.5 * (0.6 + 0.8 * uEnergy + 0.3 * easeOutCubic(uBeat) * arm);
 
     // Colour: warm old stars in the bulge, palette mid-tones in the arms.
     float t;
     if (bulge) {
-        t = 0.78 + 0.16 * h5;
+        t = 0.84 + 0.16 * h5;
     } else {
-        t = mix(0.55 + 0.35 * h5, 0.3 + 0.25 * h5, arm) + 0.08 * uMid;
+        // Arms: young, blue (palette's cool middle); between them older,
+        // paler stars drifting towards the warm end.
+        t = mix(0.5 + 0.35 * h5, 0.36 + 0.18 * h5, arm) + 0.06 * uMid;
     }
     vec3 col = mix(palette(clamp(t, 0.0, 1.0)), vec3(1.0), 0.18 + 0.5 * pow(h4, 4.0));
 

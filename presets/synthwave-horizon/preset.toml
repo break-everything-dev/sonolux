@@ -4,7 +4,7 @@ description = "A retro-futurist sunset over a neon grid. The mountains are the m
 category = "modern"
 tags = ["retro", "neon", "synthwave", "spectrogram", "cinematic"]
 transparent = false
-cost = "medium"
+cost = "high"
 
 [defaults]
 palette = "synthwave"

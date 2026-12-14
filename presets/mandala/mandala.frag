@@ -134,18 +134,19 @@ void main() {
         float dist;
         vec4 c = petalRing(p, R, k, level, dist);
         float hue = 0.08 + 0.21 * float(k) + 0.1 * level + hueDrift;
-        vec3 lineCol = mix(palette(hue), vec3(1.0), 0.15 + 0.25 * level);
+        // Less white on the desktop, where pale lines vanish on light wallpapers.
+        vec3 lineCol = mix(palette(hue), vec3(1.0), (0.15 + 0.25 * level) * mix(1.0, 0.4, uTransparent));
         vec3 washCol = palette(hue + 0.08);
         float glow = glowFalloff(max(dist, 0.0), 2.0 + 2.0 * level) * smoothstep(10.0, 0.0, dist)
             * (0.08 + 0.22 * level) * (1.0 + 0.6 * uBeat) * (1.0 - uSilence);
 
         float lineA = c.x * rest * mix(0.7, 1.0, level);
-        float washA = c.y * rest;
+        float washA = c.y * rest * mix(1.0, 0.6, uTransparent);
         // Premultiplied layer: line over wash, plus glow light.
         vec3 lc = lineCol * lineA + washCol * washA * (1.0 - lineA) + lineCol * glow;
         float la = lineA + washA * (1.0 - lineA) + glow * 0.5;
         // Dark halo (alpha only) separates the lines from bright wallpapers.
-        float shade = opaque ? 0.0 : c.w * 0.16 * rest * (1.0 - lineA);
+        float shade = opaque ? 0.0 : c.w * 0.26 * rest * (1.0 - lineA);
         col += T * lc;
         alpha += T * min(la + shade, 1.0);
         T *= (1.0 - min(la, 1.0)) * (1.0 - 0.85 * c.z);

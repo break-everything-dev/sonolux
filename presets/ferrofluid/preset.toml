@@ -42,6 +42,15 @@ max = 3.0
 step = 0.05
 description = "How fast the camera circles the pool"
 
+# Slow audio envelopes for the lights (x = energy, y = bass), so the studio
+# breathes with the music instead of jumping with every kick.
+[[buffer]]
+id = "env"
+size = [1, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
 # The raymarched scene at half resolution; the output pass upsamples it.
 [[buffer]]
 id = "scene"
@@ -51,9 +60,16 @@ filter = "linear"
 wrap = "clamp"
 
 [[pass]]
+name = "env"
+fragment = "env.frag"
+target = "env"
+inputs = ["env"]
+
+[[pass]]
 name = "march"
 fragment = "march.frag"
 target = "scene"
+inputs = ["env"]
 
 [[pass]]
 name = "output"

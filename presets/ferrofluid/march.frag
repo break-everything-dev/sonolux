@@ -12,8 +12,21 @@ const float DOME = 0.085;    // pool thickness at the centre
 
 float gAlive;
 float gBeat;
+float gSwell;
 float gBass;
+float gEnergy;     // slow (env pass)
+float gSlowBass;   // slow (env pass)
 float gRot;
+
+// Eased beat swell: 0 on the beat frame, peaks ~90 ms later, gone by 250 ms
+// (uBeat = (1 - age / 0.25 s)^2).
+float beatSwell() {
+    if (uBeat <= 0.0) {
+        return 0.0;
+    }
+    float a = 1.0 - sqrt(clamp(uBeat, 0.0, 1.0));
+    return sin(PI * a) * (1.0 - a) * 1.55;
+}
 
 // Flat-topped pool profile (0 outside).
 float pool(vec2 xz, out float rim) {
@@ -47,7 +60,7 @@ float spikeField(vec2 xz, float rim) {
     }
     float level = spectrum(0.02 + 0.85 * clamp(rc / 0.85, 0.0, 1.0));
     float h = mask * gAlive * p_spikes * (0.015 + 0.05 * uEnergy + 0.48 * smoothstep(0.08, 0.75, level) * (0.55 + 0.45 * gBass)
-                                         + 0.07 * gBeat);
+                                         + 0.07 * gSwell);
     // Beats also send a ring outwards that lifts the spikes it passes.
     float ring = exp(-pow((rc - (1.0 - gBeat) * 0.9) / 0.12, 2.0)) * gBeat;
     h += ring * 0.08 * mask * gAlive;
@@ -67,25 +80,36 @@ float height(vec2 xz) {
     return p + spikeField(xz, rim);
 }
 
-// Dark studio seen in direction d (what the fluid reflects), in a frame
-// that follows the camera (+z = the way the camera looks), so the lighting
-// stays composed while the camera circles: a warm backlight behind the pool
-// outlines the spikes, coloured strips on both sides, a soft key above.
+// Studio seen in direction d (what the fluid reflects), in a frame that
+// follows the camera (+z = the way the camera looks), so the lighting stays
+// composed while the camera circles. A large softbox overhead (palette top)
+// gives the flat pool and the spike flanks their big glossy highlights, a
+// warm rim light low behind the pool outlines the spikes, coloured strips
+// sit on both sides, and a cool key comes from above the camera.
 vec3 studio(vec3 d) {
     float az = atan(d.x, d.z);
     float el = d.y;
-    vec3 c = vec3(0.01) + palette(0.15) * 0.04 * smoothstep(-0.1, 0.6, el);
-    float pulse = 1.0 + 0.6 * gBeat;
-    // Backlight: a wide warm band low behind the pool.
-    float back = exp(-pow(az / 0.55, 2.0)) * smoothstep(-0.05, 0.08, el) * smoothstep(0.45, 0.15, el);
-    c += palette(0.66) * back * 3.0 * pulse;
-    // A faint warm ceiling bounce ahead, so the flat pool reads as a mirror.
-    c += palette(0.7) * 0.22 * smoothstep(0.1, 0.55, el) * exp(-az * az / 1.2);
+    float energy = gEnergy;
+    // Dim backdrop: a warm gradient near the horizon fading to black.
+    vec3 c = palette(0.15) * 0.5 * smoothstep(0.7, 0.0, el) + vec3(0.006);
+    c += mix(palette(0.6), palette(0.8), 0.5 * energy) * (0.16 + 0.62 * energy) * smoothstep(0.25, 0.0, el) * step(abs(az), 2.2);
+    float pulse = 1.0 + 0.35 * gSwell;
+    // Softbox overhead, slightly ahead: a soft, round-cornered light whose
+    // reflection is a smooth glossy gradient across the black fluid.
+    vec3 soft = mix(palette(0.86), vec3(1.0), 0.15);
+    float sb = exp(-pow(az / 0.45, 4.0) - pow((el - 0.42) / 0.17, 4.0));
+    c += soft * sb * (1.5 + 2.0 * energy) * pulse;
+    // A long thin strip light lower down (a bright line across the pool).
+    float strip = exp(-pow((el - 0.2) / 0.014, 2.0)) * smoothstep(1.3, 1.0, abs(az));
+    c += soft * strip * (1.2 + 1.5 * energy) * pulse;
+    // Rim light: a warm band low behind the pool.
+    float back = exp(-pow(az / 0.6, 2.0)) * smoothstep(-0.05, 0.06, el) * smoothstep(0.24, 0.08, el);
+    c += palette(0.72) * back * (2.0 + 2.0 * gSlowBass) * pulse;
     // Side strips.
     float s1 = exp(-pow((az - 1.45) / 0.16, 2.0)) * smoothstep(-0.05, 0.1, el) * smoothstep(0.75, 0.45, el);
     float s2 = exp(-pow((az + 1.5) / 0.16, 2.0)) * smoothstep(-0.05, 0.1, el) * smoothstep(0.75, 0.45, el);
-    c += palette(0.45) * s1 * 2.0 * (0.8 + 0.6 * gBass);
-    c += palette(0.82) * s2 * 1.6;
+    c += palette(0.6) * s1 * 2.4 * (0.7 + 0.8 * gSlowBass);
+    c += palette(0.82) * s2 * 2.0 * (0.7 + 0.6 * energy);
     // Soft key above, a little behind the camera.
     float kd = length(vec2(az > 0.0 ? az - PI : az + PI, (el - 0.75) * 2.0));
     // (A fixed cool white: the steel-blue highlight is part of the look.)
@@ -94,8 +118,8 @@ vec3 studio(vec3 d) {
     for (int i = 0; i < 4; i++) {
         float fi = float(i);
         vec3 ld = normalize(vec3(sin(fi * 2.4 + 0.5), 0.3 + 0.3 * hash11(fi), cos(fi * 2.4 + 0.5)));
-        float sp = pow(max(dot(d, ld), 0.0), 700.0);
-        c += palette(0.95) * sp * (0.5 + 6.0 * uTreble * gAlive);
+        float sp = pow(max(dot(d, ld), 0.0), 500.0);
+        c += palette(0.95) * sp * (1.0 + 8.0 * uTreble * gAlive);
     }
     return c;
 }
@@ -103,31 +127,38 @@ vec3 studio(vec3 d) {
 // Floor: a dark plate in a warm spotlight pool.
 vec3 floorColor(vec2 xz) {
     float r = length(xz - vec2(0.1, 0.05));
-    float spot = exp(-r * r * 0.4);
-    vec3 c = palette(0.12) * 0.1 + palette(0.62) * 0.55 * spot * (0.8 + 0.3 * gBass + 0.15 * gBeat);
+    float spot = exp(-r * r * 0.5);
+    vec3 c = palette(0.12) * 0.12 + palette(0.62) * 0.5 * spot * (0.7 + 0.4 * gEnergy + 0.15 * gSwell);
     // Soft shadow/ink stain around the pool.
     float rim;
     pool(xz * 0.93, rim);
-    c *= mix(0.6, 1.0, smoothstep(0.95, 1.2, rim));
+    c *= mix(0.55, 1.0, smoothstep(0.95, 1.2, rim));
     return c;
 }
 
-// Far background: darkness with a warm haze along the horizon.
+// Far background: a gradient from palette(0.15) at the horizon to black.
 vec3 background(vec3 rd) {
-    return palette(0.1) * 0.03 + palette(0.58) * 0.1 * exp(-max(rd.y, 0.0) * 9.0) * (0.8 + 0.4 * gBass);
+    float y = max(rd.y, 0.0);
+    vec3 sweep = mix(palette(0.6), palette(0.8), 0.5 * gEnergy) * (0.16 + 0.62 * gEnergy + 0.1 * gSwell);
+    return mix(sweep, palette(0.15) * 0.3, smoothstep(0.0, 0.5, y));
 }
 
 void main() {
     vec2 p = centered(vUv);
     gAlive = 1.0 - uSilence;
     gBeat = uBeat * uBeat * gAlive;
+    gSwell = beatSwell() * gAlive;
     gBass = uBass * gAlive;
+    vec4 envS = texelFetch(env, ivec2(0, 0), 0);
+    gEnergy = envS.x;
+    gSlowBass = envS.y;
     gRot = uMusicTime * 0.04;
 
-    // Camera orbiting slowly, looking down at the pool.
+    // Camera orbiting slowly, close enough that the pool fills about two
+    // thirds of the width, looking down at it.
     float ca = uMusicTime * 0.05 * p_speed + 0.6;
-    vec3 ro = vec3(1.95 * sin(ca), 0.95, 1.95 * cos(ca));
-    vec3 ta = vec3(0.0, 0.12, 0.0);
+    vec3 ro = vec3(1.62 * sin(ca), 0.86, 1.62 * cos(ca));
+    vec3 ta = vec3(0.0, -0.06, 0.0);
     vec3 fw = normalize(ta - ro);
     vec3 rt = normalize(cross(fw, vec3(0.0, 1.0, 0.0)));
     vec3 up = cross(rt, fw);
@@ -214,10 +245,18 @@ void main() {
             env = mix(env, floorColor(pos.xz + r.xz * (pos.y / max(-r.y, 0.05))), smoothstep(0.0, -0.15, r.y));
         }
         col = palette(0.1) * 0.015 + env * fres * occ;
+        // Spike tips catch the light: a bright cap where a raised spike's
+        // surface faces up.
+        float tip = smoothstep(0.05, 0.22, pos.y - ph) * smoothstep(0.55, 0.95, n.y);
+        col += mix(palette(0.95), vec3(1.0), 0.3) * tip * (0.6 + 0.8 * gEnergy + 0.5 * gSwell);
     } else {
         col = floorColor(pos.xz);
-        // Distance falloff into the background haze.
-        col = mix(background(rd), col, exp(-max(length(pos.xz) - 1.5, 0.0) * 0.45));
+        // The floor sweeps up into a softly lit backdrop behind the pool
+        // (warmer and brighter when the music is loud), so the black fluid
+        // and its spikes stand out in silhouette.
+        float far = 1.0 - exp(-max(length(pos.xz) - 1.15, 0.0) * 1.2);
+        vec3 sweep = mix(palette(0.6), palette(0.8), 0.5 * gEnergy) * (0.16 + 0.62 * gEnergy + 0.1 * gSwell);
+        col = mix(col, sweep, far);
     }
     col *= mix(1.0, 0.8, uSilence);
     fragColor = vec4(col, 1.0);

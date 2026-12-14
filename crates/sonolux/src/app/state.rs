@@ -527,6 +527,14 @@ impl AppState {
         }
     }
 
+    fn set_opacity(&mut self, idx: usize, opacity: f32) {
+        let inst = &mut self.instances[idx].0;
+        if inst.opacity != opacity {
+            inst.opacity = opacity;
+            self.bus.publish(Event::OpacityChanged { instance: inst.name().to_owned(), opacity });
+        }
+    }
+
     fn set_paused(&mut self, idx: usize, paused: bool) {
         let inst = &mut self.instances[idx].0;
         if inst.paused != paused {
@@ -591,6 +599,8 @@ impl AppState {
             let palette = self.config.render.palette.clone();
             for (inst, _) in &mut self.instances {
                 inst.set_palette(&palette);
+                let instance = inst.name().to_owned();
+                self.bus.publish(Event::PaletteChanged { instance, palette: palette.clone() });
             }
         }
         if self.opts.daemon {
@@ -624,10 +634,10 @@ impl AppState {
                             Err(e) => tracing::error!("instance {name:?}: {}", e.message),
                         }
                     }
-                    let inst = &mut self.instances[idx].0;
                     if old.opacity != new_cfg.opacity {
-                        inst.opacity = new_cfg.opacity;
+                        self.set_opacity(idx, new_cfg.opacity);
                     }
+                    let inst = &mut self.instances[idx].0;
                     let fixed_changed = old.preset != new_cfg.preset;
                     inst.cfg = new_cfg.clone();
                     if fixed_changed {
@@ -773,7 +783,10 @@ impl AppState {
                 // Store the canonical spelling ("#FF8800 " becomes "#ff8800").
                 let palette = choice.to_string();
                 for idx in targets {
-                    self.instances[idx].0.set_palette(&palette);
+                    let inst = &mut self.instances[idx].0;
+                    inst.set_palette(&palette);
+                    let instance = inst.name().to_owned();
+                    self.bus.publish(Event::PaletteChanged { instance, palette: palette.clone() });
                 }
                 Response::Ok
             }
@@ -789,7 +802,7 @@ impl AppState {
                     Err(e) => return error(e.kind, e.message),
                 };
                 for idx in targets {
-                    self.instances[idx].0.opacity = opacity;
+                    self.set_opacity(idx, opacity);
                 }
                 Response::Ok
             }
@@ -868,7 +881,9 @@ impl AppState {
             };
             match spec.coerce(value) {
                 Ok(v) => {
-                    inst.set_param(name, v);
+                    inst.set_param(name, v.clone());
+                    let instance = inst.name().to_owned();
+                    self.bus.publish(Event::ParamChanged { instance, name: name.to_owned(), value: v });
                     applied += 1;
                 }
                 Err(e) => last_err = Some(error(ErrorKind::InvalidArgument, e)),
@@ -1107,6 +1122,38 @@ pub(crate) mod tests {
         let line = rx.try_recv().unwrap();
         let text = std::str::from_utf8(&line).unwrap();
         assert!(text.contains("preset_changed") && text.contains("radial"), "{text}");
+    }
+
+    #[test]
+    fn palette_opacity_and_param_changes_are_published() {
+        let (mut state, mut host) = daemon();
+        let (tx, rx) = std::sync::mpsc::sync_channel(16);
+        state.bus().subscribe(1, tx, false);
+        state.handle(Request::SetPalette { instance: None, palette: "fire".into() }, &mut host);
+        state.handle(Request::SetOpacity { instance: None, opacity: 0.5 }, &mut host);
+        state.handle(Request::SetOpacity { instance: None, opacity: 0.5 }, &mut host); // unchanged
+        state.handle(
+            Request::SetParam { instance: None, name: "speed".into(), value: ParamValue::Int(9) },
+            &mut host,
+        );
+        let events: Vec<Event> = rx
+            .try_iter()
+            .map(|line| {
+                serde_json::from_slice::<sonolux_core::ipc::ServerMessage>(&line).unwrap().event.unwrap()
+            })
+            .collect();
+        assert_eq!(
+            events,
+            [
+                Event::PaletteChanged { instance: "desktop".into(), palette: "fire".into() },
+                Event::OpacityChanged { instance: "desktop".into(), opacity: 0.5 },
+                Event::ParamChanged {
+                    instance: "desktop".into(),
+                    name: "speed".into(),
+                    value: ParamValue::Float(2.0)
+                },
+            ]
+        );
     }
 
     #[test]

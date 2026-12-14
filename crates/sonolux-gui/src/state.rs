@@ -165,6 +165,24 @@ impl AppState {
                     i.paused = paused;
                 }
             }
+            Event::PaletteChanged { instance, palette } => {
+                if let Some(i) = self.instance_mut(&instance) {
+                    i.palette = palette;
+                }
+            }
+            Event::OpacityChanged { instance, opacity } => {
+                if let Some(i) = self.instance_mut(&instance) {
+                    i.opacity = opacity;
+                }
+            }
+            Event::ParamChanged { instance, name, value } => {
+                if let Some(i) = self.instance_mut(&instance) {
+                    match i.params.iter_mut().find(|(n, _)| *n == name) {
+                        Some((_, v)) => *v = value,
+                        None => i.params.push((name, value)),
+                    }
+                }
+            }
             Event::InstanceStarted { .. } | Event::InstanceStopped { .. } => reaction.refresh_status = true,
             Event::ConfigReloaded => {
                 reaction.refresh_status = true;

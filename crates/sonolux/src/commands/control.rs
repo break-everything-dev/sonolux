@@ -541,7 +541,10 @@ fn event_instance(event: &Event) -> Option<&str> {
         Event::PresetChanged { instance, .. }
         | Event::InstanceStarted { instance }
         | Event::InstanceStopped { instance }
-        | Event::PausedChanged { instance, .. } => Some(instance),
+        | Event::PausedChanged { instance, .. }
+        | Event::PaletteChanged { instance, .. }
+        | Event::OpacityChanged { instance, .. }
+        | Event::ParamChanged { instance, .. } => Some(instance),
         _ => None,
     }
 }
@@ -560,6 +563,9 @@ pub fn format_event(event: &Event) -> String {
         Event::PausedChanged { instance, paused } => {
             format!("{instance}: {}", if *paused { "paused" } else { "resumed" })
         }
+        Event::PaletteChanged { instance, palette } => format!("{instance}: palette \u{2192} {palette}"),
+        Event::OpacityChanged { instance, opacity } => format!("{instance}: opacity \u{2192} {opacity:.2}"),
+        Event::ParamChanged { instance, name, value } => format!("{instance}: {name} \u{2192} {value}"),
         Event::ConfigReloaded => "config reloaded".into(),
         Event::Levels { energy, bass, mid, treble, beat } => format!(
             "energy {} bass {} mid {} treble {} {}",

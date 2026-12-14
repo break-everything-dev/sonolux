@@ -1,6 +1,104 @@
 # Sonolux
 
-*Sound made light.* A modern, beautiful music visualizer for the Linux desktop,
-for X11 and Wayland, KDE and GNOME. Work in progress.
+*Sonolux, from Latin* sonus *"sound" +* lux *"light": sound made light.*
 
-Licensed under the MIT licence.
+<p align="center">
+  <img src="docs/_static/hero.webp" alt="Eight Sonolux visualizations playing side by side: aurora, halo ring, galaxy, synthwave horizon, neon skyline, lava lamp, mandala and cymatics" width="100%">
+</p>
+
+Your music has been playing in the dark this whole time. Sonolux fixes that.
+
+It turns whatever you are listening to into light: a **transparent layer on your desktop** that floats behind your windows and never steals a click, a **full-screen show** for parties and movie nights, or a modest window to keep an eye on while you work. It runs on **X11 and Wayland**, on **KDE Plasma and GNOME** (and sway-like compositors), and it tries hard to behave like a polite houseguest: it falls asleep when the music stops, and you can put it on a diet with a couple of settings.
+
+Sonolux is a clean-room, MIT-licensed successor to [GLava](https://github.com/jarcode-foss/glava), the beloved desktop visualizer. Same spirit, brand-new code.
+
+> **Status: early preview (0.1).** It builds, it dances, and it has been tested a lot, but only in a lab with no real GPU. See [Honest limitations](#honest-limitations) before you bet your movie night on it.
+
+## Highlights
+
+- **A desktop layer that does not get in the way.** Transparent, below your windows, on every workspace, out of Alt+Tab, never takes focus, and **click-through**: clicks go to whatever is behind it.
+- **Full-screen mode** in the spirit of the old Windows Media Player and Winamp visualizers: colourful, always moving, speeding up and slowing down with the music.
+- **36 visualizations**: 7 classics (bars, waveform, radial, ...), 5 retro psychedelics, and 24 brand-new scenes (auroras, galaxies, lava lamps, neon cities, cymatics, ferrofluid, ...). 17 of them are desktop-ready.
+- **18 colour palettes**, or follow your desktop's accent colour, or let them drift.
+- **A small GUI, a friendly CLI and a background service.** Click, type, or bind `sonolux next` to a key.
+- **Built to be light.** It idles when the music stops, pausing draws nothing, and `fps`, `render_scale` and a cost label per visualization let you tune the rest (real-GPU numbers are still to come, see below).
+- **Hear everything.** Follows your default output via PipeWire or PulseAudio, or reads an MPD FIFO.
+- **Write your own.** A visualization is a folder with a TOML file and a GLSL shader. Hot reload included.
+
+## Quick start
+
+You need a recent [Rust](https://rustup.rs) (1.85+) and a few development libraries; the [installation page](https://sonolux.readthedocs.io/en/latest/installation.html) has exact package names for Debian/Ubuntu, Fedora, Arch and openSUSE. On Debian or Ubuntu:
+
+```sh
+sudo apt install build-essential pkg-config libclang-dev git \
+  libpulse-dev libpipewire-0.3-dev libspa-0.2-dev libwayland-dev \
+  libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libx11-xcb-dev \
+  libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-randr0-dev \
+  libegl1-mesa-dev libgl1-mesa-dev libfontconfig1-dev
+
+git clone https://github.com/break-everything-dev/sonolux.git
+cd sonolux
+tools/install.sh            # builds, installs into ~/.local (add --help to see options)
+
+sonolux doctor              # checks your session, graphics and audio
+sonolux service enable      # starts the desktop visualizer now and at every login
+```
+
+Play some music. That is it. (Not seeing anything? `sonolux doctor` has opinions, and the [troubleshooting page](https://sonolux.readthedocs.io/en/latest/troubleshooting.html) has more.)
+
+To remove everything again: `tools/install.sh --uninstall`.
+
+## Three ways to use it
+
+| | How | Try |
+|---|---|---|
+| **The control panel** | A small window with a gallery, colours, instances and settings | `sonolux-gui` |
+| **The command line** | Every action is one command, great for keyboard shortcuts and scripts | `sonolux next`, `sonolux set aurora`, `sonolux palette ocean`, `sonolux pause` |
+| **The background service** | Starts with your session and sits there looking pretty | `sonolux service enable` |
+
+```sh
+sonolux fullscreen                      # party time (Esc to close)
+sonolux run --mode window --preset bars # try one in a window
+sonolux list presets                    # see what is on the menu
+sonolux render --preset aurora --audio song.flac --duration 8 --out aurora.mp4   # no screen needed
+```
+
+## Documentation
+
+The manual is built with Sphinx (sources in [`docs/`](docs/), ready for Read the Docs):
+
+- [Installation](https://sonolux.readthedocs.io/en/latest/installation.html) and [Getting started](https://sonolux.readthedocs.io/en/latest/getting-started.html)
+- [Using the control panel](https://sonolux.readthedocs.io/en/latest/gui.html) and [the command line](https://sonolux.readthedocs.io/en/latest/cli.html)
+- [Running in the background](https://sonolux.readthedocs.io/en/latest/background.html), including keyboard shortcuts for KDE and GNOME
+- [Desktop mode](https://sonolux.readthedocs.io/en/latest/desktop-mode.html) and [full-screen mode](https://sonolux.readthedocs.io/en/latest/fullscreen-mode.html)
+- [The gallery of all 36 visualizations](https://sonolux.readthedocs.io/en/latest/visualizations/index.html) with every parameter
+- [Configuration reference](https://sonolux.readthedocs.io/en/latest/configuration.html), [audio setup](https://sonolux.readthedocs.io/en/latest/audio.html) and [performance tuning](https://sonolux.readthedocs.io/en/latest/performance.html)
+- [Writing your own visualizations](https://sonolux.readthedocs.io/en/latest/custom-presets.html)
+- [Compatibility: what was tested, and what was not](https://sonolux.readthedocs.io/en/latest/compatibility.html)
+- For contributors: [architecture](docs/dev/ARCHITECTURE.md), [presets](docs/dev/presets.md), [audio](docs/dev/audio.md), [platform layer](docs/dev/platform.md) and [CONTRIBUTING.md](CONTRIBUTING.md)
+
+To build the manual yourself: `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt && .venv/bin/sphinx-build -W -b html docs docs/_build/html`.
+
+## Honest limitations
+
+We would rather you hear it from us. Everything so far was tested in a **headless container with no GPU** (Mesa's software renderer), with simulated mouse and keyboard input.
+
+- **No real GPU has run Sonolux yet.** We have no frame-time, power or memory numbers from real graphics hardware. Software rendering works but is slow.
+- **Verified** (with injected clicks and keys): the transparent, below-windows, click-through desktop layer on X11 with Openbox, Xfwm4, Mutter, KWin and i3, on sway, and on GNOME's Mutter through XWayland; window and full-screen modes with keys and double-click; PipeWire, PulseAudio and MPD FIFO capture.
+- **Partly verified:** KDE Plasma on Wayland (the protocol exchange is right, but nothing could be seen or clicked) and KWin on X11 (transparency could not be observed).
+- **Not verified:** real KDE Plasma and GNOME Shell sessions (including GNOME's desktop-icons extension), Hyprland, Cinnamon, MATE, HiDPI and fractional scaling (not implemented yet), multi-monitor on X11, real input devices and sound cards.
+- **GNOME has no layer-shell**, so desktop mode there runs through XWayland.
+- On X11 you need a **compositing manager** for transparency (KWin, Mutter, Xfwm4 and picom all do it).
+- The Fedora, Arch and openSUSE package names on the installation page were translated from the Debian ones and not tried on those systems.
+
+The full table is on the [compatibility page](https://sonolux.readthedocs.io/en/latest/compatibility.html) (and in [`docs/dev/platform.md`](docs/dev/platform.md#compatibility-matrix) with the commands to reproduce it). If you try Sonolux on real hardware, **please tell us what happened**, good or bad: [open an issue](https://github.com/break-everything-dev/sonolux/issues).
+
+## Credits
+
+- Sonolux is inspired by **[GLava](https://github.com/jarcode-foss/glava)** and its authors. Sonolux is a **clean-room** project: no GLava code or shaders were used, only its publicly described feature set was an inspiration. GLava is GPL-3.0; Sonolux is MIT.
+- Fonts: **Inter** (on-screen display) and **Manrope** (control panel), both under the [SIL Open Font License 1.1](https://openfontlicense.org). Details in [`THIRD_PARTY.md`](THIRD_PARTY.md).
+- Built with a lot of wonderful open-source Rust crates; their licences are checked against [`deny.toml`](deny.toml).
+
+## Licence
+
+[MIT](LICENSE). Use it, change it, share it. Fonts keep their own (OFL) licence, see [`THIRD_PARTY.md`](THIRD_PARTY.md).

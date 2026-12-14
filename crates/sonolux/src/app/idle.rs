@@ -45,6 +45,7 @@ impl IdleMachine {
     }
 
     /// Current phase.
+    #[cfg(test)]
     pub fn phase(&self) -> IdlePhase {
         self.phase
     }

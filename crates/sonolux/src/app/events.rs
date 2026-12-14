@@ -88,6 +88,7 @@ impl EventBus {
     }
 
     /// Number of subscribed connections.
+    #[cfg(test)]
     pub fn subscriber_count(&self) -> usize {
         self.lock().len()
     }

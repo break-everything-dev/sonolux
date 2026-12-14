@@ -17,10 +17,11 @@ use sonolux_core::ipc::{
     AudioState, ErrorKind, Event, InstanceStatus, PaletteInfo, PresetInfo, Request, Response, StatusInfo,
 };
 use sonolux_core::output::OutputInfo;
+use sonolux_core::palette::Rgb;
 use sonolux_core::preset::{ParamValue, PresetLibrary};
 
 use super::events::EventBus;
-use super::instance::{Instance, TransitionKind};
+use super::instance::{Instance, TransitionKind, OSD_SECS};
 use super::ipc_server::error;
 
 /// Interval between audio level events for subscribers (~15 Hz).
@@ -165,6 +166,7 @@ pub struct AppState {
     last_levels: Option<Instant>,
     seed: u64,
     quit: bool,
+    accent: Option<Rgb>,
 }
 
 impl AppState {
@@ -190,6 +192,30 @@ impl AppState {
             last_levels: None,
             seed,
             quit: false,
+            accent: None,
+        }
+    }
+
+    /// The desktop accent colour, once known.
+    pub fn accent(&self) -> Option<Rgb> {
+        self.accent
+    }
+
+    /// True if anything shows the accent palette (so the accent is worth watching).
+    pub fn uses_accent(&self) -> bool {
+        self.config.render.palette == "accent" || self.instances().any(|i| i.palette() == "accent")
+    }
+
+    /// A new desktop accent colour: instances showing it re-apply their palette.
+    pub fn set_accent(&mut self, rgb: Rgb) {
+        if self.accent == Some(rgb) {
+            return;
+        }
+        self.accent = Some(rgb);
+        for (inst, _) in &mut self.instances {
+            if inst.palette() == "accent" {
+                inst.set_palette("accent");
+            }
         }
     }
 
@@ -214,6 +240,7 @@ impl AppState {
     }
 
     /// The event bus.
+    #[cfg(test)]
     pub fn bus(&self) -> &EventBus {
         &self.bus
     }
@@ -452,16 +479,16 @@ impl AppState {
             KeyAction::TogglePause => {
                 let paused = !self.instances[idx].0.paused;
                 self.set_paused(idx, paused);
-                self.instances[idx].0.show_osd(if paused { "Paused" } else { "Playing" });
+                self.instances[idx].0.show_osd(if paused { "Paused" } else { "Playing" }, "", OSD_SECS);
             }
-            KeyAction::Help => self.instances[idx].0.show_osd(KEY_HELP),
+            KeyAction::Help => self.instances[idx].0.show_osd("Keys", KEY_HELP, 8.0),
             KeyAction::SensitivityUp | KeyAction::SensitivityDown => {
                 let factor = if action == KeyAction::SensitivityUp { 1.15 } else { 1.0 / 1.15 };
                 self.sensitivity =
                     (self.sensitivity * factor).clamp(SENSITIVITY_RANGE.0, SENSITIVITY_RANGE.1);
                 self.sensitivity_serial += 1;
                 let text = format!("Sensitivity {:.2}\u{d7}", self.sensitivity);
-                self.instances[idx].0.show_osd(text);
+                self.instances[idx].0.show_osd(text, "\u{2191}/\u{2193} to adjust", OSD_SECS);
             }
         }
     }
@@ -1191,6 +1218,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn accent_changes_reach_accent_instances_only() {
+        let (mut state, mut host) = daemon();
+        assert!(!state.uses_accent());
+        let before = state.instance("desktop").unwrap().serials().palette;
+        state.set_accent(Rgb([0.1, 0.2, 0.3]));
+        assert_eq!(state.instance("desktop").unwrap().serials().palette, before);
+        state.handle(Request::SetPalette { instance: None, palette: "accent".into() }, &mut host);
+        assert!(state.uses_accent());
+        let applied = state.instance("desktop").unwrap().serials().palette;
+        state.set_accent(Rgb([0.1, 0.2, 0.3]));
+        assert_eq!(state.instance("desktop").unwrap().serials().palette, applied, "unchanged colour");
+        state.set_accent(Rgb([0.9, 0.2, 0.3]));
+        assert!(state.instance("desktop").unwrap().serials().palette > applied);
+        assert_eq!(state.accent(), Some(Rgb([0.9, 0.2, 0.3])));
+    }
+
+    #[test]
     fn keys_change_state() {
         let (mut state, _host) = daemon();
         let before = state.instance("desktop").unwrap().serials();
@@ -1203,7 +1247,7 @@ pub(crate) mod tests {
         state.key_action("desktop", KeyAction::Help);
         let after = state.instance("desktop").unwrap().serials();
         assert!(after.osd > before.osd);
-        assert_eq!(state.instance("desktop").unwrap().osd_text(), KEY_HELP);
+        assert_eq!(state.instance("desktop").unwrap().osd().subtitle, KEY_HELP);
     }
 
     #[test]

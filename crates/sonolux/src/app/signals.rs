@@ -1,6 +1,5 @@
 //! SIGINT/SIGTERM shut down gracefully, SIGHUP reloads the config.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
@@ -9,14 +8,19 @@ use signal_hook::iterator::{Handle, Signals};
 
 use super::{AppEvent, EventSink};
 
-/// Forwards events to the main loop once it exists. Signals are installed
-/// before the socket is bound (so an early SIGTERM is never fatal), but the
-/// main loop's sink only exists later; a shutdown requested in between is
-/// remembered and delivered on [`Relay::connect`].
+/// Forwards events to the main loop once it exists. Signal handlers and the
+/// IPC server start before the event loop (so an early SIGTERM is never fatal
+/// and a second daemon fails fast); events that arrive before
+/// [`Relay::connect`] are queued and delivered then.
 #[derive(Default)]
 pub struct Relay {
-    sink: Mutex<Option<EventSink>>,
-    early_shutdown: AtomicBool,
+    inner: Mutex<RelayState>,
+}
+
+#[derive(Default)]
+struct RelayState {
+    sink: Option<EventSink>,
+    queued: Vec<AppEvent>,
 }
 
 impl std::fmt::Debug for Relay {
@@ -31,25 +35,37 @@ impl Relay {
         Arc::default()
     }
 
-    fn send(&self, event: AppEvent) -> bool {
-        let sink = self.sink.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        match sink {
-            Some(sink) => sink(event),
+    /// Deliver `event` now, or queue it until the main loop connects.
+    pub fn send(&self, event: AppEvent) -> bool {
+        let mut inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        match inner.sink.clone() {
+            Some(sink) => {
+                drop(inner);
+                sink(event)
+            }
             None => {
-                if matches!(event, AppEvent::Shutdown) {
-                    self.early_shutdown.store(true, Ordering::SeqCst);
-                }
+                inner.queued.push(event);
                 true
             }
         }
     }
 
-    /// Attach the main loop; delivers a shutdown that arrived before.
+    /// Attach the main loop and deliver everything queued so far.
     pub fn connect(&self, sink: EventSink) {
-        *self.sink.lock().unwrap_or_else(|p| p.into_inner()) = Some(sink.clone());
-        if self.early_shutdown.swap(false, Ordering::SeqCst) {
-            sink(AppEvent::Shutdown);
+        let queued = {
+            let mut inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+            inner.sink = Some(sink.clone());
+            std::mem::take(&mut inner.queued)
+        };
+        for event in queued {
+            sink(event);
         }
+    }
+
+    /// An [`EventSink`] that goes through this relay.
+    pub fn sink(self: &Arc<Self>) -> EventSink {
+        let relay = Arc::clone(self);
+        Arc::new(move |event| relay.send(event))
     }
 }
 
@@ -71,8 +87,8 @@ impl Drop for SignalGuard {
 
 /// Route signals to the main loop through `relay`. A second SIGINT/SIGTERM
 /// while shutting down exits immediately, in case something hangs.
-pub fn install(relay: Arc<Relay>) -> Result<SignalGuard> {
-    let sink = move |event| relay.send(event);
+pub fn install(relay: &Arc<Relay>) -> Result<SignalGuard> {
+    let sink = relay.sink();
     let mut signals = Signals::new([SIGINT, SIGTERM, SIGHUP]).context("cannot install signal handlers")?;
     let handle = signals.handle();
     let thread = std::thread::Builder::new()
@@ -99,4 +115,23 @@ pub fn install(relay: Arc<Relay>) -> Result<SignalGuard> {
         })
         .context("cannot start signal thread")?;
     Ok(SignalGuard { handle, thread: Some(thread) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn relay_queues_until_connected() {
+        let relay = Relay::new();
+        assert!(relay.send(AppEvent::Shutdown));
+        assert!(relay.send(AppEvent::PresetsChanged));
+        let (tx, rx) = mpsc::channel();
+        relay.connect(Arc::new(move |ev| tx.send(ev).is_ok()));
+        assert!(matches!(rx.try_recv(), Ok(AppEvent::Shutdown)));
+        assert!(matches!(rx.try_recv(), Ok(AppEvent::PresetsChanged)));
+        assert!(relay.send(AppEvent::ReloadConfig));
+        assert!(matches!(rx.try_recv(), Ok(AppEvent::ReloadConfig)));
+    }
 }

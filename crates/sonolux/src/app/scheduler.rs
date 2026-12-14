@@ -52,6 +52,7 @@ impl Scheduler {
     }
 
     /// Seconds the current preset has been visible.
+    #[cfg(test)]
     pub fn elapsed(&self) -> f32 {
         self.elapsed
     }

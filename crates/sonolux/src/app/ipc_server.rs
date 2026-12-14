@@ -134,11 +134,6 @@ impl IpcServer {
         Ok(Self { path, stop, accept: Some(accept), connections, bus })
     }
 
-    /// The socket path.
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
     /// Stop accepting, let connections flush, remove the socket.
     pub fn shutdown(&mut self) {
         let Some(accept) = self.accept.take() else {

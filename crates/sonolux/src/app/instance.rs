@@ -44,6 +44,20 @@ impl TransitionKind {
     }
 }
 
+/// How long preset names stay on screen.
+pub const OSD_SECS: f32 = 3.0;
+
+/// An on-screen message for window and full-screen surfaces.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OsdMessage {
+    /// Large text.
+    pub title: String,
+    /// Smaller second line.
+    pub subtitle: String,
+    /// Seconds to show it.
+    pub secs: f32,
+}
+
 /// Change counters; a renderer re-applies a piece of state when its counter moves.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Serials {
@@ -120,7 +134,7 @@ pub struct Instance {
     pub idle: IdleMachine,
     /// Frame-rate measurement.
     pub fps: FpsMeter,
-    osd_text: String,
+    osd: OsdMessage,
     serials: Serials,
 }
 
@@ -145,7 +159,7 @@ impl Instance {
             occluded: false,
             idle: IdleMachine::new(config.render.silence_timeout),
             fps: FpsMeter::default(),
-            osd_text: String::new(),
+            osd: OsdMessage::default(),
             serials: Serials::default(),
             cfg,
         };
@@ -184,9 +198,9 @@ impl Instance {
         &self.palette
     }
 
-    /// Text to show on the OSD (when [`Serials::osd`] changes).
-    pub fn osd_text(&self) -> &str {
-        &self.osd_text
+    /// Message to show on the OSD (when [`Serials::osd`] changes).
+    pub fn osd(&self) -> &OsdMessage {
+        &self.osd
     }
 
     /// Change counters for renderer reconciliation.
@@ -195,6 +209,7 @@ impl Instance {
     }
 
     /// Ids this instance rotates through.
+    #[cfg(test)]
     pub fn rotation(&self) -> &[String] {
         self.playlist.ids()
     }
@@ -234,7 +249,7 @@ impl Instance {
         self.scheduler.reset();
         if config.render.osd {
             if let Some(p) = library.get(id) {
-                self.show_osd(p.manifest.name.clone());
+                self.show_osd(p.manifest.name.clone(), p.manifest.description.clone(), OSD_SECS);
             }
         }
     }
@@ -279,8 +294,8 @@ impl Instance {
     }
 
     /// Show a short message on window/full-screen surfaces.
-    pub fn show_osd(&mut self, text: impl Into<String>) {
-        self.osd_text = text.into();
+    pub fn show_osd(&mut self, title: impl Into<String>, subtitle: impl Into<String>, secs: f32) {
+        self.osd = OsdMessage { title: title.into(), subtitle: subtitle.into(), secs };
         self.serials.osd += 1;
     }
 

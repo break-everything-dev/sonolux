@@ -4,21 +4,18 @@
 //! real visualizer, so control commands can be exercised in CI without a
 //! display or GL.
 
-use std::os::unix::net::UnixListener;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use sonolux_core::config::InstanceConfig;
-use sonolux_core::ipc::Event;
 use sonolux_core::output::OutputInfo;
 
 use super::audio::AudioInput;
 use super::events::EventBus;
-use super::ipc_server::IpcServer;
 use super::state::{AppState, Host, HostError, StateOptions};
-use super::{dispatcher, handle_event, signals, user_preset_dirs, watch, AppEvent, EventSink, LaunchOptions};
+use super::{handle_event, signals, user_preset_dirs, watch, AppEvent, EventSink, LaunchOptions};
 
 /// Analysis rate while any instance is active.
 const ACTIVE_HZ: f32 = 30.0;
@@ -43,10 +40,9 @@ impl Host for HeadlessHost {
 }
 
 /// Run headless until quit.
-pub fn run(opts: LaunchOptions, listener: Option<UnixListener>, relay: &signals::Relay) -> Result<()> {
+pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &signals::Relay) -> Result<()> {
     let user_dirs = user_preset_dirs();
     let library = Arc::new(super::state::load_library(&user_dirs));
-    let bus = EventBus::new();
     let mut state = AppState::new(
         opts.config.clone(),
         library,
@@ -63,13 +59,11 @@ pub fn run(opts: LaunchOptions, listener: Option<UnixListener>, relay: &signals:
 
     let (tx, rx) = mpsc::channel::<AppEvent>();
     let sink: EventSink = Arc::new(move |ev| tx.send(ev).is_ok());
-    let mut server = listener
-        .map(|l| IpcServer::start(l, opts.socket.clone(), bus.clone(), dispatcher(sink.clone())))
-        .transpose()?;
     let _watcher = if opts.watch { Some(watch::spawn(user_dirs, sink.clone())?) } else { None };
 
     let mut host = HeadlessHost::default();
     let mut audio = AudioInput::start(state.config());
+    state.audio = audio.report().clone();
     if let Some(inst) = opts.instance.clone() {
         if let Err(e) = state.start(inst, &mut host) {
             anyhow::bail!(e.message);
@@ -119,11 +113,5 @@ pub fn run(opts: LaunchOptions, listener: Option<UnixListener>, relay: &signals:
             state.audio = audio.report().clone();
         }
     }
-
-    bus.publish(Event::ShuttingDown);
-    if let Some(server) = server.as_mut() {
-        server.shutdown();
-    }
-    tracing::info!("stopped");
     Ok(())
 }

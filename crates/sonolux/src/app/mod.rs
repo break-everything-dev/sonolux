@@ -6,9 +6,6 @@
 //! * `headless`: a main loop without any surfaces (`daemon --headless`).
 //! * `platform_glue`: the `sonolux_platform::AppHandler` that renders.
 
-// TODO(platform): the platform glue uses the remaining items; drop this then.
-#![allow(dead_code)]
-
 pub mod events;
 pub mod idle;
 pub mod instance;
@@ -18,6 +15,7 @@ pub mod state;
 
 mod audio;
 mod headless;
+mod platform_glue;
 mod signals;
 mod watch;
 
@@ -44,6 +42,8 @@ pub enum AppEvent {
     ReloadConfig,
     /// `--watch` saw user preset files change.
     PresetsChanged,
+    /// The desktop accent colour is known or changed.
+    AccentChanged(sonolux_core::palette::Rgb),
 }
 
 /// Delivers an [`AppEvent`] to the main loop; `false` if the loop is gone.
@@ -81,6 +81,7 @@ pub fn handle_event(state: &mut AppState, host: &mut dyn Host, event: AppEvent) 
             Err(e) => tracing::error!("config not reloaded: {e}"),
         },
         AppEvent::PresetsChanged => state.reload_presets(),
+        AppEvent::AccentChanged(rgb) => state.set_accent(rgb),
     }
 }
 
@@ -114,32 +115,34 @@ pub fn user_preset_dirs() -> Vec<PathBuf> {
     vec![sonolux_core::paths::user_presets_dir()]
 }
 
-/// Run until quit. Installs signal handlers, then binds the socket (so a
-/// second daemon fails fast), then runs the main loop.
+/// Run until quit: install signal handlers, bind and serve the socket (so a
+/// second daemon fails fast and early requests wait for the loop), then run
+/// the main loop; on the way out tell subscribers and remove the socket.
 pub fn launch(opts: LaunchOptions) -> Result<()> {
     let relay = signals::Relay::new();
-    let _signals = signals::install(relay.clone())?;
-    let listener = if opts.serve_ipc { Some(ipc_server::bind(&opts.socket)?) } else { None };
-    if opts.headless {
-        headless::run(opts, listener, &relay)
+    let _signals = signals::install(&relay)?;
+    let bus = events::EventBus::new();
+    let mut server = match opts.serve_ipc {
+        true => {
+            let listener = ipc_server::bind(&opts.socket)?;
+            Some(ipc_server::IpcServer::start(
+                listener,
+                opts.socket.clone(),
+                bus.clone(),
+                dispatcher(relay.sink()),
+            )?)
+        }
+        false => None,
+    };
+    let result = if opts.headless {
+        headless::run(&opts, &bus, &relay)
     } else {
-        run_platform(opts, listener, &relay)
+        platform_glue::run(&opts, &bus, &relay)
+    };
+    bus.publish(sonolux_core::ipc::Event::ShuttingDown);
+    if let Some(server) = server.as_mut() {
+        server.shutdown();
     }
-}
-
-fn run_platform(
-    opts: LaunchOptions,
-    listener: Option<std::os::unix::net::UnixListener>,
-    relay: &signals::Relay,
-) -> Result<()> {
-    // TODO(platform): drive `sonolux_platform::run` with an AppHandler once the
-    // platform crate's API has landed. Until then only headless mode works.
-    let _ = relay;
-    if listener.is_some() {
-        let _ = std::fs::remove_file(&opts.socket);
-    }
-    anyhow::bail!(
-        "windowed modes are not available in this build yet (the platform backend is missing); \
-         use `sonolux daemon --headless`"
-    )
+    tracing::info!("stopped");
+    result
 }

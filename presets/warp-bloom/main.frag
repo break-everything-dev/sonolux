@@ -16,6 +16,8 @@ void main() {
     float mapped = 1.0 - exp(-m * 1.3);
     vec3 col = light * (mapped / max(m, 1e-4)) * 1.1;
     col = mix(col, vec3(mapped), smoothstep(2.5, 7.0, m) * 0.25);
+    // A little extra saturation, once, so overlaps read as colour.
+    col = max(mix(vec3(luma(col)), col, 1.2), 0.0);
 
     vec3 deep = palette(0.15);
     deep *= 0.025 / max(luma(deep), 0.01);

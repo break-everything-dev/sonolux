@@ -28,8 +28,13 @@ void main() {
     // streaks) and on top of the output (small, crisp heads).
     bool intoTrail = uResolution.y < 0.75 * uOutputResolution.y;
     vGain = intoTrail ? 0.45 : 1.0;
+    // Sizes are relative to the target height; points too small to draw
+    // are drawn at 1.5 px and dimmed by the area ratio, so the light a
+    // spark adds is the same at every resolution.
     float px = uResolution.y / 540.0;
-    float size = (intoTrail ? 3.0 : 2.0) + 3.0 * hash11(s.a * 5.3);
-    gl_PointSize = max(size * (1.0 - 0.5 * x) * px, 1.5);
+    float size = ((intoTrail ? 3.0 : 2.0) + 3.0 * hash11(s.a * 5.3)) * (1.0 - 0.5 * x) * px;
+    float drawn = max(size, 1.5);
+    vGain *= (size * size) / (drawn * drawn);
+    gl_PointSize = drawn;
     gl_Position = vec4(p.x / uAspect, p.y, 0.0, 1.0);
 }

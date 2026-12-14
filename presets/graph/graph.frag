@@ -39,23 +39,35 @@ void main() {
     // Colour by absolute height: valleys deep, peaks bright.
     float hgt = clamp((px.y - base) / maxH, 0.0, 1.0);
     vec3 fillCol = palette(0.52 + 0.42 * hgt + 0.05 * uMid);
-    vec3 rimCol = mix(palette(0.62 + 0.35 * level), vec3(1.0), 0.25 + 0.25 * level);
+    // Rim from the palette's bright end, so it reads over any wallpaper.
+    vec3 rimCol = mix(palette(0.8 + 0.2 * level), vec3(1.0), 0.1 + 0.2 * level);
+    // Loudness opens the glow and swells the dots: a drop reads bigger
+    // than a groove even where the curve's height is similar.
+    float lift = 0.4 + 1.3 * uEnergy * uEnergy;
 
     float dy = px.y - yc;
 
-    // Fill: fades towards the base, with a little extra light under the rim.
+    // Fill: a band of light that hugs the rim and is gone within 30 % of
+    // the surface height below it, so the desktop shows through instead of
+    // a translucent sheet (which turns milky over light wallpapers).
     float fill = 0.0;
     if (d < 0.0) {
-        // Fade by absolute height (no streaks under narrow peaks), plus a
-        // band of light that hugs the rim.
-        float t = clamp((px.y - base) / (maxH * 0.65), 0.0, 1.0);
-        fill = pow(t, 1.3) * 0.45 + exp(min(dy, 0.0) / 6.0) * 0.2;
-        fill *= p_fill * mix(0.5, 1.0, smoothstep(0.0, 0.2, level)) * rest;
+        // Measured from a soft envelope of the curve (not the curve
+        // itself), so narrow peaks don't hang streaks of light below them.
+        float env = 0.0;
+        for (int k = -3; k <= 3; k++) {
+            env += curveAt(u + float(k) * 0.012).r;
+        }
+        float envY = base + env / 7.0 * maxH;
+        float below = max(envY - px.y, 0.0) / (0.3 * H);
+        fill = (0.2 * exp(-3.0 * below) + 0.05) * smoothstep(1.0, 0.0, below);
+        fill *= p_fill / 0.55 * mix(0.5, 1.0, smoothstep(0.0, 0.2, level)) * rest * lift;
+        fill = min(fill, 0.45);
         fill *= smoothstep(0.0, 1.5, -d); // leave the rim to the line
     }
 
     // Rim line.
-    float thick = 1.1 + 0.6 * level;
+    float thick = 1.1 + 0.6 * level + 0.3 * uEnergy;
     float rim = clamp(thick - abs(d) + 0.5, 0.0, 1.0) * mix(0.5, 1.0, edge) * rest;
     rim *= mix(0.6, 1.0, smoothstep(0.0, 0.15, level));
 
@@ -64,7 +76,7 @@ void main() {
     float glow = 0.0;
     if (dy > 0.0) {
         glow = glowFalloff(dy, glowR * 0.25) * smoothstep(glowR, 0.0, dy);
-        glow *= (0.08 + 0.35 * level) * punch * alive * edge;
+        glow *= (0.08 + 0.35 * level) * lift * punch * alive * edge;
     }
 
     // High-water dots.
@@ -90,13 +102,22 @@ void main() {
                 }
             }
         }
-        float r = clamp(spacing * 0.16, 1.2, 2.4);
+        float r = clamp(spacing * 0.16, 1.2, 2.4) * (0.75 + 0.4 * uEnergy + 0.5 * uTreble);
         dot = (clamp(r - best + 0.5, 0.0, 1.0) * 0.9 + glowFalloff(max(best - r, 0.0), 2.0) * 0.25) * bestMark * alive;
         dotCol = mix(palette(0.8), vec3(1.0), 0.5);
     }
 
-    vec3 rgb = fillCol * fill + rimCol * rim * punch + rimCol * glow + dotCol * dot;
-    float a = fill + rim + glow * 0.6 + dot;
+    // A faint dark under-stroke just below the rim: invisible on dark
+    // desktops, it keeps the pale line legible over light wallpapers.
+    float under = clamp(thick + 2.0 - abs(d + 1.0) + 0.5, 0.0, 1.0) * 0.25 * edge * rest;
+
+    // Layers, back to front (premultiplied "over").
+    vec3 rgb = fillCol * fill;
+    float a = fill;
+    rgb *= 1.0 - under;
+    a = under + a * (1.0 - under);
+    rgb += rimCol * rim * punch + rimCol * glow + dotCol * dot;
+    a += rim + glow * 0.6 + dot;
 
     // Window / full-screen only: a faint graph-paper backdrop.
     if (uTransparent < 0.5) {

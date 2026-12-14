@@ -191,7 +191,9 @@ void main() {
     vec2 gc = vec2(0.0, -0.05);
     float gd = length((p - gc) * vec2(1.0, 0.55));
     float glowAmt = (0.22 + 0.6 * clamp(0.6 * uBass + uEnergy, 0.0, 1.0) + 0.18 * uBeat * uBeat) * rest;
-    vec3 glow = palette(0.62) * glowAmt * (0.45 * exp(-gd * 3.2) + 0.12 * exp(-gd * 1.1));
+    // The glow ends at a finite distance, so a transparent layer leaves the
+    // rest of the desktop untouched (alpha exactly 0).
+    vec3 glow = palette(0.62) * glowAmt * (0.45 * exp(-gd * 3.2) + 0.12 * exp(-gd * 1.1)) * smoothstep(1.25, 0.55, gd);
 
     if (transparent) {
         float ga = clamp(max(glow.r, max(glow.g, glow.b)), 0.0, 1.0);

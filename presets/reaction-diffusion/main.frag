@@ -55,10 +55,13 @@ void main() {
 
     // Coral body: old growth takes the palette's middle tones, fresh growth
     // its bright end. The light swells with the music's energy.
+    // B runs through the whole palette (deep medium -> mid-tone coral ->
+    // bright fresh tips), so the frame always shows structure.
     float fresh = clamp((s.g - s.b) * 5.0, 0.0, 1.0);
-    float glow = 0.55 + 0.6 * uEnergy;
-    vec3 body = palette(0.3 + 0.25 * h + 0.4 * fresh) * diff * glow;
-    col = mix(col, body, h);
+    float glow = 0.38 + 0.5 * uEnergy;
+    float v = smoothstep(0.02, 0.38, s.g);
+    vec3 body = palette(0.06 + 0.6 * v + 0.3 * fresh) * diff * glow;
+    col = mix(col, body, 0.25 + 0.75 * h);
 
     // Bioluminescent edge on the contour where the coral meets the medium.
     float e = (s.g - 0.16) / 0.06;

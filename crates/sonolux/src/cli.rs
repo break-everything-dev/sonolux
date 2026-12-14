@@ -433,7 +433,7 @@ pub struct RenderArgs {
     /// Output path: a directory, a .png, or a .mp4/.webm/.gif video.
     #[arg(long, value_name = "PATH", required_unless_present = "thumbnails")]
     pub out: Option<PathBuf>,
-    /// Write one 384x216 thumbnail per preset (<id>.png) into DIR
+    /// Write one 384x216 thumbnail per preset (ID.png) into DIR
     /// (default: ~/.cache/sonolux/thumbnails, where the control panel looks).
     #[arg(long, value_name = "DIR", num_args = 0..=1, conflicts_with_all = ["out", "times"])]
     pub thumbnails: Option<Option<PathBuf>>,

@@ -43,6 +43,13 @@ fn analyse(fps: f64) -> Option<Vec<Tick>> {
 fn analyse_with_lead_in(fps: f64, lead_in: f64) -> Option<Vec<Tick>> {
     let path = song_path();
     if !path.exists() {
+        // CI generates the song first: there a missing song is a failure,
+        // not a silently skipped regression test.
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "{} missing in CI; run `python3 tools/gen_test_song.py` before `cargo test`",
+            path.display()
+        );
         eprintln!("SKIPPED: {} missing; run `python3 tools/gen_test_song.py`", path.display());
         return None;
     }

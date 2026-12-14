@@ -38,8 +38,18 @@ float channelBand(float x0, float x1, bool left) {
     return sum * 0.25;
 }
 
-// Bar level 0..1 with a slight treble lift.
-float mirrorLevel(vec3 r, bool left) {
-    float v = channelBand(r.x, r.y, left) * p_sensitivity * (0.85 + 0.4 * r.z);
-    return clamp(pow(clamp(v, 0.0, 4.0), 0.85), 0.0, 1.0);
+// Average level across the whole spectrum (16 taps).
+float mirrorMean() {
+    return band(0.0, 0.93);
+}
+
+// Bar level 0..1 with a slight treble lift. Loud, dense passages lift every
+// bin at once, so part of the spectrum's mean is taken off first (the drop
+// keeps its spectral shape instead of becoming a flat wall), then a soft
+// knee eases the tallest bars in rather than clipping them.
+float mirrorLevel(vec3 r, bool left, float mean) {
+    float v = channelBand(r.x, r.y, left) * (0.85 + 0.4 * r.z);
+    float floorLevel = 0.6 * mean;
+    v = max(v - floorLevel, 0.0) / max(1.0 - floorLevel, 0.3) * p_sensitivity;
+    return (1.0 - exp(-2.4 * v)) / (1.0 - exp(-2.4));
 }

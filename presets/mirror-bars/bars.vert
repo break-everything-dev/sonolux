@@ -10,6 +10,7 @@ flat out float vFreq;     // 0..1 position on the frequency axis
 flat out float vLevel;    // 0..1
 flat out float vMaxLen;   // longest possible bar, px
 flat out float vLower;    // 1 for the reflected (right channel) half
+flat out float vCap;      // peak cap position, px from the horizon (0 = none)
 
 void main() {
     int n = mirrorBars();
@@ -18,11 +19,12 @@ void main() {
     if (i >= n) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vLocal = vec2(0.0);
-        vHalfW = vLen = vGlowR = vFreq = vLevel = vMaxLen = vLower = 0.0;
+        vHalfW = vLen = vGlowR = vFreq = vLevel = vMaxLen = vLower = vCap = 0.0;
         return;
     }
     vec3 r = mirrorRange(i, n);
-    float level = mirrorLevel(r, !lower);
+    float level = mirrorLevel(r, !lower, mirrorMean());
+    float capLevel = texelFetch(caps, ivec2(i, 0), 0).r;
 
     float W = uResolution.x;
     float slot = W / float(n);
@@ -38,11 +40,17 @@ void main() {
     vGlowR = glowR;
     vMaxLen = maxLen;
     vLower = lower ? 1.0 : 0.0;
+    // Cap: a short dash floating above the bar, only for bars that moved.
+    // The reflection has none: its bars fade with depth, so caps would
+    // float loose below them.
+    float capLen = max(capLevel * maxLen, len) + 2.0 * halfW + 1.0;
+    vCap = capLevel > 0.04 && !lower ? capLen : 0.0;
 
     vec2 corner = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
     float margin = glowR + 3.0;
     // Bars start 2 px off the line so the line itself stays crisp.
-    vec2 local = vec2(mix(-halfW - margin, halfW + margin, corner.x), mix(-margin, len + margin, corner.y));
+    float top = max(len, vCap + 1.5 * halfW);
+    vec2 local = vec2(mix(-halfW - margin, halfW + margin, corner.x), mix(-margin, top + margin, corner.y));
     vLocal = local;
 
     float cx = (float(i) + 0.5) * slot;

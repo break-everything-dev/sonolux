@@ -17,7 +17,8 @@ void main() {
 
     float line = clamp(1.1 - dy, 0.0, 1.0) * mix(0.3, 0.85, taper) * (0.55 + 0.45 * uEnergy);
     float band = glowFalloff(dy, 3.0 + 4.0 * p_glow) * smoothstep(18.0 + 30.0 * p_glow, 0.0, dy);
-    band *= (0.08 + 0.22 * uEnergy) * p_glow * mix(0.4, 1.0, taper);
+    // Softer on the desktop: a wide band of light washes light wallpapers out.
+    band *= (0.08 + 0.22 * uEnergy) * p_glow * mix(0.4, 1.0, taper) * mix(1.0, 0.6, uTransparent);
 
     // Beat glint: widens and fades as the beat eases.
     float spread = 0.06 + 0.25 * (1.0 - uBeat);

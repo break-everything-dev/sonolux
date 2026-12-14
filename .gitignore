@@ -1,0 +1,6 @@
+/target
+/tools/out/
+/docs/_build/
+*.swp
+.venv/
+__pycache__/

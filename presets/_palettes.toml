@@ -1,0 +1,96 @@
+# Built-in colour palettes. Each is a gradient sampled with OKLab
+# interpolation; `positions` are optional (default: evenly spaced).
+# Presets pick one in `[defaults] palette = "..."`; users can override.
+
+[[palette]]
+id = "aurora"
+name = "Aurora"
+colors = ["#020b1a", "#073b4c", "#00a896", "#5cffb0", "#c6ff9e", "#ff7ad9"]
+positions = [0.0, 0.25, 0.5, 0.7, 0.85, 1.0]
+
+[[palette]]
+id = "synthwave"
+name = "Synthwave"
+colors = ["#120024", "#3d0a5c", "#a3127f", "#ff3d71", "#ff9a3c", "#ffe066"]
+
+[[palette]]
+id = "ocean"
+name = "Deep Ocean"
+colors = ["#000814", "#001d3d", "#003566", "#0077b6", "#00b4d8", "#90e0ef", "#e0fbff"]
+
+[[palette]]
+id = "molten"
+name = "Molten"
+colors = ["#0a0000", "#3d0000", "#8b0a00", "#e63900", "#ff8c00", "#ffd166", "#fff6d5"]
+
+[[palette]]
+id = "ice"
+name = "Glacier"
+colors = ["#020617", "#0c2d48", "#145da0", "#38bdf8", "#a5f3fc", "#f0fbff"]
+
+[[palette]]
+id = "vapor"
+name = "Vaporwave"
+colors = ["#1a0b2e", "#b967ff", "#ff71ce", "#01cdfe", "#05ffa1", "#fffb96"]
+
+[[palette]]
+id = "forest"
+name = "Forest Canopy"
+colors = ["#03120e", "#0b3d2c", "#1b7f4c", "#6cc551", "#d4f27c", "#fff5c0"]
+
+[[palette]]
+id = "spectrum"
+name = "Full Spectrum"
+colors = ["#ff2a55", "#ff8a00", "#ffe600", "#2bff88", "#00c2ff", "#7a5cff", "#ff2ad4", "#ff2a55"]
+
+[[palette]]
+id = "pastel"
+name = "Pastel Candy"
+colors = ["#ffadad", "#ffd6a5", "#fdffb6", "#caffbf", "#9bf6ff", "#a0c4ff", "#bdb2ff", "#ffc6ff"]
+
+[[palette]]
+id = "neon-noir"
+name = "Neon Noir"
+colors = ["#07080d", "#1b1f3b", "#00f0ff", "#ff003c", "#fcee0a"]
+positions = [0.0, 0.2, 0.5, 0.78, 1.0]
+
+[[palette]]
+id = "magma"
+name = "Magma"
+colors = ["#000004", "#1c1044", "#4f127b", "#812581", "#b5367a", "#e55064", "#fb8761", "#fec287", "#fcfdbf"]
+
+[[palette]]
+id = "viridis"
+name = "Viridis"
+colors = ["#440154", "#3b528b", "#21918c", "#5ec962", "#fde725"]
+
+[[palette]]
+id = "gold"
+name = "Molten Gold"
+colors = ["#0b0700", "#3a2400", "#8a5a00", "#d4a017", "#ffe08a", "#fffbea"]
+
+[[palette]]
+id = "nebula"
+name = "Nebula"
+colors = ["#05010d", "#1e0b3a", "#4a148c", "#9c27b0", "#e91e63", "#ff8a65", "#ffe0b2"]
+
+[[palette]]
+id = "miami"
+name = "Miami Nights"
+colors = ["#0a0f2c", "#1d2671", "#00e5ff", "#ff2fb9", "#ffe3f6"]
+positions = [0.0, 0.25, 0.55, 0.8, 1.0]
+
+[[palette]]
+id = "mono"
+name = "Monochrome"
+colors = ["#000000", "#3a3a3a", "#9a9a9a", "#ffffff"]
+
+[[palette]]
+id = "ember"
+name = "Ember Glow"
+colors = ["#100404", "#4a0d0d", "#b3261e", "#ff6b35", "#ffc15e", "#fff1d0"]
+
+[[palette]]
+id = "bioluminescence"
+name = "Bioluminescence"
+colors = ["#00040a", "#001a2c", "#005f73", "#0ad1c8", "#94fbab", "#f1ffe7"]

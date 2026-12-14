@@ -5,6 +5,7 @@ category = "modern"
 tags = ["space", "calm", "volumetric", "fullscreen"]
 transparent = false
 cost = "high"
+thumbnail_time = 14.0
 
 [defaults]
 palette = "deep-field"

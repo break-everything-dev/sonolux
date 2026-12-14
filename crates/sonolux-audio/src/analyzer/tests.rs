@@ -256,3 +256,25 @@ fn config_and_rate_changes_are_safe() {
     a.reset();
     assert_eq!(a.frame().sequence, 0);
 }
+
+#[test]
+fn beatless_music_has_no_tempo() {
+    // A chord pad swelling at 0.25 Hz with slow chord changes: periodic, but no beats.
+    let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+    let secs = 30.0;
+    let n = (secs * RATE as f32) as usize;
+    let chords = [[220.0, 261.6, 329.6], [174.6, 220.0, 261.6], [130.8, 164.8, 196.0], [196.0, 246.9, 293.7]];
+    let pad: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let chord = chords[((t / 4.0) as usize) % 4];
+            let swell = 0.6 + 0.4 * (TAU * 0.25 * t).sin();
+            swell * chord.iter().map(|f| (TAU * f * t).sin()).sum::<f32>() * 0.1
+        })
+        .collect();
+    let f = run(&mut a, &interleave(&pad, &pad), 60.0);
+    assert_eq!(f.features.bpm, 0.0, "tempo {} from a beatless pad", f.features.bpm);
+    // The chords switch abruptly every 4 s; those switches are real onsets
+    // and may register, but never more than one per change.
+    assert!(f.features.beat_count <= 8, "{} beats in a pad", f.features.beat_count);
+}

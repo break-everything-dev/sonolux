@@ -71,6 +71,10 @@ const ECHO_SECS: f32 = 0.35;
 const OVERRIDE_RATIO: f32 = 2.0;
 /// Minimum time between two beats.
 pub const MIN_BEAT_SPACING_SECS: f32 = 0.25;
+/// Beats that must have been detected within the tempo window before a
+/// tempo estimate is trusted: periodic swells in beatless music (pads, LFOs)
+/// must not produce a BPM.
+const MIN_BEATS_FOR_TEMPO: usize = 4;
 /// Seconds between tempo estimates.
 const TEMPO_INTERVAL_SECS: f32 = 0.5;
 /// Decay time constant of the full-band flux reference used to normalise
@@ -113,6 +117,9 @@ pub struct OnsetDetector {
     was_above: bool,
     tempo: TempoEstimator,
     tempo_interval: u64,
+    /// Frame indices of the most recent beats (ring), for MIN_BEATS_FOR_TEMPO.
+    recent_beats: [u64; 8],
+    recent_beat_pos: usize,
     flux_ref: f32,
     flux_ref_decay: f32,
     /// Linear magnitude that counts as "loud": a peak follower over frames.
@@ -184,6 +191,8 @@ impl OnsetDetector {
             was_above: false,
             tempo: TempoEstimator::new(frame_rate),
             tempo_interval: (TEMPO_INTERVAL_SECS * frame_rate).round().max(1.0) as u64,
+            recent_beats: [u64::MAX; 8],
+            recent_beat_pos: 0,
             flux_ref: 0.0,
             flux_ref_decay: (-1.0 / (ONSET_REF_DECAY_SECS * frame_rate)).exp(),
             reference_amp: REFERENCE_FLOOR,
@@ -312,6 +321,12 @@ impl OnsetDetector {
             let start = self.odf_pos;
             let odf = &self.odf;
             let needed = TempoEstimator::frames_needed(self.frame_rate);
+            let window_start = self.frames.saturating_sub(needed as u64);
+            let beats_in_window =
+                self.recent_beats.iter().filter(|&&f| f != u64::MAX && f >= window_start).count();
+            if beats_in_window < MIN_BEATS_FOR_TEMPO {
+                return;
+            }
             let iter = (len - needed..len).map(|i| odf[(start + i) % len]);
             self.tempo.estimate(iter);
         }
@@ -373,6 +388,8 @@ impl OnsetDetector {
     }
 
     fn accept_beat(&mut self, strength: f32) {
+        self.recent_beats[self.recent_beat_pos] = self.frames;
+        self.recent_beat_pos = (self.recent_beat_pos + 1) % self.recent_beats.len();
         self.last_beat_frame = Some(self.frames);
         self.last_beat_strength = strength;
         self.tracking_peak = true;

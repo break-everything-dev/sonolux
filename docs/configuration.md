@@ -82,7 +82,7 @@ Unset values use each visualization's own suggestion. Setting one overrides it f
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `presets` | list of strings | `[]` | Visualizations to rotate through. Empty means every one that suits the instance. |
+| `presets` | list of strings | `[]` | Visualizations to rotate through. Empty means a curated selection for the instance's mode (one for desktop layers, one for full screen and windows); `["all"]` means every one that suits the instance. |
 | `exclude` | list of strings | `[]` | Visualizations never to use. |
 | `shuffle` | boolean | `true` | Random order instead of list order. |
 | `duration_secs` | float | `60.0` | Seconds per visualization, up to 86400. `0` means only change on request. |

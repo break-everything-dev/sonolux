@@ -1,0 +1,18 @@
+# Curated default playlists.
+#
+# When `playlist.presets` in the user's config is empty, an instance rotates
+# through the list for its mode: [desktop] for desktop layers, [fullscreen]
+# for full-screen and window instances. The usual rules still apply
+# (`playlist.exclude`, desktop layers only take desktop-ready presets unless
+# `allow_opaque_presets` is set). `playlist.presets = ["all"]` uses every
+# preset instead. A `_playlists.toml` in a user preset directory replaces the
+# lists it defines; unknown ids are skipped with a warning.
+
+[desktop]
+presets = ["radial", "silk", "halo-ring", "ridgeline", "lava-lamp", "polygon-shards", "bars", "mandala"]
+
+[fullscreen]
+presets = [
+    "synthwave-horizon", "stained-glass", "aurora", "nebula-drift", "spiral-smoke",
+    "polygon-shards", "hyperspace", "halo-ring", "retro-plasma", "neon-skyline",
+]

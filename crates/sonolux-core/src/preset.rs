@@ -753,7 +753,36 @@ pub struct PresetLibrary {
     presets: BTreeMap<String, Arc<Preset>>,
     includes: BTreeMap<String, String>,
     palettes: BTreeMap<String, Palette>,
+    /// Curated default playlists by kind (`desktop`, `fullscreen`), from `_playlists.toml`.
+    playlists: BTreeMap<String, Vec<String>>,
     errors: Vec<PresetError>,
+}
+
+/// `playlist.presets = ["all"]`: every suitable preset, not the curated list.
+pub const ALL_PRESETS: &str = "all";
+
+/// `_playlists.toml`: the curated presets an instance rotates through when
+/// `playlist.presets` is empty. Window instances use the `fullscreen` list.
+///
+/// ```toml
+/// [desktop]
+/// presets = ["radial", "silk", "bars"]
+/// [fullscreen]
+/// presets = ["aurora", "hyperspace"]
+/// ```
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaylistsFile {
+    #[serde(default)]
+    desktop: Option<CuratedList>,
+    #[serde(default)]
+    fullscreen: Option<CuratedList>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CuratedList {
+    presets: Vec<String>,
 }
 
 #[cfg(feature = "builtin-presets")]
@@ -774,6 +803,9 @@ impl PresetLibrary {
             match entry {
                 include_dir::DirEntry::File(f) if f.path() == Path::new("_palettes.toml") => {
                     lib.add_palettes_text(f.contents_utf8().unwrap_or_default(), "builtin _palettes.toml");
+                }
+                include_dir::DirEntry::File(f) if f.path() == Path::new("_playlists.toml") => {
+                    lib.add_playlists_text(f.contents_utf8().unwrap_or_default(), "builtin _playlists.toml");
                 }
                 include_dir::DirEntry::Dir(d) => {
                     let name = d.path().file_name().and_then(|n| n.to_str()).unwrap_or_default();
@@ -817,14 +849,57 @@ impl PresetLibrary {
 
     /// Built-in presets plus presets from `user_dirs` (later directories
     /// override earlier ones and built-ins with the same id). Each user dir
-    /// may also contain `_lib/` includes and a `_palettes.toml`.
+    /// may also contain `_lib/` includes, a `_palettes.toml` and a
+    /// `_playlists.toml` (its lists replace the built-in ones of the same
+    /// kind). Unknown ids in the curated playlists are logged and skipped.
     #[cfg(feature = "builtin-presets")]
     pub fn load(user_dirs: &[PathBuf]) -> Self {
         let mut lib = Self::builtin();
         for dir in user_dirs {
             lib.add_dir(dir);
         }
+        for (kind, id) in lib.unknown_curated() {
+            tracing::warn!("_playlists.toml [{kind}]: unknown preset {id:?} (skipped)");
+        }
         lib
+    }
+
+    /// `(kind, id)` of curated playlist entries that name no loaded preset.
+    pub fn unknown_curated(&self) -> Vec<(String, String)> {
+        self.playlists
+            .iter()
+            .flat_map(|(kind, ids)| ids.iter().map(move |id| (kind, id)))
+            .filter(|(_, id)| self.get(id).is_none())
+            .map(|(kind, id)| (kind.clone(), id.clone()))
+            .collect()
+    }
+
+    /// The curated list for an instance mode (window instances use the
+    /// `fullscreen` list), if one is defined.
+    pub fn curated(&self, mode: Mode) -> Option<&[String]> {
+        let kind = if mode == Mode::Desktop { "desktop" } else { "fullscreen" };
+        self.playlists.get(kind).map(Vec::as_slice)
+    }
+
+    /// Replace the curated list of `kind` (`desktop` or `fullscreen`).
+    pub fn set_curated(&mut self, kind: &str, presets: Vec<String>) {
+        self.playlists.insert(kind.to_owned(), presets);
+    }
+
+    fn add_playlists_text(&mut self, text: &str, origin: &str) {
+        match toml::from_str::<PlaylistsFile>(text) {
+            Ok(file) => {
+                for (kind, list) in [("desktop", file.desktop), ("fullscreen", file.fullscreen)] {
+                    if let Some(list) = list {
+                        self.playlists.insert(kind.to_owned(), list.presets);
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::warn!("{origin}: {e}");
+                self.errors.push(PresetError::Io { path: origin.to_owned(), message: e.to_string() });
+            }
+        }
     }
 
     /// Add every preset found under `dir` (missing directory is fine).
@@ -836,9 +911,12 @@ impl PresetLibrary {
         paths.sort();
         for path in paths {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
-            if path.is_file() && name == "_palettes.toml" {
+            if path.is_file() && (name == "_palettes.toml" || name == "_playlists.toml") {
                 match std::fs::read_to_string(&path) {
-                    Ok(text) => self.add_palettes_text(&text, &path.display().to_string()),
+                    Ok(text) if name == "_palettes.toml" => {
+                        self.add_palettes_text(&text, &path.display().to_string());
+                    }
+                    Ok(text) => self.add_playlists_text(&text, &path.display().to_string()),
                     Err(e) => self
                         .errors
                         .push(PresetError::Io { path: path.display().to_string(), message: e.to_string() }),
@@ -949,25 +1027,42 @@ impl PresetLibrary {
         preset.expand_source(file, &self.includes)
     }
 
-    /// Presets an instance may rotate through, in library order: the
-    /// playlist's explicit list (or all presets), minus exclusions, and for
-    /// desktop mode only transparent presets unless the instance allows opaque ones.
+    /// Presets an instance may rotate through, minus exclusions, and for
+    /// desktop mode only transparent presets unless the instance allows
+    /// opaque ones. Which presets:
+    ///
+    /// * `playlist.presets` lists them (in that order);
+    /// * `["all"]` ([`ALL_PRESETS`]): every preset, in library order;
+    /// * empty: the curated list for the instance's mode (`_playlists.toml`),
+    ///   falling back to every preset when there is none or nothing in it
+    ///   suits the instance.
     pub fn candidates(&self, playlist: &PlaylistConfig, instance: &InstanceConfig) -> Vec<String> {
-        let wanted: Vec<&str> = if playlist.presets.is_empty() {
-            self.ids().collect()
-        } else {
-            playlist.presets.iter().map(String::as_str).filter(|id| self.get(id).is_some()).collect()
+        let suitable = |ids: &mut dyn Iterator<Item = &str>| -> Vec<String> {
+            ids.filter(|id| self.get(id).is_some())
+                .filter(|id| !playlist.exclude.iter().any(|x| x == id))
+                .filter(|id| {
+                    instance.mode != Mode::Desktop
+                        || instance.allow_opaque_presets
+                        || self.get(id).is_some_and(|p| p.manifest.transparent)
+                })
+                .map(str::to_owned)
+                .collect()
         };
-        wanted
-            .into_iter()
-            .filter(|id| !playlist.exclude.iter().any(|x| x == id))
-            .filter(|id| {
-                instance.mode != Mode::Desktop
-                    || instance.allow_opaque_presets
-                    || self.get(id).is_some_and(|p| p.manifest.transparent)
-            })
-            .map(str::to_owned)
-            .collect()
+        if playlist.presets.iter().any(|p| p == ALL_PRESETS) {
+            return suitable(&mut self.ids());
+        }
+        if !playlist.presets.is_empty() {
+            return suitable(&mut playlist.presets.iter().map(String::as_str));
+        }
+        let curated = self
+            .curated(instance.mode)
+            .map(|list| suitable(&mut list.iter().map(String::as_str)))
+            .unwrap_or_default();
+        if curated.is_empty() {
+            suitable(&mut self.ids())
+        } else {
+            curated
+        }
     }
 }
 
@@ -1073,6 +1168,72 @@ mod tests {
         assert_eq!(parse("#ff8800"), Ok(ParamValue::Text("#ff8800".into())));
         assert_eq!(parse("nan"), Ok(ParamValue::Text("nan".into())), "never a NaN float");
         assert!(parse("  ").is_err());
+    }
+
+    fn library_of(presets: &[(&str, bool)]) -> PresetLibrary {
+        let mut lib = PresetLibrary::empty();
+        for (id, transparent) in presets {
+            let manifest = format!(
+                "id = \"{id}\"\nname = \"{id}\"\ndescription = \"t\"\ntransparent = {transparent}\n\
+                 [[pass]]\nfragment = \"m.frag\"\n"
+            );
+            let files = BTreeMap::from([("m.frag".to_owned(), String::new())]);
+            lib.insert(Preset::from_parts(id, &manifest, files, PresetOrigin::Builtin).unwrap());
+        }
+        lib
+    }
+
+    #[test]
+    fn curated_playlists_pick_the_defaults() {
+        let mut lib = library_of(&[("a", true), ("b", true), ("c", false), ("d", false)]);
+        let desktop = InstanceConfig::default();
+        let full = InstanceConfig { mode: Mode::Fullscreen, ..InstanceConfig::default() };
+        let window = InstanceConfig { mode: Mode::Window, ..InstanceConfig::default() };
+        let mut playlist = PlaylistConfig::default();
+        // No curated lists: everything that suits the instance.
+        assert_eq!(lib.candidates(&playlist, &desktop), ["a", "b"]);
+        assert_eq!(lib.candidates(&playlist, &full), ["a", "b", "c", "d"]);
+
+        lib.add_playlists_text(
+            "[desktop]\npresets = [\"b\", \"ghost\"]\n[fullscreen]\npresets = [\"d\", \"a\"]\n",
+            "test",
+        );
+        assert_eq!(lib.unknown_curated(), [("desktop".to_owned(), "ghost".to_owned())]);
+        assert_eq!(lib.candidates(&playlist, &desktop), ["b"], "unknown ids are skipped");
+        assert_eq!(lib.candidates(&playlist, &full), ["d", "a"], "in the curated order");
+        assert_eq!(lib.candidates(&playlist, &window), ["d", "a"], "windows use the fullscreen list");
+
+        // Exclusions apply; a curated list with nothing suitable left falls back to all.
+        playlist.exclude = vec!["b".into()];
+        assert_eq!(lib.candidates(&playlist, &desktop), ["a"]);
+        playlist.exclude.clear();
+
+        // "all" and explicit lists override the curated ones.
+        playlist.presets = vec![ALL_PRESETS.into()];
+        assert_eq!(lib.candidates(&playlist, &full), ["a", "b", "c", "d"]);
+        playlist.presets = vec!["c".into(), "a".into(), "nope".into()];
+        assert_eq!(lib.candidates(&playlist, &full), ["c", "a"]);
+        assert_eq!(lib.candidates(&playlist, &desktop), ["a"]);
+
+        // A user file replaces only the lists it defines; bad files are reported.
+        lib.add_playlists_text("[fullscreen]\npresets = [\"c\"]\n", "user");
+        playlist.presets.clear();
+        assert_eq!(lib.candidates(&playlist, &full), ["c"]);
+        assert_eq!(lib.candidates(&playlist, &desktop), ["b"]);
+        lib.add_playlists_text("[party]\npresets = []\n", "bad");
+        assert_eq!(lib.errors().len(), 1);
+    }
+
+    #[cfg(feature = "builtin-presets")]
+    #[test]
+    fn builtin_curated_playlists_are_valid() {
+        let lib = PresetLibrary::builtin();
+        assert!(lib.unknown_curated().is_empty(), "{:?}", lib.unknown_curated());
+        let desktop = lib.curated(Mode::Desktop).unwrap();
+        assert!(!desktop.is_empty() && !lib.curated(Mode::Fullscreen).unwrap().is_empty());
+        for id in desktop {
+            assert!(lib.get(id).unwrap().manifest.transparent, "{id} in [desktop] is not desktop-ready");
+        }
     }
 
     #[cfg(feature = "builtin-presets")]

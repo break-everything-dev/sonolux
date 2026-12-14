@@ -5,6 +5,7 @@ category = "modern"
 tags = ["simulation", "water", "calm", "full-screen"]
 transparent = false
 cost = "high"
+thumbnail_time = 38.5
 
 [defaults]
 palette = "ocean"

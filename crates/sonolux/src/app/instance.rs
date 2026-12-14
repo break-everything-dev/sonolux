@@ -141,6 +141,11 @@ pub struct Instance {
     pub fps: FpsMeter,
     osd: OsdMessage,
     serials: Serials,
+    /// The preset serial of a fall-back to what the renderers still show
+    /// (see [`Instance::revert_to`]): they need not reload it.
+    reverted_serial: Option<u64>,
+    /// The pinned preset (`cfg.preset`) failed to load and was replaced.
+    failed_pinned: Option<String>,
 }
 
 impl Instance {
@@ -166,6 +171,8 @@ impl Instance {
             fps: FpsMeter::default(),
             osd: OsdMessage::default(),
             serials: Serials::default(),
+            reverted_serial: None,
+            failed_pinned: None,
             cfg,
         };
         let first = match inst.cfg.preset.clone() {
@@ -251,6 +258,10 @@ impl Instance {
         self.params = self.overrides_for(id, config, library);
         self.serials.preset += 1;
         self.serials.params += 1;
+        self.reverted_serial = None;
+        if self.cfg.preset.as_deref() == Some(id) {
+            self.failed_pinned = None;
+        }
         self.scheduler.reset();
         if config.render.osd {
             if let Some(p) = library.get(id) {
@@ -352,9 +363,39 @@ impl Instance {
         self.serials.params += 1;
     }
 
+    /// `failed` could not be loaded while the renderers still show `showing`:
+    /// make `showing` current again (without asking renderers to reload it,
+    /// see [`Instance::reverted_serial`]) and drop `failed` from the rotation.
+    pub fn revert_to(&mut self, showing: &str, failed: &str, config: &Config, library: &PresetLibrary) {
+        let remaining: Vec<String> = self.playlist.ids().iter().filter(|x| *x != failed).cloned().collect();
+        self.playlist.set_candidates(remaining);
+        self.playlist.set_current(showing);
+        self.preset = showing.to_owned();
+        self.transition = TransitionKind::Cut;
+        self.params = self.overrides_for(showing, config, library);
+        self.serials.preset += 1;
+        self.serials.params += 1;
+        self.reverted_serial = Some(self.serials.preset);
+    }
+
+    /// The preset serial at which this instance fell back to what its
+    /// renderers already show: a renderer showing [`Instance::preset`] at
+    /// this serial keeps its running preset instead of restarting it.
+    pub fn reverted_serial(&self) -> Option<u64> {
+        self.reverted_serial
+    }
+
+    /// The pinned preset, if it failed to load and was replaced.
+    pub fn failed_pinned(&self) -> Option<&str> {
+        self.failed_pinned.as_deref()
+    }
+
     /// Drop a preset that failed to compile from this instance's rotation.
     /// Returns the next preset to try, if any.
     pub fn reject_preset(&mut self, id: &str) -> Option<String> {
+        if self.cfg.preset.as_deref() == Some(id) {
+            self.failed_pinned = Some(id.to_owned());
+        }
         let remaining: Vec<String> = self.playlist.ids().iter().filter(|x| *x != id).cloned().collect();
         self.playlist.set_candidates(remaining);
         let next = self.playlist.current().map(str::to_owned);

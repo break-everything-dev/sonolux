@@ -439,15 +439,39 @@ impl AppState {
         TransitionKind::from_secs(self.config.render.transition_secs.min(MANUAL_TRANSITION_MAX))
     }
 
-    /// A renderer could not load `preset` for `instance` (shader error...):
-    /// drop it from that instance's rotation and move on.
-    pub fn preset_failed(&mut self, instance: &str, preset: &str, message: &str) {
-        tracing::error!("instance {instance:?}: preset {preset:?} failed: {message}");
+    /// A renderer could not load `preset` for `instance` (shader error...).
+    /// `showing` is what the renderer still shows (it keeps the previous
+    /// preset on failure; empty if it never had one).
+    ///
+    /// * The previous version of the same preset is showing (a hot reload of
+    ///   an edited shader failed): keep showing it; the next successful
+    ///   reload picks up the fix.
+    /// * Another preset is showing (`sonolux set broken`): go back to it and
+    ///   drop the broken one from the rotation.
+    /// * Nothing to fall back to: move on to the next preset, and come back
+    ///   to a pinned one once a reload fixes it.
+    pub fn preset_failed(&mut self, instance: &str, preset: &str, message: &str, showing: &str) {
         let Some(idx) = self.index_of(instance) else { return };
         if self.instances[idx].0.preset() != preset {
             return;
         }
-        if let Some(next) = self.instances[idx].0.reject_preset(preset) {
+        if showing == preset {
+            tracing::error!(
+                "instance {instance:?}: the new version of preset {preset:?} failed, \
+                 still showing the previous one: {message}"
+            );
+            return;
+        }
+        tracing::error!("instance {instance:?}: preset {preset:?} failed: {message}");
+        let library = self.library.clone();
+        let inst = &mut self.instances[idx].0;
+        if !showing.is_empty() && library.get(showing).is_some() {
+            inst.revert_to(showing, preset, &self.config, &library);
+            let name = library.get(preset).map_or(preset, |p| p.manifest.name.as_str());
+            inst.show_osd(format!("Can't show {name}"), "The preset has an error; see the log", OSD_SECS);
+            self.bus
+                .publish(Event::PresetChanged { instance: instance.to_owned(), preset: showing.to_owned() });
+        } else if let Some(next) = inst.reject_preset(preset) {
             self.switch(idx, &next, TransitionKind::Cut);
         }
     }
@@ -514,7 +538,13 @@ impl AppState {
         self.library_serial += 1;
         for idx in 0..self.instances.len() {
             let inst = &mut self.instances[idx].0;
-            match inst.refresh_candidates(&self.config, &self.library) {
+            // A pinned preset that failed earlier gets another chance.
+            let retry = inst.cfg.preset.clone().filter(|p| {
+                inst.preset() != p
+                    && inst.failed_pinned() == Some(p.as_str())
+                    && self.library.get(p).is_some()
+            });
+            match retry.or_else(|| inst.refresh_candidates(&self.config, &self.library)) {
                 Some(next) => self.switch(idx, &next, TransitionKind::Cut),
                 None => inst.reload_preset(&self.config, &self.library),
             }
@@ -1281,12 +1311,68 @@ pub(crate) mod tests {
     #[test]
     fn failed_presets_are_skipped() {
         let (mut state, _host) = daemon();
-        state.preset_failed("desktop", "bars", "syntax error");
+        // Nothing showing yet (first preset of a new surface): move on.
+        state.preset_failed("desktop", "bars", "syntax error", "");
         assert_eq!(preset_of(&state, "desktop"), "radial");
         assert!(!state.instance("desktop").unwrap().rotation().contains(&"bars".to_owned()));
         // A stale failure report for a preset no longer shown is ignored.
-        state.preset_failed("desktop", "wave", "late");
+        state.preset_failed("desktop", "wave", "late", "");
         assert_eq!(preset_of(&state, "desktop"), "radial");
+    }
+
+    #[test]
+    fn a_broken_preset_keeps_the_current_one() {
+        let (mut state, mut host) = daemon();
+        let (tx, rx) = std::sync::mpsc::sync_channel(16);
+        state.bus().subscribe(1, tx, false);
+        assert_eq!(preset_of(&state, "desktop"), "bars");
+        state.handle(Request::SetPreset { instance: None, preset: "wave".into() }, &mut host);
+        let switched = state.instance("desktop").unwrap().serials().preset;
+        // The renderer could not compile "wave" and still shows "bars".
+        state.preset_failed("desktop", "wave", "syntax error", "bars");
+        let inst = state.instance("desktop").unwrap();
+        assert_eq!(inst.preset(), "bars", "back to what is on screen, not a random preset");
+        assert!(!inst.rotation().contains(&"wave".to_owned()));
+        assert_eq!(inst.reverted_serial(), Some(inst.serials().preset), "renderers need not reload");
+        assert!(inst.serials().preset > switched);
+        let events: Vec<String> = rx.try_iter().map(|l| String::from_utf8_lossy(&l).into_owned()).collect();
+        assert!(events.last().is_some_and(|e| e.contains("\"bars\"")), "{events:?}");
+    }
+
+    #[test]
+    fn a_broken_edit_keeps_the_old_version_and_a_fix_is_picked_up() {
+        let (mut state, _host) = daemon();
+        let before = state.instance("desktop").unwrap().serials().preset;
+        // Hot reload: the edited "bars" fails while the old "bars" still runs.
+        state.preset_failed("desktop", "bars", "syntax error", "bars");
+        let inst = state.instance("desktop").unwrap();
+        assert_eq!(inst.preset(), "bars");
+        assert!(inst.rotation().contains(&"bars".to_owned()));
+        assert_eq!(inst.serials().preset, before, "nothing to re-apply");
+        // The next library reload asks the renderers to load it again.
+        state.reload_presets();
+        assert!(state.instance("desktop").unwrap().serials().preset > before);
+    }
+
+    #[test]
+    fn a_pinned_preset_that_failed_returns_after_a_reload() {
+        let mut state = state_with(config(), false);
+        let mut host = FakeHost::default();
+        let cfg = InstanceConfig {
+            name: "w".into(),
+            mode: Mode::Window,
+            preset: Some("radial".into()),
+            ..Default::default()
+        };
+        state.start(cfg, &mut host).unwrap();
+        assert_eq!(preset_of(&state, "w"), "radial");
+        // Broken at start: nothing to fall back to, so it moves on...
+        // (reload_presets loads the real built-in library, which has "radial".)
+        state.preset_failed("w", "radial", "syntax error", "");
+        assert_ne!(preset_of(&state, "w"), "radial");
+        // ...and comes back once the files are fixed and reloaded.
+        state.reload_presets();
+        assert_eq!(preset_of(&state, "w"), "radial");
     }
 
     #[test]

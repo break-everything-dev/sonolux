@@ -21,9 +21,12 @@ void main() {
     vec3 hot = mix(vColor, vec3(1.0), 0.55 * smoothstep(0.7, 1.0, along));
     float k = vBright * tailFade;
     vec3 rgb = (hot * core + vColor * glow) * k;
-    float a = clamp((core + glow * 0.6) * k, 0.0, 1.0);
-    // A whisper of shadow round bright streaks keeps them legible on light desktops.
-    float shade = uTransparent > 0.5 ? smoothstep(w + 3.0, w, d) * 0.3 * min(k, 1.0) : 0.0;
+    // Alpha follows the light (a star is light, not paint), so dim stars and
+    // glows add a glint rather than a grey film over light wallpapers.
+    float a = clamp(max(rgb.r, max(rgb.g, rgb.b)), 0.0, 1.0);
+    // A whisper of shadow round bright streaks only keeps them legible on
+    // light desktops.
+    float shade = uTransparent > 0.5 ? smoothstep(w + 2.5, w, d) * 0.25 * smoothstep(0.5, 1.2, k) : 0.0;
     a = max(a, shade);
-    fragColor = vec4(rgb, a);
+    fragColor = vec4(min(rgb, vec3(a)), a);
 }

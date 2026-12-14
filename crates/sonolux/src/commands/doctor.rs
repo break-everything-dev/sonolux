@@ -303,6 +303,12 @@ fn daemon(report: &mut Report, global: &GlobalArgs) -> Option<(String, String, A
                 None => report.add(S, Level::Warn, "socket exists but the daemon does not answer", None),
             }
         }
+        SocketState::Foreign(uid) => report.add(
+            S,
+            Level::Fail,
+            format!("{} is served by another user (uid {uid})", socket.display()),
+            Some("Sonolux refuses to use it; set XDG_RUNTIME_DIR or --socket to a private place".into()),
+        ),
         SocketState::Stale => report.add(
             S,
             Level::Warn,

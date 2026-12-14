@@ -40,14 +40,16 @@ pub fn cache_dir() -> PathBuf {
     project_dirs().map_or_else(|| home().join(".cache").join(APP), |d| d.cache_dir().to_owned())
 }
 
-/// Current user id, read without libc.
+/// The effective user id of this process.
 pub fn current_uid() -> u32 {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0)
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
 }
 
 /// Per-user runtime directory: `$XDG_RUNTIME_DIR/sonolux`, or
-/// `/tmp/sonolux-$UID` when `XDG_RUNTIME_DIR` is unset.
+/// `/tmp/sonolux-$UID` when `XDG_RUNTIME_DIR` is unset. The daemon refuses
+/// to use the fallback unless it is a directory owned by this user (see
+/// `sonolux::app::ipc_server`), so another user cannot squat it.
 pub fn runtime_dir() -> PathBuf {
     match std::env::var_os("XDG_RUNTIME_DIR") {
         Some(dir) if !dir.is_empty() => PathBuf::from(dir).join(APP),

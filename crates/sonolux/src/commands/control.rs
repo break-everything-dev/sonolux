@@ -19,10 +19,14 @@ use crate::table::{terminal_width, Table};
 
 /// Message shown when no daemon answers.
 pub fn not_running_message(path: &Path) -> String {
+    let what = if std::fs::symlink_metadata(path).is_ok() {
+        format!("nothing answers on {}", path.display())
+    } else {
+        format!("no socket at {}", path.display())
+    };
     format!(
-        "the Sonolux daemon is not running (no socket at {}).\n\
-         Start it with `sonolux daemon` or `sonolux service enable`.",
-        path.display()
+        "the Sonolux daemon is not running ({what}).\n\
+         Start it with `sonolux daemon` or `sonolux service enable`."
     )
 }
 

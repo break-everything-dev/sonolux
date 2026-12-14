@@ -9,9 +9,12 @@
 //! The protocol is versioned by [`PROTOCOL_VERSION`]; unknown fields are
 //! ignored so minor additions stay compatible.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
@@ -25,19 +28,38 @@ use crate::preset::{Category, Cost, ParamSpec, ParamValue};
 pub const PROTOCOL_VERSION: u32 = 1;
 /// Longest accepted line, in bytes.
 pub const MAX_MESSAGE_BYTES: usize = 1 << 20;
+/// How long a [`Client`] waits for an answer. Longer than the daemon's own
+/// 10 s limit for the main loop, so a slow daemon answers with an error
+/// message instead of the client giving up first.
+pub const CLIENT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// IPC failures.
 #[derive(Debug, thiserror::Error)]
 pub enum IpcError {
     /// No daemon is listening.
-    #[error("the Sonolux daemon is not running (no socket at {0})")]
+    #[error("the Sonolux daemon is not running (nothing answers on {0})")]
     NotRunning(String),
-    /// Socket I/O failed.
+    /// Socket I/O failed. (The I/O error is part of the message, not a
+    /// separate `source`, so error chains do not print it twice.)
     #[error("IPC I/O error: {0}")]
-    Io(#[from] std::io::Error),
+    Io(std::io::Error),
     /// A message could not be encoded or decoded.
     #[error("IPC protocol error: {0}")]
     Protocol(String),
+    /// The daemon did not answer within the timeout.
+    #[error("the Sonolux daemon did not answer in time")]
+    Timeout,
+    /// The socket is served by a process of another user.
+    #[error(
+        "refusing to talk to {path}: it is served by another user (uid {uid}); \
+         check XDG_RUNTIME_DIR, SONOLUX_SOCKET and --socket"
+    )]
+    Untrusted {
+        /// Socket path.
+        path: String,
+        /// The other process's user id.
+        uid: u32,
+    },
     /// The daemon answered with an error.
     #[error("{message}")]
     Remote {
@@ -425,6 +447,15 @@ impl ServerMessage {
     }
 }
 
+impl From<std::io::Error> for IpcError {
+    fn from(e: std::io::Error) -> Self {
+        match e.kind() {
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => Self::Timeout,
+            _ => Self::Io(e),
+        }
+    }
+}
+
 /// Write one message as a JSON line and flush.
 pub fn write_message<W: Write, T: Serialize>(w: &mut W, msg: &T) -> Result<(), IpcError> {
     let mut line = serde_json::to_vec(msg).map_err(|e| IpcError::Protocol(e.to_string()))?;
@@ -434,29 +465,164 @@ pub fn write_message<W: Write, T: Serialize>(w: &mut W, msg: &T) -> Result<(), I
     Ok(())
 }
 
-/// Read one JSON-line message. `Ok(None)` on clean end of stream.
+/// Read one JSON-line message. `Ok(None)` on clean end of stream. Blank
+/// lines are skipped; a line over [`MAX_MESSAGE_BYTES`] is discarded up to
+/// its newline and reported as one error. Long-lived readers should keep a
+/// [`LineReader`] instead, which also survives read timeouts mid-line.
 pub fn read_message<R: BufRead, T: DeserializeOwned>(r: &mut R) -> Result<Option<T>, IpcError> {
-    let mut line = Vec::new();
-    let n = std::io::Read::take(&mut *r, MAX_MESSAGE_BYTES as u64 + 1).read_until(b'\n', &mut line)?;
-    if n == 0 {
-        return Ok(None);
+    let mut reader = LineReader::new(r);
+    let result = reader.read_message();
+    // Finish skipping an oversized line so the stream stays in sync.
+    reader.skip_rest_of_line()?;
+    result
+}
+
+/// The error for an over-long line.
+fn too_large() -> IpcError {
+    IpcError::Protocol(format!("message too large (limit {MAX_MESSAGE_BYTES} bytes per line)"))
+}
+
+/// Splits a byte stream into newline-delimited messages.
+///
+/// * A line longer than [`MAX_MESSAGE_BYTES`] yields exactly one error; the
+///   rest of it is discarded and reading resumes at the next newline, so a
+///   crafted tail is never taken for a request.
+/// * Blank lines are ignored.
+/// * A read timeout (or `EINTR`) in the middle of a line keeps what was read,
+///   so the next call continues the same line.
+#[derive(Debug)]
+pub struct LineReader<R> {
+    inner: R,
+    buf: Vec<u8>,
+    discarding: bool,
+}
+
+impl<R: BufRead> LineReader<R> {
+    /// Wrap a buffered reader.
+    pub fn new(inner: R) -> Self {
+        Self { inner, buf: Vec::new(), discarding: false }
     }
-    if line.len() > MAX_MESSAGE_BYTES {
-        return Err(IpcError::Protocol("message too large".into()));
+
+    /// The wrapped reader.
+    pub fn get_ref(&self) -> &R {
+        &self.inner
     }
-    serde_json::from_slice(&line).map(Some).map_err(|e| IpcError::Protocol(e.to_string()))
+
+    /// The next non-blank line without its newline; `Ok(None)` at end of stream.
+    pub fn read_line(&mut self) -> Result<Option<Vec<u8>>, IpcError> {
+        loop {
+            let available = match self.inner.fill_buf() {
+                Ok(b) => b,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e.into()),
+            };
+            if available.is_empty() {
+                self.discarding = false;
+                let line = std::mem::take(&mut self.buf);
+                return Ok((!line.trim_ascii().is_empty()).then_some(line));
+            }
+            let newline = available.iter().position(|&b| b == b'\n');
+            let chunk = newline.unwrap_or(available.len());
+            let used = newline.map_or(chunk, |i| i + 1);
+            if self.discarding {
+                self.inner.consume(used);
+                self.discarding = newline.is_none();
+                continue;
+            }
+            if self.buf.len() + chunk > MAX_MESSAGE_BYTES {
+                self.buf.clear();
+                self.inner.consume(used);
+                self.discarding = newline.is_none();
+                return Err(too_large());
+            }
+            self.buf.extend_from_slice(&available[..chunk]);
+            self.inner.consume(used);
+            if newline.is_some() {
+                let line = std::mem::take(&mut self.buf);
+                if !line.trim_ascii().is_empty() {
+                    return Ok(Some(line));
+                }
+            }
+        }
+    }
+
+    /// If an oversized line is being discarded, consume it up to and
+    /// including its newline (or the end of the stream) now.
+    fn skip_rest_of_line(&mut self) -> Result<(), IpcError> {
+        while self.discarding {
+            let available = match self.inner.fill_buf() {
+                Ok(b) => b,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e.into()),
+            };
+            if available.is_empty() {
+                self.discarding = false;
+                break;
+            }
+            let newline = available.iter().position(|&b| b == b'\n');
+            let used = newline.map_or(available.len(), |i| i + 1);
+            self.inner.consume(used);
+            self.discarding = newline.is_none();
+        }
+        Ok(())
+    }
+
+    /// The next message; `Ok(None)` at end of stream.
+    pub fn read_message<T: DeserializeOwned>(&mut self) -> Result<Option<T>, IpcError> {
+        match self.read_line()? {
+            None => Ok(None),
+            Some(line) => {
+                serde_json::from_slice(&line).map(Some).map_err(|e| IpcError::Protocol(e.to_string()))
+            }
+        }
+    }
+}
+
+/// The user id of the process at the other end of a Unix socket (`SO_PEERCRED`).
+pub fn peer_uid(stream: &UnixStream) -> std::io::Result<u32> {
+    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: the fd is valid while `stream` lives; getsockopt writes at most
+    // `len` bytes into `cred`, a correctly sized and aligned `ucred`.
+    let rc = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut cred).cast(),
+            &raw mut len,
+        )
+    };
+    if rc == 0 {
+        Ok(cred.uid)
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// Whether a peer with user id `uid` may be trusted: ourselves, or root.
+pub fn is_trusted_uid(uid: u32) -> bool {
+    uid == crate::paths::current_uid() || uid == 0
 }
 
 /// Blocking IPC client, shared by the CLI and the GUI.
+///
+/// Requests wait at most [`CLIENT_TIMEOUT`] (see [`Client::set_timeout`]).
+/// Events that arrive on a subscribed client while a request waits for its
+/// answer are kept for [`Client::next_event`]. For a connection that only
+/// listens to events, use [`Client::subscribe`].
 #[derive(Debug)]
 pub struct Client {
-    reader: BufReader<UnixStream>,
-    writer: UnixStream,
+    reader: LineReader<BufReader<UnixStream>>,
+    writer: Arc<UnixStream>,
     next_id: u64,
+    timeout: Option<Duration>,
+    pending: VecDeque<Event>,
 }
 
 impl Client {
     /// Connect to the daemon at `path` (see [`crate::paths::socket_path`]).
+    /// Refuses a socket served by another user ([`IpcError::Untrusted`]).
     pub fn connect(path: &Path) -> Result<Self, IpcError> {
         let stream = UnixStream::connect(path).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
@@ -464,8 +630,18 @@ impl Client {
             }
             _ => IpcError::Io(e),
         })?;
-        stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-        Ok(Self { reader: BufReader::new(stream.try_clone()?), writer: stream, next_id: 1 })
+        let uid = peer_uid(&stream)?;
+        if !is_trusted_uid(uid) {
+            return Err(IpcError::Untrusted { path: path.display().to_string(), uid });
+        }
+        stream.set_read_timeout(Some(CLIENT_TIMEOUT))?;
+        Ok(Self {
+            reader: LineReader::new(BufReader::new(stream.try_clone()?)),
+            writer: Arc::new(stream),
+            next_id: 1,
+            timeout: Some(CLIENT_TIMEOUT),
+            pending: VecDeque::new(),
+        })
     }
 
     /// Connect to the default socket.
@@ -473,15 +649,28 @@ impl Client {
         Self::connect(&crate::paths::socket_path())
     }
 
-    /// Send a request and wait for its response. Events that arrive first
-    /// are discarded; use [`Client::next_event`] on a subscribed client.
-    /// A [`Response::Error`] is turned into [`IpcError::Remote`].
+    /// How long [`Client::request`] waits for an answer (`None`: forever).
+    pub fn set_timeout(&mut self, timeout: Option<Duration>) {
+        self.timeout = timeout;
+    }
+
+    fn read_server_message(&mut self, timeout: Option<Duration>) -> Result<ServerMessage, IpcError> {
+        self.writer.set_read_timeout(timeout.filter(|t| !t.is_zero()))?;
+        self.reader.read_message()?.ok_or(IpcError::Closed)
+    }
+
+    /// Send a request and wait for its response. A [`Response::Error`] is
+    /// turned into [`IpcError::Remote`].
     pub fn request(&mut self, request: Request) -> Result<Response, IpcError> {
         let id = self.next_id;
         self.next_id += 1;
-        write_message(&mut self.writer, &ClientMessage { v: PROTOCOL_VERSION, id, request })?;
+        write_message(&mut &*self.writer, &ClientMessage { v: PROTOCOL_VERSION, id, request })?;
         loop {
-            let msg: ServerMessage = read_message(&mut self.reader)?.ok_or(IpcError::Closed)?;
+            let msg = self.read_server_message(self.timeout)?;
+            if let Some(event) = msg.event {
+                self.pending.push_back(event);
+                continue;
+            }
             if msg.id == Some(id) {
                 return match msg.response {
                     Some(Response::Error { kind, message }) => Err(IpcError::Remote { kind, message }),
@@ -493,15 +682,58 @@ impl Client {
     }
 
     /// Block until the next pushed event (after [`Request::Subscribe`]).
-    /// `timeout: None` waits forever.
+    /// `timeout: None` waits forever; on timeout the result is
+    /// [`IpcError::Timeout`] and the client stays usable.
     pub fn next_event(&mut self, timeout: Option<Duration>) -> Result<Event, IpcError> {
-        self.writer.set_read_timeout(timeout)?;
+        if let Some(event) = self.pending.pop_front() {
+            return Ok(event);
+        }
         loop {
-            let msg: ServerMessage = read_message(&mut self.reader)?.ok_or(IpcError::Closed)?;
-            if let Some(event) = msg.event {
+            if let Some(event) = self.read_server_message(timeout)?.event {
                 return Ok(event);
             }
         }
+    }
+
+    /// Turn this connection into an event stream: subscribe (with audio
+    /// levels if `levels`) and return the stream once the daemon agreed.
+    pub fn subscribe(mut self, levels: bool) -> Result<EventStream, IpcError> {
+        self.request(Request::Subscribe { levels })?;
+        let shutdown = ShutdownHandle(self.writer.clone());
+        Ok(EventStream { client: self, shutdown })
+    }
+}
+
+/// Events pushed by the daemon on a subscribed connection (see
+/// [`Client::subscribe`]).
+#[derive(Debug)]
+pub struct EventStream {
+    client: Client,
+    shutdown: ShutdownHandle,
+}
+
+impl EventStream {
+    /// The next event. `timeout: None` waits forever; a timeout gives
+    /// [`IpcError::Timeout`], the end of the connection [`IpcError::Closed`].
+    pub fn next(&mut self, timeout: Option<Duration>) -> Result<Event, IpcError> {
+        self.client.next_event(timeout)
+    }
+
+    /// A handle that ends a blocking [`EventStream::next`] from another thread.
+    pub fn shutdown_handle(&self) -> ShutdownHandle {
+        self.shutdown.clone()
+    }
+}
+
+/// Closes an [`EventStream`]'s connection from any thread; the stream's
+/// pending and future `next` calls then return [`IpcError::Closed`].
+#[derive(Debug, Clone)]
+pub struct ShutdownHandle(Arc<UnixStream>);
+
+impl ShutdownHandle {
+    /// Close the connection (idempotent).
+    pub fn shutdown(&self) {
+        let _ = self.0.shutdown(std::net::Shutdown::Both);
     }
 }
 
@@ -552,6 +784,61 @@ mod tests {
     }
 
     #[test]
+    fn oversized_lines_give_one_error_then_resync() {
+        let big = "x".repeat(3 * MAX_MESSAGE_BYTES);
+        let tail = r#"{"v":1,"id":5,"request":{"type":"quit"}}"#;
+        let ping = r#"{"v":1,"id":6,"request":{"type":"ping"}}"#;
+        // The crafted tail of the long line must not run as a request.
+        let input = format!("{big}{tail}\n\n   \n{ping}\n");
+        let mut r = LineReader::new(std::io::BufReader::with_capacity(4096, input.as_bytes()));
+        assert!(
+            matches!(r.read_message::<ClientMessage>(), Err(IpcError::Protocol(m)) if m.contains("too large"))
+        );
+        let next: ClientMessage = r.read_message().unwrap().unwrap();
+        assert_eq!(next.id, 6, "blank lines skipped, resynced at the next newline");
+        assert!(r.read_message::<ClientMessage>().unwrap().is_none());
+
+        // The free function behaves the same on a shared reader.
+        let mut shared = std::io::BufReader::with_capacity(4096, input.as_bytes());
+        assert!(read_message::<_, ClientMessage>(&mut shared).is_err());
+        assert_eq!(read_message::<_, ClientMessage>(&mut shared).unwrap().unwrap().id, 6);
+
+        // A line of exactly the limit is fine.
+        let exact = format!("\"{}\"\n", "y".repeat(MAX_MESSAGE_BYTES - 2));
+        let mut r = LineReader::new(exact.as_bytes());
+        assert!(r.read_message::<String>().unwrap().is_some());
+    }
+
+    #[test]
+    fn lines_survive_timeouts_in_the_middle() {
+        /// Yields its chunks, with a timeout error between them.
+        struct Choppy(Vec<&'static [u8]>, bool);
+        impl std::io::Read for Choppy {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                self.1 = !self.1;
+                if self.1 {
+                    return Err(std::io::ErrorKind::WouldBlock.into());
+                }
+                let Some(chunk) = (!self.0.is_empty()).then(|| self.0.remove(0)) else { return Ok(0) };
+                buf[..chunk.len()].copy_from_slice(chunk);
+                Ok(chunk.len())
+            }
+        }
+        let src = Choppy(vec![br#"{"v":1,"#, br#""event":{"type":"#, b"\"config_reloaded\"}}\n"], false);
+        let mut r = LineReader::new(BufReader::new(src));
+        let mut timeouts = 0;
+        let msg: ServerMessage = loop {
+            match r.read_message() {
+                Ok(Some(m)) => break m,
+                Err(IpcError::Timeout) => timeouts += 1,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(msg.event, Some(Event::ConfigReloaded));
+        assert_eq!(timeouts, 3);
+    }
+
+    #[test]
     fn client_talks_to_a_server() {
         let dir = std::env::temp_dir().join(format!("sonolux-ipc-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -572,6 +859,42 @@ mod tests {
         });
         let mut client = Client::connect(&path).unwrap();
         assert_eq!(client.request(Request::Ping).unwrap(), Response::Pong { version: "x".into() });
+        server.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn event_streams_keep_early_events_and_can_be_shut_down() {
+        let dir = std::env::temp_dir().join(format!("sonolux-ipc-events-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s.sock");
+        let _ = std::fs::remove_file(&path);
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            assert_eq!(peer_uid(&stream).unwrap(), crate::paths::current_uid());
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut writer = stream;
+            let msg: ClientMessage = read_message(&mut reader).unwrap().unwrap();
+            assert_eq!(msg.request, Request::Subscribe { levels: true });
+            // An event that races ahead of the reply must not be lost.
+            write_message(&mut writer, &ServerMessage::event(Event::ConfigReloaded)).unwrap();
+            write_message(&mut writer, &ServerMessage::response(msg.id, Response::Ok)).unwrap();
+            write_message(&mut writer, &ServerMessage::event(Event::ShuttingDown)).unwrap();
+            // Wait for the client to hang up.
+            let _ = read_message::<_, ClientMessage>(&mut reader);
+        });
+        let mut events = Client::connect(&path).unwrap().subscribe(true).unwrap();
+        assert_eq!(events.next(None).unwrap(), Event::ConfigReloaded);
+        assert_eq!(events.next(Some(Duration::from_secs(5))).unwrap(), Event::ShuttingDown);
+        assert!(matches!(events.next(Some(Duration::from_millis(50))), Err(IpcError::Timeout)));
+        let handle = events.shutdown_handle();
+        let stopper = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            handle.shutdown();
+        });
+        assert!(matches!(events.next(None), Err(IpcError::Closed)));
+        stopper.join().unwrap();
         server.join().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }

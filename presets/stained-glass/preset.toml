@@ -1,0 +1,72 @@
+id = "stained-glass"
+name = "Stained Glass"
+description = "A slowly shifting stained-glass window: every pane glows with its own slice of the spectrum, and beats sweep light across the glass."
+category = "modern"
+tags = ["geometric", "calm", "colourful", "fullscreen"]
+transparent = false
+cost = "medium"
+
+[defaults]
+palette = "spectrum"
+bloom = 0.5
+vignette = 0.45
+
+[[param]]
+id = "cells"
+label = "Pane size"
+kind = "float"
+default = 1.0
+min = 0.4
+max = 2.5
+step = 0.05
+description = "Size of the glass panes"
+
+[[param]]
+id = "speed"
+label = "Flow"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 3.0
+step = 0.05
+description = "How fast the panes drift and reshape"
+
+[[param]]
+id = "symmetry"
+label = "Rose window"
+kind = "int"
+default = 12
+min = 0
+max = 16
+step = 1
+description = "0 = free leading; 3..16 = a rose window with that many-fold symmetry"
+
+[[param]]
+id = "lead"
+label = "Lead width"
+kind = "float"
+default = 1.0
+min = 0.4
+max = 2.5
+step = 0.05
+description = "Thickness of the lead lines"
+
+# Light sweep: r = seconds since the sweep started, g = last uBeat,
+# b = sweep strength, a = sweep direction (radians).
+[[buffer]]
+id = "sweep"
+size = [1, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "sweep"
+fragment = "sweep.frag"
+target = "sweep"
+inputs = ["sweep"]
+
+[[pass]]
+name = "glass"
+fragment = "glass.frag"
+inputs = ["sweep"]

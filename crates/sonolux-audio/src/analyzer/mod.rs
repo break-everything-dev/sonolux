@@ -327,6 +327,7 @@ impl Analyzer {
         let rms = (sl.max(sr) / block.max(1) as f32).sqrt();
         let level_db = 20.0 * (rms + 1e-12).log10();
         let gated = level_db < GATE_DBFS;
+        self.onset.set_gated(gated);
         let gate_target = smoothstep(GATE_DBFS, GATE_DBFS + GATE_KNEE_DB, level_db);
         let gate_tau = if gate_target > self.gate { 0.01 } else { 0.12 };
         self.gate += (gate_target - self.gate) * blend(dt, gate_tau);
@@ -342,7 +343,6 @@ impl Analyzer {
             self.agc.set_fixed(FIXED_REFERENCE_DB);
         }
         let reference = self.agc.reference_db();
-        self.onset.set_reference_amplitude(10f32.powf(reference / 20.0));
         let offset = 20.0 * self.cfg.sensitivity.log10() - reference;
         for (raw, db) in self.raw.iter_mut().zip(&self.spectrum.db) {
             for (v, &d) in raw.iter_mut().zip(db) {

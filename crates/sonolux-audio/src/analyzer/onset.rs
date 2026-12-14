@@ -35,6 +35,12 @@ const HIGH_WEIGHT: f32 = 0.25;
 /// faint leakage into an empty band (e.g. the click of a pluck in the bass
 /// range) is not inflated into a big relative rise.
 const GAMMA: f32 = 10.0;
+/// The reference is the loudest bin seen recently: it follows louder frames
+/// instantly and falls by this many dB per second.
+const REFERENCE_RELEASE_DB_PER_SEC: f32 = 3.0;
+/// Lowest reference (linear magnitude, -50 dBFS): quieter input is not
+/// amplified further.
+const REFERENCE_FLOOR: f32 = 0.003;
 /// Frames between the compared spectra. Spanning ~30 ms catches attacks that
 /// ramp up over a few frames (e.g. sidechain-ducked kicks).
 pub const FLUX_LAG: usize = 3;
@@ -52,11 +58,17 @@ const OFF_GRID_PENALTY: f32 = 1.0;
 const GRID_TOLERANCE: f32 = 0.12;
 /// ...and where it is complete.
 const GRID_FULL_PENALTY: f32 = 0.3;
-/// After a beat, weaker onsets must exceed this fraction of its strength,
-/// decaying with [`ECHO_SECS`].
-const ECHO_FRACTION: f32 = 0.55;
+/// After a beat, later onsets must exceed this fraction of its strength,
+/// decaying with [`ECHO_SECS`]: 49 % after 250 ms, 24 % after 500 ms. This
+/// keeps off-beat bass notes from stealing the beat before the tempo is
+/// known, while equally strong hits 250 ms apart still count.
+const ECHO_FRACTION: f32 = 1.0;
 /// Time constant of the post-beat echo threshold.
-const ECHO_SECS: f32 = 0.18;
+const ECHO_SECS: f32 = 0.35;
+/// An onset this many times stronger than the previous beat counts even
+/// within [`MIN_BEAT_SPACING_SECS`]: the previous "beat" was a weak off-beat
+/// and must not lock the real one out.
+const OVERRIDE_RATIO: f32 = 2.0;
 /// Minimum time between two beats.
 pub const MIN_BEAT_SPACING_SECS: f32 = 0.25;
 /// Seconds between tempo estimates.
@@ -96,14 +108,18 @@ pub struct OnsetDetector {
     last_beat_strength: f32,
     /// Still following the ODF up after a beat to record its peak strength.
     tracking_peak: bool,
-    /// ODF value of the previous frame.
-    prev_odf: f32,
+    /// Whether the previous frame's ODF was above its threshold; a beat
+    /// fires on the transition to above.
+    was_above: bool,
     tempo: TempoEstimator,
     tempo_interval: u64,
     flux_ref: f32,
     flux_ref_decay: f32,
-    /// Linear amplitude that maps to "loud" (from the AGC).
+    /// Linear magnitude that counts as "loud": a peak follower over frames.
     reference_amp: f32,
+    reference_release: f32,
+    /// True while the analyzer's noise gate is closed: no beats from hiss.
+    gated: bool,
     sensitivity: f32,
     /// Beats detected since creation (wraps).
     beats: u32,
@@ -165,23 +181,24 @@ impl OnsetDetector {
             last_beat_frame: None,
             last_beat_strength: 0.0,
             tracking_peak: false,
-            prev_odf: 0.0,
+            was_above: false,
             tempo: TempoEstimator::new(frame_rate),
             tempo_interval: (TEMPO_INTERVAL_SECS * frame_rate).round().max(1.0) as u64,
             flux_ref: 0.0,
             flux_ref_decay: (-1.0 / (ONSET_REF_DECAY_SECS * frame_rate)).exp(),
-            reference_amp: 0.2,
+            reference_amp: REFERENCE_FLOOR,
+            reference_release: 10f32.powf(-REFERENCE_RELEASE_DB_PER_SEC / 20.0 / frame_rate),
+            gated: true,
             sensitivity: 1.0,
             beats: 0,
             onset_peak: 0.0,
         }
     }
 
-    /// Set the amplitude that counts as "loud" (keeps detection volume independent).
-    pub fn set_reference_amplitude(&mut self, amp: f32) {
-        if amp.is_finite() && amp > 0.0 {
-            self.reference_amp = amp;
-        }
+    /// Tell the detector whether the input is below the noise gate; no
+    /// beats are reported while it is.
+    pub fn set_gated(&mut self, gated: bool) {
+        self.gated = gated;
     }
 
     /// Beat sensitivity multiplier (higher = more beats).
@@ -236,13 +253,24 @@ impl OnsetDetector {
             return;
         }
 
-        // Log-compressed magnitudes relative to the current loudness reference,
-        // so detection behaves the same at any volume.
-        let scale = GAMMA * self.norm / self.reference_amp;
+        // Log-compressed magnitudes relative to the recent loudest bin, so
+        // detection behaves the same at any volume.
         let width = self.max_bin + 2;
+        let mut frame_peak = 0.0f32;
         for k in 0..width {
-            let mag = self.output.get(k).map_or(0.0, |c| c.norm());
-            self.current_log[k] = (1.0 + scale * mag).ln();
+            let mag = self.output.get(k).map_or(0.0, |c| c.norm()) * self.norm;
+            self.current_log[k] = mag;
+            if k >= 1 {
+                frame_peak = frame_peak.max(mag);
+            }
+        }
+        if frame_peak.is_finite() {
+            self.reference_amp =
+                (self.reference_amp * self.reference_release).max(frame_peak).max(REFERENCE_FLOOR);
+        }
+        let scale = GAMMA / self.reference_amp;
+        for v in &mut self.current_log[..width] {
+            *v = (1.0 + scale * *v).ln();
         }
         // Compare with the oldest stored (max-filtered) frame, then replace it.
         let slot = self.past_slot * width;
@@ -291,7 +319,6 @@ impl OnsetDetector {
 
     /// Decide whether the current frame starts a beat.
     fn pick_beat(&mut self, current: f32) {
-        let previous = std::mem::replace(&mut self.prev_odf, current);
         if self.tracking_peak {
             if current > self.last_beat_strength {
                 self.last_beat_strength = current;
@@ -315,12 +342,12 @@ impl OnsetDetector {
         let std = (sum2 / m as f32 - mean * mean).max(0.0).sqrt();
         let k = THRESHOLD_K / self.sensitivity;
         let mut threshold = (mean + k * std).max(BEAT_FLOOR / self.sensitivity);
+        let mut allowed = !self.gated;
         if let Some(last) = self.last_beat_frame {
             let age = self.frames.saturating_sub(last);
-            if age < self.min_spacing_frames {
-                return;
-            }
-            let echo = ECHO_FRACTION * self.last_beat_strength * self.echo_decay_per_frame.powi(age as i32);
+            let echo = ECHO_FRACTION
+                * self.last_beat_strength
+                * self.echo_decay_per_frame.powi(age.min(10_000) as i32);
             threshold = threshold.max(echo);
             let bpm = self.tempo.bpm();
             if bpm > 0.0 {
@@ -330,12 +357,25 @@ impl OnsetDetector {
                 let t = ((off_grid - GRID_TOLERANCE) / (GRID_FULL_PENALTY - GRID_TOLERANCE)).clamp(0.0, 1.0);
                 threshold *= 1.0 + OFF_GRID_PENALTY * t * t * (3.0 - 2.0 * t);
             }
+            if age < self.min_spacing_frames {
+                // Only a much stronger onset may follow this closely.
+                threshold = threshold.max(OVERRIDE_RATIO * self.last_beat_strength);
+                allowed &= !self.tracking_peak;
+            }
         }
-        if current > threshold && previous <= threshold {
-            self.last_beat_frame = Some(self.frames);
-            self.last_beat_strength = current;
-            self.tracking_peak = true;
-            self.beats = self.beats.wrapping_add(1);
+        // Compare each frame with its own threshold: the threshold moves, so
+        // "previous <= current threshold" would miss rises across a drop in it.
+        let above = current > threshold;
+        if above && !self.was_above && allowed {
+            self.accept_beat(current);
         }
+        self.was_above = above;
+    }
+
+    fn accept_beat(&mut self, strength: f32) {
+        self.last_beat_frame = Some(self.frames);
+        self.last_beat_strength = strength;
+        self.tracking_peak = true;
+        self.beats = self.beats.wrapping_add(1);
     }
 }

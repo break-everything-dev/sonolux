@@ -18,7 +18,7 @@ void main() {
         // Respawn on a random point of its own field line.
         int k = i % MAG_POLES;
         vec3 h = hash33(vec3(float(i), uFrame, 7.0));
-        float L = (0.2 + 0.45 * hash11(float(i) * 0.917 + 2.0)) * magShell(k);
+        float L = (0.25 + 0.55 * hash11(float(i) * 0.917 + 2.0)) * magShell(k);
         vec3 m = magAxis(k, T);
         vec3 e1 = normalize(cross(m, abs(m.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
         vec3 e2 = cross(m, e1);

@@ -21,7 +21,7 @@ void main() {
     int k = i % MAG_POLES;
     float hk = hash11(float(i) * 1.31 + 0.5);
     float dir = hk < 0.5 ? 1.0 : -1.0;          // direction of travel along the loop
-    float L = (0.2 + 0.45 * hash11(float(i) * 0.917 + 2.0)) * magShell(k);
+    float L = (0.25 + 0.55 * hash11(float(i) * 0.917 + 2.0)) * magShell(k);
 
     vec3 m = magAxis(k, T);
     vec3 d = p.xyz - magPole(k, T);
@@ -53,8 +53,15 @@ void main() {
     }
     // Soft containment.
     float R = length(p.xyz);
-    u -= p.xyz * max(R - 1.3, 0.0) * 3.0;
+    u -= p.xyz * max(R - 1.7, 0.0) * 3.0;
 
     vec3 nv = mix(v.xyz, u, 1.0 - exp(-dt * 2.2));
+    // Beats: an eased radial push away from the loudest pole.
+    int ks = magStrongest();
+    vec3 ds = p.xyz - magPole(ks, T);
+    float rs = length(ds);
+    if (rs > 1e-3) {
+        nv += ds / rs * magSwell() * p_burst * 7.0 * exp(-rs * 1.2) * min(uDelta, 0.05) * (1.0 - uSilence);
+    }
     fragColor = vec4(nv, 0.0);
 }

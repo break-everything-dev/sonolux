@@ -3044,14 +3044,18 @@ dependencies = [
  "glow",
  "glutin",
  "glutin-winit",
+ "libc",
  "raw-window-handle",
  "smithay-client-toolkit 0.19.2",
  "sonolux-core",
  "thiserror 2.0.21",
  "tracing",
+ "tracing-subscriber",
+ "wayland-backend",
  "wayland-client",
  "winit",
  "x11rb",
+ "xkbcommon-dl",
 ]
 
 [[package]]

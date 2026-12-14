@@ -17,9 +17,20 @@ winit = "0.30"
 glutin = "0.32"
 glutin-winit = "0.5"
 raw-window-handle = "0.6"
+# Same sctk / calloop / wayland-client versions as winit 0.30 uses, so the
+# dependency tree carries a single copy of each.
 smithay-client-toolkit = { version = "0.19", default-features = false, features = ["calloop"] }
 wayland-client = "0.31"
+# EGL needs a real `wl_display*`, i.e. the libwayland-client backend (dlopened).
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
 x11rb = { version = "0.13", features = ["shape", "randr"] }
+# Keymaps for the layer-shell backend's keyboard (dlopened libxkbcommon, as winit does).
+xkbcommon-dl = "0.4"
+# SO_PEERCRED to name the Wayland compositor in `detect_environment`.
+libc = "0.2"
+
+[dev-dependencies]
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

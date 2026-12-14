@@ -1,2 +1,105 @@
-//! sonolux-platform (skeleton; see docs/dev/ARCHITECTURE.md).
+//! Windowing for Sonolux: surfaces and OpenGL contexts on X11 and Wayland.
+//!
+//! One event loop on the calling thread hosts any number of surfaces:
+//!
+//! * **desktop** surfaces: transparent, click-through, below normal windows
+//!   (Wayland `zwlr_layer_shell_v1` with an empty input region, or an X11
+//!   ARGB window with EWMH "below" hints and an empty XShape input region);
+//! * **window** and **full-screen** surfaces: ordinary toplevels.
+//!
+//! The backend is chosen per session ([`BackendChoice::Auto`], table in
+//! `docs/dev/platform.md`): layer-shell (smithay-client-toolkit) on KDE
+//! Plasma / wlroots, winit + XWayland for desktop mode on GNOME, winit on X11.
+//!
+//! The application implements [`AppHandler`]; the platform makes each
+//! surface's GL context current and calls [`AppHandler::draw`] at the frame
+//! rate (Wayland frame callbacks, an fps cap, idling when asked).
+//!
+//! ```no_run
+//! use std::time::Instant;
+//! use sonolux_platform::*;
+//!
+//! struct App;
+//! impl AppHandler<()> for App {
+//!     fn surface_ready(&mut self, _ctx: &mut SurfaceContext<'_>) {}
+//!     fn surface_resized(&mut self, _id: SurfaceId, _size: Size) {}
+//!     fn surface_closed(&mut self, _id: SurfaceId) {}
+//!     fn draw(&mut self, ctx: &mut SurfaceContext<'_>, _now: Instant) -> DrawResult {
+//!         use glow::HasContext;
+//!         // SAFETY: the surface's context is current during `draw`.
+//!         unsafe {
+//!             ctx.gl().clear_color(0.0, 0.0, 0.0, 0.0);
+//!             ctx.gl().clear(glow::COLOR_BUFFER_BIT);
+//!         }
+//!         DrawResult::Continue
+//!     }
+//!     fn user_event(&mut self, _event: (), _proxy: &PlatformProxy<()>) {}
+//!     fn idle_tick(&mut self, _now: Instant) -> DrawResult { DrawResult::Idle }
+//! }
+//!
+//! let instance = sonolux_core::config::InstanceConfig::default();
+//! let outputs = list_outputs().unwrap_or_default();
+//! let specs = SurfaceSpec::for_instance(&instance, &outputs);
+//! run(specs, PlatformOptions::default(), App).unwrap();
+//! ```
 #![warn(missing_docs)]
+
+mod env;
+mod error;
+mod gl;
+mod handler;
+mod options;
+mod pacing;
+mod proxy;
+mod spec;
+mod types;
+mod wayland;
+mod winit_backend;
+mod x11;
+
+use sonolux_core::config::Mode;
+
+pub use env::{detect_environment, list_outputs, EnvironmentInfo, SessionType};
+pub use error::PlatformError;
+pub use handler::{AppHandler, SurfaceContext};
+pub use options::{BackendChoice, PlatformOptions, X11GlApi};
+pub use proxy::PlatformProxy;
+pub use spec::{desktop_rect, Rect, SurfaceSpec, DEFAULT_WINDOW_SIZE};
+pub use types::{DrawResult, GlApi, Key, Size, SurfaceId};
+pub use x11::resolve_x11_window_type;
+
+/// Re-exports so applications need not depend on these crates directly.
+pub use glow;
+pub use sonolux_core::output::OutputInfo;
+
+/// Run the platform event loop on the current thread until
+/// [`PlatformProxy::quit`] is called (or, with
+/// [`PlatformOptions::exit_when_no_surfaces`], the last surface closes).
+///
+/// `initial` surfaces are created before [`AppHandler::started`] returns
+/// control to the loop. Must be called from the main thread (winit requires
+/// it on some platforms) and only once per process.
+pub fn run<E, H>(initial: Vec<SurfaceSpec>, opts: PlatformOptions, handler: H) -> Result<(), PlatformError>
+where
+    E: Send + 'static,
+    H: AppHandler<E>,
+{
+    let needs_desktop = opts.expect_desktop || initial.iter().any(|s| s.mode == Mode::Desktop);
+    // Only probe Wayland when it matters; X11 is probed lazily inside
+    // `resolve` because connecting can start XWayland on GNOME.
+    let wayland = match opts.backend {
+        options::BackendChoice::X11 => None,
+        _ => env::probe_wayland(),
+    };
+    let resolved = env::resolve(opts.backend, needs_desktop, wayland.as_ref(), || {
+        std::env::var_os("DISPLAY").is_some() && x11::X11Helper::connect(None).is_ok()
+    })?;
+    tracing::info!(backend = ?resolved, "starting platform backend");
+    match resolved {
+        env::Resolved::LayerShell => wayland::run(initial, opts, handler),
+        env::Resolved::WinitX11 => winit_backend::run(initial, opts, handler, winit_backend::Flavor::X11),
+        env::Resolved::WinitWayland => {
+            winit_backend::run(initial, opts, handler, winit_backend::Flavor::Wayland)
+        }
+    }
+}

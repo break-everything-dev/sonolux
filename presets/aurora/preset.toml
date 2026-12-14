@@ -1,0 +1,83 @@
+id = "aurora"
+name = "Aurora"
+description = "Curtains of northern lights over a starry night, mountains and a still lake. The lights brighten with the mids, shimmer with the treble and sway with the bass."
+category = "modern"
+tags = ["calm", "nature", "night", "cinematic", "desktop"]
+transparent = true
+cost = "medium"
+
+[defaults]
+palette = "aurora"
+bloom = 0.7
+vignette = 0.3
+grain = 0.02
+
+[[param]]
+id = "speed"
+label = "Speed"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+step = 0.05
+description = "How fast the curtains drift and fold"
+
+[[param]]
+id = "brightness"
+label = "Brightness"
+kind = "float"
+default = 1.0
+min = 0.3
+max = 2.0
+step = 0.05
+description = "Overall intensity of the lights"
+
+[[param]]
+id = "curtains"
+label = "Curtains"
+kind = "int"
+default = 3
+min = 1
+max = 3
+step = 1
+description = "Number of light curtains, from one to three"
+
+[[param]]
+id = "scenery"
+label = "Scenery"
+kind = "bool"
+default = true
+description = "Mountains and a reflecting lake (window and full-screen modes)"
+
+# Slowly smoothed audio (texel 0) and phases integrated from it (texel 1).
+[[buffer]]
+id = "env"
+size = [2, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+# The lights themselves, at half resolution (they are soft anyway).
+[[buffer]]
+id = "lights"
+scale = 0.5
+format = "rgba16f"
+filter = "linear"
+wrap = "clamp"
+
+[[pass]]
+name = "env"
+fragment = "env.frag"
+target = "env"
+inputs = ["env"]
+
+[[pass]]
+name = "lights"
+fragment = "lights.frag"
+target = "lights"
+inputs = ["env"]
+
+[[pass]]
+name = "composite"
+fragment = "main.frag"
+inputs = ["lights", "env"]

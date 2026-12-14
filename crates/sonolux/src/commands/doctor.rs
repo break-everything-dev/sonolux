@@ -7,7 +7,7 @@ use serde::Serialize;
 use sonolux_core::config::{AudioBackendKind, Config};
 use sonolux_core::ipc::{AudioState, Client, Request, Response};
 use sonolux_core::preset::PresetLibrary;
-use sonolux_platform::{BackendChoice, SessionType};
+use sonolux_platform::SessionType;
 use sonolux_render::glow::{self, HasContext};
 use sonolux_render::{OfflineRenderer, RenderSettings};
 
@@ -112,19 +112,6 @@ fn session(report: &mut Report) {
             (!env.layer_shell && !env.xwayland).then(|| "enable XWayland for desktop mode".into()),
         );
     }
-    if env.x11_display.is_some() && env.session != SessionType::Unknown {
-        if !env.x11_compositing && env.recommended == Some(BackendChoice::X11) {
-            report.add(
-                S,
-                Level::Warn,
-                "no X11 compositing manager: the desktop visualizer cannot be transparent",
-                Some("enable compositing in your window manager, or start picom".into()),
-            );
-        }
-        if !env.x11_input_shape && env.recommended == Some(BackendChoice::X11) {
-            report.add(S, Level::Warn, "the X server lacks input shapes: click-through will not work", None);
-        }
-    }
     match (env.recommended, env.recommended_window) {
         (Some(d), Some(w)) => {
             report.add(S, Level::Ok, format!("backend: {d} for the desktop, {w} for windows"), None)
@@ -137,8 +124,9 @@ fn session(report: &mut Report) {
         ),
         _ => {}
     }
+    // The platform explains missing compositing, input shapes, XWayland...
     for note in env.notes {
-        report.add(S, Level::Info, note, None);
+        report.add(S, Level::Warn, note, None);
     }
     match crate::accent::read_with_timeout() {
         Some((rgb, source)) => {

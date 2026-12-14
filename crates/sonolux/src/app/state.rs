@@ -144,8 +144,7 @@ pub enum KeyAction {
 }
 
 /// Help text for the H key.
-pub const KEY_HELP: &str =
-    "\u{2190}/\u{2192} previous/next   Space random   F fullscreen   P pause   \u{2191}/\u{2193} sensitivity   Esc/Q close";
+pub const KEY_HELP: &str = "\u{2190}\u{2192} preset \u{b7} Space random \u{b7} F full screen \u{b7} P pause \u{b7} \u{2191}\u{2193} gain \u{b7} Q quit";
 
 /// The whole application state, minus GL and windows.
 #[derive(Debug)]

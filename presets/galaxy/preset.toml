@@ -5,6 +5,7 @@ category = "modern"
 tags = ["space", "particles", "calm", "fullscreen"]
 transparent = false
 cost = "medium"
+thumbnail_time = 38.5
 
 [defaults]
 palette = "starlight"

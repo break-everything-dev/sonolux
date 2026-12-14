@@ -274,9 +274,14 @@ impl Job<'_> {
     /// Render preset `id` to `target`. Returns the paths written.
     fn render(&mut self, id: &str, target: &Target, start: f64, duration: f64) -> Result<PathBuf> {
         match target {
-            Target::Png(path) | Target::Thumbnail(path) => {
+            Target::Png(path) => {
                 ensure_parent(path)?;
                 self.segment(id, start, 1, |_, _, img| save_png(img, path))?;
+                Ok(path.clone())
+            }
+            Target::Thumbnail(path) => {
+                ensure_parent(path)?;
+                self.segment(id, start, 1, |_, _, img| save_jpeg(img, path))?;
                 Ok(path.clone())
             }
             Target::Frames(dir) => {
@@ -359,6 +364,21 @@ fn ensure_parent(path: &Path) -> Result<()> {
 
 fn save_png(img: &RgbaImage, path: &Path) -> Result<()> {
     img.save_png(path).map_err(|e| anyhow!("{e}"))
+}
+
+/// JPEG quality of gallery thumbnails: no visible banding in gradients, ~20 KB.
+const THUMB_JPEG_QUALITY: u8 = 88;
+
+/// Save a thumbnail as a 24-bit JPEG. Thumbnails are opaque; the renderer's
+/// premultiplied colour is exactly the image composited over black.
+fn save_jpeg(img: &RgbaImage, path: &Path) -> Result<()> {
+    let rgb: Vec<u8> = img.data.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let file = std::fs::File::create(path).with_context(|| format!("cannot write {}", path.display()))?;
+    let mut out = std::io::BufWriter::new(file);
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, THUMB_JPEG_QUALITY)
+        .encode(&rgb, img.width, img.height, image::ExtendedColorType::Rgb8)
+        .with_context(|| format!("cannot encode {}", path.display()))?;
+    out.flush().with_context(|| format!("cannot write {}", path.display()))
 }
 
 /// A file deleted on drop.
@@ -510,7 +530,7 @@ pub fn run(global: &GlobalArgs, args: &RenderArgs) -> Result<()> {
         .iter()
         .map(|id| {
             let target = match (&thumbnails, &args.out) {
-                (Some(dir), _) => Ok(Target::Thumbnail(dir.join(format!("{id}.png")))),
+                (Some(dir), _) => Ok(Target::Thumbnail(dir.join(format!("{id}.jpg")))),
                 (None, Some(out)) => target_for(out, id, many, !args.times.is_empty()),
                 (None, None) => Err(anyhow!("--out is required")),
             };
@@ -626,6 +646,23 @@ mod tests {
             Target::Stills("strips/bars".into())
         );
         assert!(target_for(Path::new("s.png"), "bars", true, true).is_err());
+    }
+
+    #[test]
+    fn thumbnails_are_24_bit_jpeg() {
+        let mut img = RgbaImage::new(64, 36);
+        for (i, px) in img.data.chunks_exact_mut(4).enumerate() {
+            px.copy_from_slice(&[(i % 64 * 4) as u8, 90, 200, 255]);
+        }
+        let path = std::env::temp_dir().join(format!("sonolux-thumb-{}.jpg", std::process::id()));
+        save_jpeg(&img, &path).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(&bytes[..3], &[0xff, 0xd8, 0xff], "JPEG signature");
+        let back = image::load_from_memory(&bytes).unwrap().to_rgb8();
+        assert_eq!((back.width(), back.height()), (64, 36));
+        let [r, g, b] = back.get_pixel(40, 20).0;
+        assert!(r.abs_diff(160) < 12 && g.abs_diff(90) < 12 && b.abs_diff(200) < 12, "{r} {g} {b}");
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

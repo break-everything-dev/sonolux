@@ -10,7 +10,8 @@ never drift from the presets themselves:
     docs/visualizations/retro.md
     docs/visualizations/modern.md
     docs/visualizations/palettes.md   every colour palette as a gradient
-    docs/_static/thumbs/<id>.png      thumbnails (copied from data/thumbnails)
+    docs/_static/thumbs/<id>.jpg      thumbnails (copied from data/thumbnails;
+                                      .png where only a PNG exists)
 
 ``docs/conf.py`` runs this at the start of every Sphinx build, so Read the
 Docs needs no extra step. Run it by hand with:
@@ -124,7 +125,7 @@ def render_preset(p: dict) -> str:
     pid = p["id"]
     out = [f"(preset-{pid})=", f"## {p['name']}", ""]
     out.append(
-        f'<img class="sx-thumb" src="../_static/thumbs/{pid}.png" width="384" height="216" '
+        f'<img class="sx-thumb" src="../_static/thumbs/{p["thumb"]}" width="384" height="216" '
         f'alt="Thumbnail of the {html.escape(p["name"])} visualization">'
     )
     out.append("")
@@ -205,7 +206,7 @@ def render_index(presets: list[dict]) -> str:
             badge = '<span class="sx-badge">desktop</span>' if p.get("transparent") else ""
             out.append(
                 f'<a class="sx-card" href="{cat}.html#preset-{p["id"]}">'
-                f'<img src="../_static/thumbs/{p["id"]}.png" width="384" height="216" loading="lazy" '
+                f'<img src="../_static/thumbs/{p["thumb"]}" width="384" height="216" loading="lazy" '
                 f'alt="{html.escape(p["name"])}">'
                 f'<span class="sx-name">{html.escape(p["name"])}</span>{badge}'
                 f'<span class="sx-cost sx-cost-{p["cost"]}">{p["cost"]}</span></a>'
@@ -282,6 +283,14 @@ def build(root: Path) -> dict[Path, bytes]:
     presets = load_presets(root)
     palettes = load_palettes(root)
     files: dict[Path, bytes] = {}
+    # `sonolux render --thumbnails` writes JPEG; older or hand-made ones may be PNG.
+    for p in presets:
+        thumbs = root / "data" / "thumbnails"
+        found = [thumbs / f"{p['id']}.{ext}" for ext in ("jpg", "png") if (thumbs / f"{p['id']}.{ext}").is_file()]
+        if not found:
+            sys.exit(f"missing thumbnail: data/thumbnails/{p['id']}.jpg (run `sonolux render --thumbnails`)")
+        p["thumb_path"] = found[0]
+        p["thumb"] = found[0].name
     base = Path("docs/visualizations")
 
     def put(rel: Path, text: str) -> None:
@@ -292,9 +301,7 @@ def build(root: Path) -> dict[Path, bytes]:
         put(base / f"{cat}.md", render_category(cat, [p for p in presets if p["category"] == cat]))
     put(base / "palettes.md", render_palettes(palettes, presets))
     for p in presets:
-        thumb = root / "data" / "thumbnails" / f"{p['id']}.png"
-        if not thumb.is_file():
-            sys.exit(f"missing thumbnail: {thumb.relative_to(root)} (run `sonolux render --thumbnails`)")
+        thumb = p["thumb_path"]
         files[Path("docs/_static/thumbs") / thumb.name] = thumb.read_bytes()
     unknown = {p["category"] for p in presets} - set(CATEGORIES)
     if unknown:
@@ -306,7 +313,8 @@ def write(root: Path) -> None:
     files = build(root)
     # Drop stale outputs (e.g. a preset that was removed).
     thumbs = root / "docs/_static/thumbs"
-    for old in thumbs.glob("*.png") if thumbs.is_dir() else []:
+    stale = [*thumbs.glob("*.png"), *thumbs.glob("*.jpg")] if thumbs.is_dir() else []
+    for old in stale:
         if Path("docs/_static/thumbs") / old.name not in files:
             old.unlink()
     for rel, data in files.items():

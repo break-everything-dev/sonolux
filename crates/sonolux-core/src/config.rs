@@ -151,8 +151,8 @@ impl Config {
         if !a.fft_size.is_power_of_two() || !FFT_SIZES.contains(&a.fft_size) {
             p.push(format!("analysis.fft_size must be a power of two in 256..=16384, got {}", a.fft_size));
         }
-        let freqs_ok = p.float("analysis.min_freq", a.min_freq, FREQS)
-            & p.float("analysis.max_freq", a.max_freq, FREQS);
+        let freqs_ok =
+            p.float("analysis.min_freq", a.min_freq, FREQS) & p.float("analysis.max_freq", a.max_freq, FREQS);
         if freqs_ok && a.max_freq <= a.min_freq {
             p.push(format!(
                 "analysis.max_freq ({}) must be above analysis.min_freq ({})",

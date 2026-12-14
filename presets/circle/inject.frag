@@ -7,6 +7,7 @@ in float vX;
 flat in int vChannel;
 flat in float vHalfWidth;
 flat in float vGlowR;
+flat in float vStrength;
 
 void main() {
     float d = abs(vAcross);
@@ -15,7 +16,7 @@ void main() {
     float line = max(core, 0.5 * g);
     // Per-second amount, scaled by the frame time so any frame rate looks the same.
     float amount = p_echoes * (0.25 + 1.1 * uEnergy + 0.8 * uBeat) * (1.0 - uSilence);
-    float k = line * amount * clamp(uDelta, 0.0, 0.1) * 3.0;
+    float k = line * amount * vStrength * clamp(uDelta, 0.0, 0.1) * 3.0;
     vec3 col = palette(ringHue(vX, vChannel));
     fragColor = vec4(col * k, k);
 }

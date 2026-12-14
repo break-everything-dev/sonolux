@@ -9,10 +9,13 @@ vec4 ringGeom() {
     return vec4(0.5 * uResolution, r, amp);
 }
 
-// Pixel scale of the current target relative to the output (the echo
-// buffer is drawn at half size).
+// Pixel scale for line widths and glow in the current target: relative to
+// a 1080p output (so a thumbnail or corner widget gets proportionally fine
+// lines rather than a white donut), times the target's size relative to the
+// output (the echo buffer is drawn at half size).
 float pxScale() {
-    return uResolution.y / max(uOutputResolution.y, 1.0);
+    float ui = clamp(min(uOutputResolution.x, uOutputResolution.y) / 1080.0, 0.1, 2.0);
+    return ui * uResolution.y / max(uOutputResolution.y, 1.0);
 }
 
 // Number of points around the ring (texels in the shape buffer).

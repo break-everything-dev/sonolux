@@ -7,7 +7,7 @@ transparent = true
 cost = "low"
 
 [defaults]
-palette = "spectrum"
+palette = "neon-noir"
 bloom = 0.6
 
 [[param]]

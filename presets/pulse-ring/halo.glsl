@@ -28,3 +28,11 @@ vec2 haloCentre() {
 float haloSpin() {
     return uMusicTime * 0.04 * p_spin;
 }
+
+// Palette coordinate for a hue position x that may run past 1 (colours
+// shift with angle and time): a triangle wave over the palette's bright
+// part, so any palette works without a seam and nothing turns dark.
+float haloHue(float x) {
+    float tri = 1.0 - abs(fract(x) * 2.0 - 1.0);
+    return 0.42 + 0.58 * tri;
+}

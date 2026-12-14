@@ -19,7 +19,7 @@ void main() {
     float twinkle = 0.55 + 0.45 * sin(uTime * (2.0 + 5.0 * h.y) + h.z * TAU) * uTreble + 0.45 * (1.0 - uTreble);
     vSize = max(size, 0.6);
     vGlow = s.w;
-    vHue = fract(0.6 * (abs(mod(th + PI, TAU) - PI) / PI) + uTime * 0.01 + 0.25 * h.z);
+    vHue = haloHue(0.6 * (abs(mod(th + PI, TAU) - PI) / PI) + uTime * 0.01 + 0.25 * h.z);
     vTwinkle = twinkle;
 
     float reach = vSize * 4.0 + 2.0;

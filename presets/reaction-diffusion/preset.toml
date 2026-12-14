@@ -1,0 +1,116 @@
+id = "reaction-diffusion"
+name = "Reaction Diffusion"
+description = "Living coral: a Gray-Scott chemical reaction grows, divides and branches across the screen; beats seed new growth and the bass steers how it grows."
+category = "modern"
+tags = ["simulation", "organic", "calm", "full-screen"]
+transparent = false
+cost = "high"
+
+[defaults]
+palette = "bioluminescence"
+bloom = 0.6
+vignette = 0.35
+
+[[param]]
+id = "growth"
+label = "Growth speed"
+kind = "float"
+default = 1.0
+min = 0.25
+max = 1.0
+step = 0.05
+description = "How fast the reaction runs (simulation steps per frame, scaled)"
+
+[[param]]
+id = "seeding"
+label = "Beat seeding"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How much new growth each beat plants"
+
+[[param]]
+id = "relief"
+label = "Relief"
+kind = "float"
+default = 0.7
+min = 0.0
+max = 1.0
+step = 0.05
+description = "0 = flat colour, 1 = embossed, glossy coral"
+
+[[param]]
+id = "variety"
+label = "Variety"
+kind = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+step = 0.05
+description = "How much the growth style varies across the screen"
+
+# Chemical grid (fixed size, so the pattern looks the same at any output
+# size and costs the same): r = A, g = B, b = slow follower of B (to find
+# fresh growth), a unused. 32-bit floats: Gray-Scott needs the precision.
+[[buffer]]
+id = "rd"
+size = [384, 216]
+format = "rgba32f"
+filter = "linear"
+wrap = "repeat"
+persistent = true
+
+[[pass]]
+name = "react-1"
+fragment = "react.frag"
+target = "rd"
+inputs = ["rd"]
+
+[[pass]]
+name = "react-2"
+fragment = "react.frag"
+target = "rd"
+inputs = ["rd"]
+
+[[pass]]
+name = "react-3"
+fragment = "react.frag"
+target = "rd"
+inputs = ["rd"]
+
+[[pass]]
+name = "react-4"
+fragment = "react.frag"
+target = "rd"
+inputs = ["rd"]
+
+[[pass]]
+name = "react-5"
+fragment = "react.frag"
+target = "rd"
+inputs = ["rd"]
+
+[[pass]]
+name = "react-6"
+fragment = "react.frag"
+target = "rd"
+inputs = ["rd"]
+
+[[pass]]
+name = "react-7"
+fragment = "react.frag"
+target = "rd"
+inputs = ["rd"]
+
+[[pass]]
+name = "react-8"
+fragment = "react.frag"
+target = "rd"
+inputs = ["rd"]
+
+[[pass]]
+name = "composite"
+fragment = "main.frag"
+inputs = ["rd"]

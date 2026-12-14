@@ -46,6 +46,15 @@ float wave(float x) {
     vec2 s = texture(uWaveform, vec2(sl_texelCoord(x, 1024.0), 0.5)).rg;
     return 0.5 * (s.r + s.g);
 }
+// High-passed waveform (roughly above 250 Hz): the same trace without the
+// bass, which otherwise pushes a waveform display off-centre. Quieter than
+// the full waveform; scale it up to taste.
+float waveHL(float x) { return texture(uWaveform, vec2(sl_texelCoord(x, 1024.0), 0.5)).b; }
+float waveHR(float x) { return texture(uWaveform, vec2(sl_texelCoord(x, 1024.0), 0.5)).a; }
+float waveH(float x) {
+    vec2 s = texture(uWaveform, vec2(sl_texelCoord(x, 1024.0), 0.5)).ba;
+    return 0.5 * (s.x + s.y);
+}
 
 // Spectrum history (spectrogram): age 0 = now .. 1 = oldest row (~4 s).
 float history(float x, float age) {

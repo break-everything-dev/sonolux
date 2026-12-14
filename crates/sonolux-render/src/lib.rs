@@ -50,7 +50,7 @@ pub use image::RgbaImage;
 pub use offline::OfflineRenderer;
 pub use palette::{PaletteSelector, DEFAULT_ACCENT};
 pub use renderer::{FrameInfo, Renderer};
-pub use settings::RenderSettings;
+pub use settings::{RenderSettings, DEFAULT_REFRESH_AFTER};
 pub use sonolux_core::palette::Rgb;
 pub use sonolux_core::preset::ParamValue;
 pub use throttle::{ErrorThrottle, DEFAULT_ERROR_INTERVAL};

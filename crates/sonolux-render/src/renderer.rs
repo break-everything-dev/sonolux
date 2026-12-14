@@ -11,7 +11,7 @@ use crate::audio_tex::AudioTextures;
 use crate::gl_util::{clear_bound, take_error};
 use crate::osd::Osd;
 use crate::palette::{splitmix, PaletteSelector, PaletteState};
-use crate::post::{CompositeParams, Post, SceneRef};
+use crate::post::{CompositeParams, MixMode, Post, SceneRef};
 use crate::runtime::{FrameCommon, PresetRuntime};
 use crate::settings::{PostValues, RenderSettings};
 use crate::transition::{Outgoing, Transition};
@@ -20,6 +20,45 @@ use crate::RenderError;
 
 /// Length of palette blends started by [`Renderer::set_palette`], seconds.
 const PALETTE_SWITCH_SECS: f32 = 1.5;
+
+/// Cross-fade into the fresh copy of a long-running preset, seconds.
+const REFRESH_FADE_SECS: f32 = 4.0;
+
+/// Smoothing time constant of `uMusicRate`, seconds. Analysis ticks and
+/// frames are not perfectly aligned; this hides the jitter.
+const MUSIC_RATE_TAU: f32 = 0.25;
+
+/// `uMusicRate`: how fast `music_time` advances, in music seconds per
+/// second, measured from consecutive frames.
+#[derive(Debug, Clone, Copy)]
+struct MusicRate {
+    previous: Option<f64>,
+    rate: f32,
+    measured: bool,
+}
+
+impl MusicRate {
+    const fn new() -> Self {
+        Self { previous: None, rate: 1.0, measured: false }
+    }
+
+    fn update(&mut self, music_time: f64, delta: f32) -> f32 {
+        if delta > 0.0 && music_time.is_finite() {
+            if let Some(prev) = self.previous {
+                let advanced = music_time - prev;
+                // A restarted analyzer jumps back: skip that frame.
+                if advanced >= 0.0 {
+                    let raw = ((advanced / f64::from(delta)) as f32).min(16.0);
+                    let k = if self.measured { 1.0 - (-delta / MUSIC_RATE_TAU).exp() } else { 1.0 };
+                    self.rate += (raw - self.rate) * k;
+                    self.measured = true;
+                }
+            }
+            self.previous = Some(music_time);
+        }
+        self.rate
+    }
+}
 
 /// Per-frame information from the app.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -69,6 +108,10 @@ pub struct Renderer {
     last_post: Option<PostValues>,
     /// Internal (render-scale) size of the preset outputs.
     size: (u32, u32),
+    music_rate: MusicRate,
+    /// A long-session refresh of the current preset failed: do not retry
+    /// every frame (cleared by the next `set_preset`).
+    refresh_failed: bool,
     rng: u64,
     destroyed: bool,
 }
@@ -129,6 +172,8 @@ impl Renderer {
             outgoing: None,
             last_post: None,
             size: (0, 0),
+            music_rate: MusicRate::new(),
+            refresh_failed: false,
             rng: seed,
             destroyed: false,
         })
@@ -184,6 +229,7 @@ impl Renderer {
         let secs = transition.duration().as_secs_f32();
         // The new runtime has not drawn anything yet.
         self.last_post = None;
+        self.refresh_failed = false;
         match self.current.replace(runtime) {
             Some(previous) if !secs.is_nan() && secs > 0.0 => {
                 if let Some(mut old) = self.outgoing.take() {
@@ -282,7 +328,8 @@ impl Renderer {
         let delta = if info.delta.is_finite() { info.delta.clamp(0.0, 1.0) } else { 0.0 };
         self.reset_state(gl);
 
-        let scale = self.settings.render_scale.clamp(0.1, 2.0);
+        let scale = self.settings.render_scale;
+        let scale = if scale.is_finite() { scale.clamp(0.1, 2.0) } else { 1.0 };
         let size = (
             ((info.width as f32 * scale).round() as u32).max(1),
             ((info.height as f32 * scale).round() as u32).max(1),
@@ -298,6 +345,8 @@ impl Renderer {
         }
 
         let f = &audio.features;
+        let music_rate = self.music_rate.update(f.music_time, delta);
+        self.refresh_if_old(info.time, f.music_time);
         self.palette.update(delta, f.beat_count, &self.library);
         if let Some(lut) = self.palette.take_upload() {
             self.audio.set_palette(gl, lut);
@@ -333,6 +382,7 @@ impl Renderer {
                 opacity: info.opacity.clamp(0.0, 1.0),
                 history_head: self.audio.history_head(),
                 transparent: if info.transparent { 1.0 } else { 0.0 },
+                music_rate,
                 ..FrameUniforms::default()
             },
         };
@@ -481,6 +531,54 @@ impl Renderer {
         data
     }
 
+    /// Keep f32 preset time precise in very long sessions: once the active
+    /// preset's `uTime` or `uMusicTime` passes `settings.refresh_after`,
+    /// cross-fade into a fresh copy of it (same parameters, post values and
+    /// `uSeed`), whose times start again at 0.
+    fn refresh_if_old(&mut self, time: f64, music_time: f64) {
+        let limit = self.settings.refresh_after.as_secs_f64();
+        let Some(cur) = &self.current else { return };
+        if limit <= 0.0 || self.outgoing.is_some() || self.refresh_failed || cur.age(time, music_time) < limit
+        {
+            return;
+        }
+        let size = if self.size.0 == 0 { (16, 16) } else { self.size };
+        let fresh = PresetRuntime::new(
+            &self.gl,
+            &self.library,
+            Arc::clone(cur.preset()),
+            &self.settings,
+            size,
+            cur.seed(),
+        );
+        let mut fresh = match fresh {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::warn!("cannot refresh long-running preset {}: {e}", cur.id());
+                self.refresh_failed = true;
+                return;
+            }
+        };
+        for (name, value) in cur.params() {
+            // Same spec, so the current values are valid for the copy.
+            let _ = fresh.set_param(name, value);
+        }
+        fresh.set_post(cur.post());
+        tracing::info!("refreshing long-running preset {} (keeps f32 time precise)", cur.id());
+        if let Some(previous) = self.current.replace(fresh) {
+            self.rng = splitmix(self.rng);
+            self.outgoing = Some(Outgoing {
+                runtime: previous,
+                mode: MixMode::Crossfade,
+                duration: REFRESH_FADE_SECS,
+                elapsed: 0.0,
+                seed: (self.rng >> 40) as f32 / (1u64 << 24) as f32,
+            });
+        }
+        // The fresh copy has not drawn yet.
+        self.last_post = None;
+    }
+
     fn finish_transition(&mut self) {
         if let Some(mut o) = self.outgoing.take() {
             o.runtime.destroy(&self.gl);
@@ -522,5 +620,36 @@ impl Drop for Renderer {
                 "Renderer dropped without destroy(); GL objects leak until the context is destroyed"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MusicRate;
+
+    #[test]
+    fn music_rate_follows_music_time() {
+        let mut r = MusicRate::new();
+        assert_eq!(r.update(10.0, 1.0 / 60.0), 1.0, "unknown until two frames");
+        let mut t = 10.0;
+        for _ in 0..240 {
+            t += 1.5 / 60.0;
+            r.update(t, 1.0 / 60.0);
+        }
+        assert!((r.update(t + 1.5 / 60.0, 1.0 / 60.0) - 1.5).abs() < 1e-3);
+        // Jitter (an analysis tick landing on every other frame) averages out.
+        let mut t = 0.0;
+        let mut r = MusicRate::new();
+        let mut rate = 0.0;
+        for i in 0..600 {
+            if i % 2 == 0 {
+                t += 2.0 * 0.5 / 60.0;
+            }
+            rate = r.update(t, 1.0 / 60.0);
+        }
+        assert!((rate - 0.5).abs() < 0.05, "{rate}");
+        // Paused frames (delta 0) and a restarted analyzer change nothing.
+        let before = r.update(t, 0.0);
+        assert_eq!(r.update(t - 100.0, 1.0 / 60.0), before);
     }
 }

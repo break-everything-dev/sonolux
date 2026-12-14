@@ -397,6 +397,17 @@ impl PresetRuntime {
         self.preset.id()
     }
 
+    /// The `uSeed` this runtime was created with.
+    pub fn seed(&self) -> f32 {
+        self.seed
+    }
+
+    /// The larger of `uTime` and `uMusicTime` at `time`/`music_time`
+    /// (0 before the first frame).
+    pub fn age(&self, time: f64, music_time: f64) -> f64 {
+        self.start.map_or(0.0, |(t0, m0)| (time - t0).max(music_time - m0))
+    }
+
     pub fn preset(&self) -> &Arc<Preset> {
         &self.preset
     }

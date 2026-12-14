@@ -152,6 +152,7 @@ layout(std140) uniform SonoluxFrame {
     float uSeed;              // random 0..1, new each activation
     float uTransparent;       // 1 when drawn on a transparent desktop surface, else 0
     float uAspect;            // uResolution.x / uResolution.y (this pass's target, too)
+    float uMusicRate;         // how fast uMusicTime advances now (music s per real s)
 };
 ```
 
@@ -166,7 +167,7 @@ in a buffer pass, use `uOutputResolution`.
 | Sampler | Size | Contents |
 |---|---|---|
 | `uSpectrum` | 512 x 1, RGBA32F | r = mono, g = left, b = right, a = falling peak; x = log frequency 30 Hz..16 kHz |
-| `uWaveform` | 1024 x 1, RG32F | r = left, g = right, -1..1, zero-crossing aligned |
+| `uWaveform` | 1024 x 1, RGBA32F | r = left, g = right, -1..1, zero-crossing aligned; b, a = the same high-passed (roughly above 250 Hz: no bass offset) |
 | `uHistory` | 512 x 256, R16F | mono spectrum history (ring buffer; use `history()`) |
 | `uPalette` | 256 x 1, RGBA8 | current palette gradient (display/sRGB values) |
 | `<buffer id>` | as declared | **only** in passes that list the buffer in `inputs` |
@@ -190,6 +191,7 @@ float spectrumL(float x);  float spectrumR(float x);
 float peak(float x);              // peak-hold cap
 float band(float x0, float x1);   // average magnitude over [x0, x1]
 float waveL(float x); float waveR(float x); float wave(float x);   // x in 0..1, -1..1
+float waveHL(float x); float waveHR(float x); float waveH(float x); // high-passed (no bass), quieter
 float history(float x, float age);  // age 0 = now .. 1 = ~4 s ago (256 frames)
 vec3  palette(float t);           // gradient lookup, t wraps (fract)
 vec2  centered(vec2 uv);          // -aspect..aspect x -1..1, origin at centre, y up
@@ -248,6 +250,20 @@ the same values on every GPU. Helpers that need `gl_FragCoord` or derivatives
 * **Time**: `uTime`, `uMusicTime` and `uFrame` start at 0 on the first frame
   the preset renders. `uHistory` advances at 60 rows per second whatever the
   frame rate, so `history(x, 1.0)` is always about 4.3 s ago.
+* **`uMusicRate`** is the current speed of `uMusicTime` (music seconds per
+  real second; about 0.3 when calm, 2 or more when the music is intense),
+  smoothed over about 0.25 s. Presets that integrate their own phases in a
+  persistent buffer should advance them by `uMusicRate * uDelta * speed`
+  rather than computing `uMusicTime * speed`: changing `speed` (a
+  parameter) then changes the pace without the phase jumping.
+* **Long sessions**: `uTime` and `uMusicTime` are 32-bit floats. They
+  resolve about 1 ms after 3 hours, but `sin(uTime * 50.0)` visibly steps
+  after a day. So once either reaches 3 hours (`RenderSettings::
+  refresh_after`), the engine re-activates the same preset with a 4 s
+  cross-fade: parameters, palette and `uSeed` are kept, and the fresh copy's
+  times and `uFrame` start again at 0 (persistent buffers start empty, as on
+  any activation). In buffers, keep integrated phases wrapped
+  (`mod(phase, TAU)`) so they never lose precision either.
 * **Clears**: default clears happen once per frame, before the *first* pass
   that draws into a target. The output and non-persistent buffers start
   transparent black, and later passes draw on top (with their blend mode).

@@ -191,7 +191,7 @@ def render(rate: int) -> tuple[np.ndarray, np.ndarray]:
                 m.add(b + k * BEAT, bass_note(m, root, BEAT * 0.45), 0.55)
             m.add(b, bass_note(m, root, BEAT * 0.45), 0.6)
             if beat_in_bar == 0:
-                m.add(b, supersaw(m, notes, 4 * BEAT * 0.95, 1800.0 if groove else 3500.0), 0.55 if drop else 0.35)
+                m.add(b, supersaw(m, notes, 4 * BEAT + 0.25, 1800.0 if groove else 3500.0), 0.55 if drop else 0.35)
         if in_section(b, "breakdown"):
             for k in range(4):  # 16th-note arpeggio, alternating pan
                 m.add(b + k * BEAT / 4, pluck(m, notes[k % 4] + 12, 0.25), 0.25, pan=-0.7 if k % 2 else 0.7)

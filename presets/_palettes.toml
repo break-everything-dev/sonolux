@@ -94,3 +94,9 @@ colors = ["#100404", "#4a0d0d", "#b3261e", "#ff6b35", "#ffc15e", "#fff1d0"]
 id = "bioluminescence"
 name = "Bioluminescence"
 colors = ["#00040a", "#001a2c", "#005f73", "#0ad1c8", "#94fbab", "#f1ffe7"]
+
+[[palette]]
+id = "hubble"
+name = "Hubble"
+colors = ["#010307", "#03121b", "#08384a", "#0f7a84", "#58c4b4", "#f29b38", "#ffeccb"]
+positions = [0.0, 0.12, 0.3, 0.48, 0.64, 0.84, 1.0]

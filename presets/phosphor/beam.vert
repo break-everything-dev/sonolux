@@ -16,7 +16,7 @@ void main() {
     vec2 t = len > 1e-4 ? d / len : vec2(1.0, 0.0);
     vec2 n = vec2(-t.y, t.x);
     float s = pxScale();
-    float radius = max(5.0 * s, 1.5);
+    float radius = max(5.0 * s * smallScale(), 1.5);
 
     vec2 corner = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
     vec2 local = vec2(mix(-radius, len + radius, corner.x), mix(-radius, radius, corner.y));

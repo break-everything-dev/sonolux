@@ -6,6 +6,13 @@ float pxScale() {
     return uResolution.y / max(uOutputResolution.y, 1.0);
 }
 
+// Below ~270 px (thumbnails, tiny widgets) the beam's pixel-sized spot
+// would cover a large share of the scope: shrink its halo and light with
+// the output instead.
+float smallScale() {
+    return clamp(min(uOutputResolution.x, uOutputResolution.y) / 270.0, 0.25, 1.0);
+}
+
 // Scope radius in pixels of the current target.
 float scopeRadius() {
     return 0.45 * min(uResolution.x, uResolution.y) * p_size * (1.0 + 0.06 * uBass);
@@ -38,6 +45,6 @@ float dwell(float len) {
 // Energy the beam deposits per sample: brighter with louder music, gone at
 // silence (so no dot burns into the middle of the screen).
 float beamEnergy() {
-    return p_brightness * (0.35 + 0.65 * uEnergy) * (1.0 + 0.4 * uBeat) * (1.0 - uSilence)
+    return p_brightness * smallScale() * (0.35 + 0.65 * uEnergy) * (1.0 + 0.2 * uBeat) * (1.0 - uSilence)
         * smoothstep(0.0, 0.06, uEnergy);
 }

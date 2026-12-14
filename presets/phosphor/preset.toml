@@ -52,17 +52,20 @@ description = "Size of the scope relative to the surface"
 
 # The two deflection signals, one texel per sample: r = left, g = right,
 # lightly smoothed and with most of the bass taken out (the bass scales the
-# scope instead), so the trace draws loops rather than one tall needle.
+# scope instead), so the trace draws loops rather than one tall needle;
+# eased in time so the trace moves rather than jumps.
 [[buffer]]
 id = "deflect"
 size = [1024, 1]
 format = "rgba16f"
 filter = "nearest"
+persistent = true
 
 [[pass]]
 name = "deflect"
 fragment = "deflect.frag"
 target = "deflect"
+inputs = ["deflect"]
 
 # Automatic gain: the trace's recent peak (rises fast, falls slowly).
 [[buffer]]

@@ -21,6 +21,7 @@ file = ["dep:symphonia"]
 sonolux-core.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+libc = "0.2"
 realfft = "3"
 rtrb = "0.3"
 libpulse-binding = { version = "2", optional = true }

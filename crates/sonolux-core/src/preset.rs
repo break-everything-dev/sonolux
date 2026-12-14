@@ -122,6 +122,34 @@ impl ParamValue {
     }
 }
 
+impl std::str::FromStr for ParamValue {
+    type Err = String;
+
+    /// Parse a value typed by a user (`sonolux param`, `--param`, the GUI):
+    /// `true`/`on`/`yes` and `false`/`off`/`no`, integers, finite floats,
+    /// and anything else as text (a colour such as `#ff8800`). The preset's
+    /// [`ParamSpec::coerce`] then converts it to the parameter's kind.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let t = s.trim();
+        if t.is_empty() {
+            return Err("empty value".into());
+        }
+        Ok(match t {
+            "true" | "on" | "yes" => Self::Bool(true),
+            "false" | "off" | "no" => Self::Bool(false),
+            _ => {
+                if let Ok(i) = t.parse::<i64>() {
+                    Self::Int(i)
+                } else if let Some(f) = t.parse::<f32>().ok().filter(|f| f.is_finite()) {
+                    Self::Float(f)
+                } else {
+                    Self::Text(t.to_owned())
+                }
+            }
+        })
+    }
+}
+
 impl fmt::Display for ParamValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -1003,6 +1031,20 @@ mod tests {
         let speed = p.param("speed").unwrap();
         assert_eq!(speed.coerce(&ParamValue::Int(5)).unwrap(), ParamValue::Float(2.0));
         assert!(speed.coerce(&ParamValue::Text("fast".into())).is_err());
+        assert!(speed.coerce(&ParamValue::Float(f32::NAN)).is_err());
+        assert!(speed.coerce(&ParamValue::Float(f32::INFINITY)).is_err());
+    }
+
+    #[test]
+    fn param_values_parse_from_user_text() {
+        let parse = |s: &str| s.parse::<ParamValue>();
+        assert_eq!(parse("off"), Ok(ParamValue::Bool(false)));
+        assert_eq!(parse(" yes "), Ok(ParamValue::Bool(true)));
+        assert_eq!(parse("-3"), Ok(ParamValue::Int(-3)));
+        assert_eq!(parse("2.5"), Ok(ParamValue::Float(2.5)));
+        assert_eq!(parse("#ff8800"), Ok(ParamValue::Text("#ff8800".into())));
+        assert_eq!(parse("nan"), Ok(ParamValue::Text("nan".into())), "never a NaN float");
+        assert!(parse("  ").is_err());
     }
 
     #[cfg(feature = "builtin-presets")]

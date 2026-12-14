@@ -27,9 +27,25 @@ use std::time::Duration;
 use anyhow::Result;
 use sonolux_core::config::{Config, InstanceConfig};
 use sonolux_core::ipc::{ErrorKind, Request, Response};
+use sonolux_core::palette::{PaletteChoice, Rgb};
+use sonolux_render::{PaletteSelector, DEFAULT_ACCENT};
 
 use self::ipc_server::{error, Dispatcher};
 use self::state::{AppState, ConfigOverrides, Host};
+
+/// The renderer's palette for a palette string (`render.palette`, IPC,
+/// `--palette`), parsed by the one shared parser
+/// ([`sonolux_core::palette::PaletteChoice`]). `accent` is the desktop
+/// accent colour when known; otherwise the renderer's default accent is used.
+pub fn palette_selector(palette: &str, accent: Option<Rgb>) -> PaletteSelector {
+    match palette.parse::<PaletteChoice>() {
+        Ok(PaletteChoice::Preset) | Err(_) => PaletteSelector::Preset,
+        Ok(PaletteChoice::Auto) => PaletteSelector::Auto,
+        Ok(PaletteChoice::Accent) => PaletteSelector::Accent(accent.unwrap_or(DEFAULT_ACCENT)),
+        Ok(PaletteChoice::Color(rgb)) => PaletteSelector::Accent(rgb),
+        Ok(PaletteChoice::Named(id)) => PaletteSelector::Named(id),
+    }
+}
 
 /// Messages into the main loop from other threads.
 #[derive(Debug)]

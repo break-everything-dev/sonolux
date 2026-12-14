@@ -5,6 +5,7 @@ category = "retro"
 tags = ["plasma", "demoscene", "glossy", "colourful", "full-screen"]
 transparent = false
 cost = "medium"
+thumbnail_time = 33.0
 
 [defaults]
 palette = "synthwave"

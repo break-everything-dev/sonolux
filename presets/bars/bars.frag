@@ -59,5 +59,9 @@ void main() {
 
     vec3 rgb = col * a + capCol * cap + col * g;
     float alpha = max(a, cap) + g * 0.6;
+    // A faint dark outline (desktop only) keeps the bars legible over light
+    // wallpapers; on dark ones it is invisible.
+    float outline = smoothstep(2.0, 0.5, d) * (1.0 - body) * 0.2 * presence * uTransparent;
+    alpha += outline;
     fragColor = vec4(rgb, alpha);
 }

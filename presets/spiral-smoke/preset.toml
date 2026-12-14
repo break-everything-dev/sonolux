@@ -1,0 +1,73 @@
+id = "spiral-smoke"
+name = "Spiral Smoke"
+description = "A glowing waveform ribbon burns through a spiralling, zooming haze of smoke; every beat pushes the spiral outwards."
+category = "retro"
+tags = ["feedback", "waveform", "smoke", "spiral", "full-screen"]
+transparent = false
+cost = "medium"
+
+[defaults]
+palette = "ember"
+bloom = 0.7
+vignette = 0.4
+
+[[param]]
+id = "twist"
+label = "Twist"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.5
+step = 0.05
+description = "How tightly the smoke spirals"
+
+[[param]]
+id = "zoom"
+label = "Zoom"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.5
+step = 0.05
+description = "How fast the smoke streams outwards (and how hard beats push it)"
+
+[[param]]
+id = "trails"
+label = "Trails"
+kind = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+step = 0.05
+description = "How long the smoke lingers"
+
+[[param]]
+id = "ribbon"
+label = "Ribbon width"
+kind = "float"
+default = 1.0
+min = 0.3
+max = 3.0
+step = 0.05
+description = "Thickness of the glowing waveform ribbon"
+
+# Smoke: r = density, g = heat (fades faster; hot smoke is bright and pale,
+# cool smoke deep and dark), HDR, half resolution.
+[[buffer]]
+id = "smoke"
+scale = 0.5
+format = "rgba16f"
+filter = "linear"
+wrap = "mirror"
+persistent = true
+
+[[pass]]
+name = "spiral"
+fragment = "spiral.frag"
+target = "smoke"
+inputs = ["smoke"]
+
+[[pass]]
+name = "composite"
+fragment = "main.frag"
+inputs = ["smoke"]

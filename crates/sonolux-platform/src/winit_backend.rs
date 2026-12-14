@@ -27,7 +27,7 @@ use winit::platform::x11::{
 use winit::window::{Fullscreen, Window, WindowId};
 
 use crate::error::PlatformError;
-use crate::gl::{find_config, GlTarget};
+use crate::gl::{find_config, GlTarget, GL_REQUIRED};
 use crate::handler::{AppHandler, SurfaceContext};
 use crate::options::{PlatformOptions, X11GlApi};
 use crate::pacing::{earliest, CursorAutoHide, DoubleClick, FrameTimer};
@@ -164,6 +164,9 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
             tracing::warn!("no GL config with an ARGB visual: desktop surfaces cannot be transparent");
         }
         self.opaque_config = find_config(&display, false).or_else(|| transparent.clone());
+        if self.opaque_config.is_none() {
+            tracing::error!("no usable GL config: {GL_REQUIRED}");
+        }
         self.transparent_config = transparent;
         let version = display.version_string();
         tracing::info!("GL platform: {version}");
@@ -250,7 +253,7 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
         let config = config
             .clone()
             .or_else(|| self.opaque_config.clone())
-            .ok_or_else(|| PlatformError::Gl("no usable GL config".into()))?;
+            .ok_or_else(|| PlatformError::Gl(format!("no usable GL config: {GL_REQUIRED}")))?;
         let app_id = self.opts.app_id.clone();
         let mut attrs = Window::default_attributes().with_title(spec.title.clone());
         let mut desktop: Option<(X11WindowType, X11Monitor)> = None;

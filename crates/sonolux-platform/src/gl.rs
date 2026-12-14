@@ -29,16 +29,16 @@ pub(crate) fn find_config(display: &Display, transparent: bool) -> Option<Config
     let configs = unsafe { display.find_configs(template) }.ok()?;
     configs
         .filter(|c| !transparent || c.supports_transparency().unwrap_or(false))
-        .filter(|c| c.api().intersects(ConfigApi::OPENGL | ConfigApi::GLES3))
+        // The renderer needs desktop OpenGL 3.3 core (see `create_context`).
+        .filter(|c| c.api().contains(ConfigApi::OPENGL))
         .min_by_key(|c| config_rank(c, transparent))
 }
 
-/// Lower is better: desktop GL, 8-bit colour, the alpha we asked for, no
+/// Lower is better: 8-bit colour, the alpha we asked for, no
 /// depth/stencil/multisampling (the renderer uses its own FBOs).
-fn config_rank(c: &Config, transparent: bool) -> (bool, bool, bool, u8, u8, u8, bool) {
+fn config_rank(c: &Config, transparent: bool) -> (bool, bool, u8, u8, u8, bool) {
     let alpha_ok = if transparent { c.alpha_size() == 8 } else { c.alpha_size() == 0 };
     (
-        !c.api().contains(ConfigApi::OPENGL),
         !alpha_ok,
         c.color_buffer_type().is_none(),
         c.depth_size(),
@@ -122,29 +122,28 @@ fn nz(v: u32) -> NonZeroU32 {
     NonZeroU32::new(v).unwrap_or(NonZeroU32::MIN)
 }
 
-/// Desktop GL 3.3 core first (what the renderer targets), then GLES 3.0.
+/// Message used whenever a usable OpenGL 3.3 core context cannot be had.
+pub(crate) const GL_REQUIRED: &str = "OpenGL 3.3 core profile is required \
+     (OpenGL ES-only drivers are not supported)";
+
+/// Desktop OpenGL 3.3 core, the only API the renderer targets. There is
+/// deliberately no OpenGL ES fallback: the renderer's GLSL 3.30 shaders do
+/// not compile on GLES, so a GLES context would only produce a blank surface
+/// with the real error buried in a log. Failing here closes the surface with
+/// a clear message instead.
 fn create_context(
     display: &Display,
     config: &Config,
     window: RawWindowHandle,
 ) -> Result<(NotCurrentContext, GlApi), PlatformError> {
-    let attempts = [
-        (ContextApi::OpenGl(Some(Version::new(3, 3))), Some(GlProfile::Core), GlApi::Gl),
-        (ContextApi::Gles(Some(Version::new(3, 0))), None, GlApi::Gles),
-    ];
-    let mut last_err = String::from("no context attempt made");
-    for (ctx_api, profile, api) in attempts {
-        let mut builder = ContextAttributesBuilder::new().with_context_api(ctx_api);
-        if let Some(p) = profile {
-            builder = builder.with_profile(p);
-        }
-        let attrs = builder.build(Some(window));
-        // SAFETY: `config` belongs to `display`; the raw handle is only used
-        // as a hint for context creation.
-        match unsafe { display.create_context(config, &attrs) } {
-            Ok(ctx) => return Ok((ctx, api)),
-            Err(e) => last_err = e.to_string(),
-        }
+    let attrs = ContextAttributesBuilder::new()
+        .with_context_api(ContextApi::OpenGl(Some(Version::new(3, 3))))
+        .with_profile(GlProfile::Core)
+        .build(Some(window));
+    // SAFETY: `config` belongs to `display`; the raw handle is only used
+    // as a hint for context creation.
+    match unsafe { display.create_context(config, &attrs) } {
+        Ok(ctx) => Ok((ctx, GlApi::Gl)),
+        Err(e) => Err(PlatformError::Gl(format!("{GL_REQUIRED}: {e}"))),
     }
-    Err(PlatformError::Gl(format!("cannot create an OpenGL 3.3 or GLES 3.0 context: {last_err}")))
 }

@@ -88,7 +88,7 @@ struct Demo {
 fn compile(gl: &glow::Context, api: GlApi) -> Result<Gfx, String> {
     let header = match api {
         GlApi::Gl => "#version 330 core\n",
-        GlApi::Gles => "#version 300 es\nprecision highp float;\n",
+        other => return Err(format!("unsupported GL API {other:?}")),
     };
     // SAFETY: called with the surface's context current; every object is
     // created and used on that context.

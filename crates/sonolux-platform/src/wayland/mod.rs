@@ -60,7 +60,7 @@ use sonolux_core::output::OutputInfo;
 
 use self::keyboard::Xkb;
 use crate::error::PlatformError;
-use crate::gl::{find_config, GlTarget};
+use crate::gl::{find_config, GlTarget, GL_REQUIRED};
 use crate::handler::{AppHandler, SurfaceContext};
 use crate::options::PlatformOptions;
 use crate::pacing::{earliest, CursorAutoHide, DoubleClick, FrameTimer};
@@ -796,7 +796,7 @@ impl<E: Send + 'static, H: AppHandler<E>> Driver<E, H> {
             None => {
                 let config = if s.spec.transparent() { &wl.transparent_config } else { &wl.opaque_config };
                 let Some(config) = config.clone() else {
-                    tracing::error!("{id}: no suitable EGL config");
+                    tracing::error!("{id}: no suitable EGL config: {GL_REQUIRED}");
                     self.destroy(id);
                     return;
                 };
@@ -980,6 +980,9 @@ where
     let opaque_config = find_config(&gl_display, false).or_else(|| transparent_config.clone());
     if transparent_config.is_none() {
         tracing::warn!("no EGL config with alpha: desktop surfaces cannot be transparent");
+    }
+    if opaque_config.is_none() {
+        tracing::error!("no usable EGL config: {GL_REQUIRED}");
     }
 
     let mut wl = WlState {

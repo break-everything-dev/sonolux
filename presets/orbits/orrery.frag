@@ -14,6 +14,9 @@ vec4 planet(int k, vec2 s, vec3 v, vec2 ps, float rad, vec3 sunV, float level) {
     vec2 d = s - ps;
     float dist = length(d);
     float px = 2.0 / uResolution.y;
+    if (dist > rad * 4.0 + 4.0 * px) {
+        return vec4(0.0);   // beyond halo and rim: most pixels stop here
+    }
     float cover = clamp((rad - dist) / px + 0.5, 0.0, 1.0);
     // Dark rim just outside the disc keeps it readable on bright desktops.
     float rim = smoothstep(rad + 3.0 * px, rad, dist) * 0.35;
@@ -70,6 +73,9 @@ void main() {
         vec4 st = orbState(k);
         float r = orbRadius(k);
         float dpx = abs(rho - r) / fw;           // distance to the orbit, pixels
+        if (dpx > 12.0) {
+            continue;                            // far from this orbit and its trail
+        }
         // Faint orbit circle (brightens as the beat ripple passes).
         float boost = 1.0 + 3.0 * exp(-pow((r - R) / 0.05, 2.0)) * exp(-since * 2.5);
         float line = clamp(0.9 - dpx, 0.0, 1.0) * 0.22 * p_lines * boost * alive;

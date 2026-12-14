@@ -55,10 +55,19 @@ void main() {
     float cand = s1.r;
     float candT = s1.g;
 
+    // Slow intensity: energy plus busy mids and treble (drops), seconds-scale.
+    float alive = 1.0 - uSilence;
+    float want = clamp(0.5 * uEnergy + 0.8 * uMid + 0.3 * uTreble, 0.0, 1.0) * alive;
+    float inten = mix(s1.a, want, 1.0 - exp(-dt / 1.0));
+
     vec2 tone = dominantTone();
     bool audible = uEnergy > 0.04 && tone.y > 0.05;
     if (audible) {
-        float target = float(nearestMode(tone.x));
+        // The tone picks the mode, within a range set by the intensity:
+        // quiet passages keep to low, simple modes, drops to high, busy ones.
+        int lo = int(inten * 9.0);
+        int hi = min(5 + int(inten * 13.0), CYM_MODES - 1);
+        float target = float(clamp(nearestMode(tone.x), lo, hi));
         if (abs(target - cand) < 0.5) {
             candT += dt;
         } else {
@@ -75,12 +84,12 @@ void main() {
     morph = min(morph + dt / 0.9, 1.0);
 
     // Drive: bass gives weight, overall energy the shaking, beats a thump.
-    float target = (0.25 * uBass + 0.75 * uEnergy) * (1.0 - uSilence) + 0.6 * uBeat * uBeat;
+    float target = (0.25 * uBass + 0.75 * uEnergy) * (1.0 - uSilence) + 0.5 * beatSwell();
     float drive = mix(s1.b, target * p_vibration, 1.0 - exp(-dt / 0.12));
 
     if (gl_FragCoord.x < 1.0) {
         fragColor = vec4(cur, prevMode, morph, min(held, 1e4));
     } else {
-        fragColor = vec4(cand, min(candT, 1e4), drive, 0.0);
+        fragColor = vec4(cand, min(candT, 1e4), drive, inten);
     }
 }

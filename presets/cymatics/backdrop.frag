@@ -4,17 +4,18 @@
 
 void main() {
     vec2 s = centered();
-    vec2 p = s / CYM_PLATE;   // plate coordinates
+    vec2 P = cymPlate();
+    vec2 p = s / P;           // plate coordinates
     float drive = cymDrive();
 
     // Studio backdrop.
     vec3 col = palette(0.05) * (0.45 + 0.55 * exp(-dot(s, s) * 0.45));
     // Warm light spilling off the glowing sand onto the table round the plate.
-    float sd = sdBox(p, vec2(1.0)) * CYM_PLATE;
+    float sd = sdBox(s, P);
     col += palette(0.55) * 0.05 * exp(-max(sd, 0.0) * 6.0) * (0.4 + drive);
 
     // Plate: rounded square with a 1px-soft edge and a thin bevel highlight.
-    float d = sdRoundBox(p, vec2(1.0), 0.02) * CYM_PLATE;
+    float d = sdRoundBox(s, P, 0.02);
     float inside = aaFill(d);
     float shadow = smoothstep(0.12, 0.0, d - 0.02) * 0.6;
     col *= 1.0 - shadow * (1.0 - inside);
@@ -22,7 +23,8 @@ void main() {
     // Brushed metal: fine directional grain + broad light pool.
     float brush = noise(vec2(p.x * 3.0, p.y * 110.0)) * 0.5 + 0.5;
     float pool = exp(-dot(p - vec2(-0.25, 0.35), p - vec2(-0.25, 0.35)) * 0.9);
-    vec3 metal = palette(0.13) * (0.38 + 0.25 * brush) + palette(0.32) * 0.18 * pool;
+    float inten = cymIntensity();
+    vec3 metal = palette(0.13) * (0.38 + 0.25 * brush) + palette(0.32) * (0.12 + 0.12 * inten) * pool;
 
     // Standing-wave shimmer: light catches the slope of the vibrating plate.
     vec3 sh = cymShape(clamp(p, -1.0, 1.0));
@@ -33,9 +35,8 @@ void main() {
     metal += palette(0.6) * 0.025 * abs(sh.x) * drive;
 
     // Centre bolt.
-    float bolt = length(p);
-    float boltMask = aaFill((bolt - 0.035) * CYM_PLATE);
-    vec3 boltCol = palette(0.35) * (0.5 + 0.5 * smoothstep(0.035, 0.0, length(p - vec2(-0.01, 0.012))));
+    float boltMask = aaFill(length(s) - 0.033);
+    vec3 boltCol = palette(0.35) * (0.5 + 0.5 * smoothstep(0.033, 0.0, length(s - vec2(-0.01, 0.012))));
     metal = mix(metal, boltCol, boltMask);
 
     // Bevel: thin bright rim along the top-left edges.

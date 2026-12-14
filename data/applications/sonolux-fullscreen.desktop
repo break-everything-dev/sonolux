@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Sonolux Full Screen
+GenericName=Music Visualizer
+Comment=Fill the screen with colour and light that move with your music
+Exec=sonolux fullscreen --fallback-run
+Icon=io.github.break_everything_dev.Sonolux
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=visualizer;visualiser;music;fullscreen;party;
+StartupNotify=false

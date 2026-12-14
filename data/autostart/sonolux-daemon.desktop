@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Sonolux Visualizer
+Comment=Start the Sonolux music visualizer daemon at login
+# `sonolux service install --autostart` replaces @SONOLUX_BIN@ with the
+# binary's absolute path.
+Exec=@SONOLUX_BIN@ daemon
+Icon=io.github.break_everything_dev.Sonolux
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=2
+X-KDE-autostart-phase=2

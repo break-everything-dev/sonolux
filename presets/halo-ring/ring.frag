@@ -48,7 +48,7 @@ void main() {
         float g;
         float line = polarLine(r, R, slope[k], 0.55, 6.0 + 2.0 * f, g);
         float w = (0.55 - 0.12 * f) * rest;
-        vec3 c = palette(fract(0.08 + 0.17 * f + 0.6 * u + uTime * 0.01));
+        vec3 c = palette(haloHue(0.08 + 0.17 * f + 0.6 * u + uTime * 0.01));
         float k1 = (line * 0.9 + g * (0.18 + 0.25 * s[k])) * w;
         rgb += c * k1;
         a += k1 * 0.75;
@@ -58,7 +58,7 @@ void main() {
     float g0;
     float R = R0 + L * s.r;
     float line = polarLine(r, R, slope.r, 0.9 + 0.5 * uBass, 7.0 + 5.0 * s.r, g0);
-    vec3 c0 = palette(fract(0.02 + 0.6 * u + uTime * 0.01));
+    vec3 c0 = palette(haloHue(0.02 + 0.6 * u + uTime * 0.01));
     vec3 hot = mix(c0, vec3(1.0), 0.55 + 0.3 * s.r);
     float glow0 = g0 * (0.25 + 0.5 * s.r) * (1.0 + 0.5 * uBeat) * alive;
     rgb += hot * line * rest + c0 * glow0;
@@ -68,13 +68,13 @@ void main() {
     // with the bass; it keeps the ring from looking like a wire.
     float inside = clamp((R0 - r) / R0, 0.0, 1.0);
     float corona = exp(-inside * 14.0) * smoothstep(R0 + 1.0, R0 - 1.0, r) * (0.08 + 0.2 * uBass) * rest;
-    rgb += palette(fract(0.5 + uTime * 0.01)) * corona;
+    rgb += palette(haloHue(0.5 + uTime * 0.01)) * corona;
     a += corona * 0.7;
 
     if (uTransparent < 0.5) {
         // Window / full-screen: a faint coloured haze around the ring.
         float haze = exp(-abs(r - R0) / (R0 * 0.6)) * (0.05 + 0.08 * uEnergy) * rest;
-        rgb += palette(fract(0.6 + uTime * 0.01)) * haze;
+        rgb += palette(haloHue(0.6 + uTime * 0.01)) * haze;
         a += haze;
     }
     fragColor = vec4(rgb, clamp(a, 0.0, 1.0));

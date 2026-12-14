@@ -423,19 +423,17 @@ pub fn ping(global: &GlobalArgs) -> Result<()> {
 
 /// `sonolux subscribe`.
 pub fn subscribe(global: &GlobalArgs, args: &SubscribeArgs) -> Result<()> {
-    let mut client = connect(global)?;
-    request(&mut client, Request::Subscribe { levels: args.levels })?;
-    let timeout = args.timeout.filter(|t| *t > 0.0).map(Duration::from_secs_f64);
+    let client = connect(global)?;
+    let mut events = client.subscribe(args.levels).map_err(|e| match e {
+        IpcError::Remote { message, .. } => anyhow!(message),
+        other => anyhow!(other),
+    })?;
+    let timeout = args.timeout.filter(|t| *t > 0.0).and_then(|t| Duration::try_from_secs_f64(t).ok());
     let mut seen = 0usize;
     while args.count.is_none_or(|c| seen < c) {
-        let event = match client.next_event(timeout) {
+        let event = match events.next(timeout) {
             Ok(e) => e,
-            Err(IpcError::Io(e))
-                if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) =>
-            {
-                break;
-            }
-            Err(IpcError::Closed) => break,
+            Err(IpcError::Timeout | IpcError::Closed) => break,
             Err(e) => return Err(e.into()),
         };
         if let Some(name) = &args.target.instance {

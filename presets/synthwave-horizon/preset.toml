@@ -1,0 +1,74 @@
+id = "synthwave-horizon"
+name = "Synthwave Horizon"
+description = "A retro-futurist sunset over a neon grid. The mountains are the music itself: the spectrum rises at the horizon and rolls towards you."
+category = "modern"
+tags = ["retro", "neon", "synthwave", "spectrogram", "cinematic"]
+transparent = false
+cost = "medium"
+
+[defaults]
+palette = "synthwave"
+bloom = 0.8
+vignette = 0.35
+grain = 0.03
+chromatic_aberration = 0.12
+
+[[param]]
+id = "height"
+label = "Mountain height"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 2.0
+step = 0.05
+description = "How tall the spectrum mountains grow"
+
+[[param]]
+id = "glow"
+label = "Neon glow"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "Brightness and bloom of the grid lines"
+
+[[param]]
+id = "grid"
+label = "Grid density"
+kind = "float"
+default = 1.0
+min = 0.5
+max = 2.0
+step = 0.05
+description = "Spacing of the grid lines (higher = denser)"
+
+[[param]]
+id = "sun"
+label = "Sun size"
+kind = "float"
+default = 1.0
+min = 0.5
+max = 1.5
+step = 0.05
+description = "Size of the setting sun"
+
+# Terrain heights, rebuilt every frame from the spectrum history and
+# smoothed, so the raymarch needs one filtered fetch per step.
+# x = distance from the valley centre, y = history age (0 = newest).
+[[buffer]]
+id = "heights"
+size = [128, 256]
+format = "rgba16f"
+filter = "linear"
+wrap = "clamp"
+
+[[pass]]
+name = "terrain"
+fragment = "terrain.frag"
+target = "heights"
+
+[[pass]]
+name = "scene"
+fragment = "main.frag"
+inputs = ["heights"]

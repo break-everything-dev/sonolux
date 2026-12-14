@@ -4,7 +4,7 @@ description = "A morphing Julia set that opens like a flower: the music steers i
 category = "modern"
 tags = ["fractal", "psychedelic", "fullscreen"]
 transparent = false
-cost = "high"
+cost = "medium"
 
 [defaults]
 palette = "vapor"

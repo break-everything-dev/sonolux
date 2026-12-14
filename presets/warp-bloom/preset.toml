@@ -1,0 +1,108 @@
+id = "warp-bloom"
+name = "Warp Bloom"
+description = "Psychedelic light trails bent by ever-changing warp fields, with bright spark sprays on every onset."
+category = "retro"
+tags = ["feedback", "particles", "psychedelic", "energetic", "colourful", "full-screen"]
+transparent = false
+cost = "medium"
+
+[defaults]
+palette = "neon-noir"
+bloom = 0.85
+vignette = 0.3
+
+[[param]]
+id = "warp"
+label = "Warp strength"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.5
+step = 0.05
+description = "How strongly the light trails are bent and swirled"
+
+[[param]]
+id = "sparks"
+label = "Sparks"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How many sparks each onset sprays out"
+
+[[param]]
+id = "trails"
+label = "Trails"
+kind = "float"
+default = 0.7
+min = 0.0
+max = 1.0
+step = 0.05
+description = "How long the light trails linger"
+
+[[param]]
+id = "dispersion"
+label = "Colour fringes"
+kind = "float"
+default = 0.6
+min = 0.0
+max = 1.5
+step = 0.05
+description = "Prism-like colour separation of the trails"
+
+# Spark state, one texel per spark (2048):
+# r = birth time (uTime), g/b = emitter position, a = seed (0 = never born).
+[[buffer]]
+id = "sparks"
+size = [64, 32]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+# Light trails: HDR colour fed back through the warp field.
+[[buffer]]
+id = "trail"
+scale = 0.5
+format = "rgba16f"
+filter = "linear"
+wrap = "mirror"
+persistent = true
+
+[[pass]]
+name = "spawn"
+fragment = "spawn.frag"
+target = "sparks"
+inputs = ["sparks"]
+
+[[pass]]
+name = "warp"
+fragment = "warp.frag"
+target = "trail"
+inputs = ["trail"]
+
+# Sparks drawn into the trails (soft, they smear into light streaks)...
+[[pass]]
+name = "spark-trails"
+vertex = "spark.vert"
+fragment = "spark.frag"
+target = "trail"
+inputs = ["sparks"]
+primitive = "points"
+vertices = 2048
+blend = "add"
+
+[[pass]]
+name = "composite"
+fragment = "main.frag"
+inputs = ["trail"]
+
+# ...and once more on top at full resolution, so the newest sparks are crisp.
+[[pass]]
+name = "spark-heads"
+vertex = "spark.vert"
+fragment = "spark.frag"
+inputs = ["sparks"]
+primitive = "points"
+vertices = 2048
+blend = "add"

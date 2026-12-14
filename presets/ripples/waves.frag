@@ -51,8 +51,8 @@ void main() {
     }
 
     // Breeze: fine drifting pressure noise.
-    float wind = 0.0012 * uEnergy * p_wind * alive;
-    hn += noise(vec3(uv * aspect * 14.0 + vec2(0.4 * uTime, 0.1 * uTime), uTime * 1.5)) * wind;
+    float wind = 0.0008 * uEnergy * p_wind * alive;
+    hn += noise(vec3(uv * aspect * 8.0 + vec2(0.4 * uTime, 0.1 * uTime), uTime * 1.5)) * wind;
 
     hn = clamp(hn, -4.0, 4.0);
     vec2 slope = 0.5 * vec2(hr - hl, hu - hd);

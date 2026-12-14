@@ -7,7 +7,7 @@ dependencies are linked, not bundled; `cargo deny check licenses` (see
 
 | Item | Where | Licence | Source |
 |---|---|---|---|
-| _(none yet)_ | | | |
+| Inter 4.0 font (Medium weight, unmodified) | `crates/sonolux-render/assets/fonts/Inter-Medium.otf` (on-screen display text) | SIL OFL 1.1, licence text in `crates/sonolux-render/assets/fonts/LICENSE-Inter.txt` | <https://github.com/rsms/inter> (c) 2016 The Inter Project Authors |
 
 Sonolux is a clean-room successor to [GLava](https://github.com/jarcode-foss/glava)
 (GPL-3.0). No GLava code or shaders were used; only its publicly described

@@ -152,6 +152,26 @@ float smin(float a, float b, float k);
 const float PI, TAU;
 ```
 
+Also available (do not redefine these names):
+
+```glsl
+float luma(vec3 c);                       // Rec. 709 luminance
+float remap(float x, float a, float b, float c, float d);
+float saturate(float x); vec3 saturate(vec3 x);
+float easeOutCubic(float x); float easeInOutCubic(float x);
+vec3  noiseGrad(vec2 p);                  // (noise, d/dx, d/dy), analytic
+float sdRoundBox(vec2 p, vec2 b, float r);   // b = half size, r = corner radius
+float glowFalloff(float d, float r);      // 1 at d = 0, soft 1/(1+(d/r)^2) tail
+// fragment stage only:
+float aaFill(float d);                    // anti-aliased inside test for an SDF (1 px edge)
+float aastep(float edge, float x);        // anti-aliased step
+```
+
+Notes: `palette(t)` uses `t` as is inside 0..1 (so `palette(1.0)` is the last
+colour) and wraps with `fract` outside it. Hashes are integer-based and give
+the same values on every GPU. Helpers that need `gl_FragCoord` or derivatives
+(`centered()`, `aaFill`, `aastep`) exist only in fragment shaders.
+
 ### Stage I/O
 
 * **Full-screen passes** (no `vertex`): the engine's vertex shader provides
@@ -161,6 +181,46 @@ const float PI, TAU;
   Write `gl_Position` (and `gl_PointSize` for points). Declare your own
   `out`/`in` varyings.
 * Fragment output is pre-declared: `out vec4 fragColor;`.
+
+## Engine details (precise semantics)
+
+* **Prelude defines**: `SONOLUX`, plus `SONOLUX_VERTEX` or `SONOLUX_FRAGMENT`
+  for the stage being compiled.
+* **Per-pass uniforms**: `uResolution` and `uAspect` describe the target of
+  the *current pass* (a buffer's size, or the preset output).
+  `uOutputResolution` is the size of the preset's output, which is the surface
+  size times the user's `render_scale`. Buffer `scale` is relative to that.
+* **Time**: `uTime`, `uMusicTime` and `uFrame` start at 0 on the first frame
+  the preset renders. `uHistory` advances at 60 rows per second whatever the
+  frame rate, so `history(x, 1.0)` is always about 4.3 s ago.
+* **Clears**: default clears happen once per frame, before the *first* pass
+  that draws into a target. The output and non-persistent buffers start
+  transparent black, and later passes draw on top (with their blend mode).
+  Persistent buffers are never cleared by default. An explicit `clear` clears
+  before that pass every frame.
+* **Feedback / ping-pong**: a pass that targets buffer `b` *and* lists `b` in
+  `inputs` reads the previous contents and writes a second texture; the
+  two swap afterwards. A pass that writes `b` without reading it draws onto
+  `b`'s current contents. Any pass reading `b` sees its newest contents.
+  Persistent buffers survive resizes (contents are rescaled).
+* **Geometry passes**: defaults are `vertices = 3` and `instances = 1`;
+  counts from `instances_param` are clamped to 0..1048576. There is no depth
+  buffer and no face culling. `lines`/`line-strip` are 1 px wide (core
+  profile); draw thick lines as triangle strips.
+* **Blend modes** (all colours are premultiplied):
+  `alpha` = straight-alpha over (`src.rgb * src.a + dst * (1 - src.a)`),
+  `premultiplied` = `src + dst * (1 - src.a)`, `add` = `src + dst`,
+  `screen` = `src + dst * (1 - src)`, `max` = per-channel maximum.
+* **Inputs**: up to 12 buffers per pass (texture units 4..15; 0..3 are the
+  audio and palette textures).
+* **Bloom** picks up colours brighter than about 0.55 (soft knee), so bright
+  saturated light glows a little and HDR values above 1 glow strongly.
+  The final composite keeps values below 0.8 unchanged and rolls off brighter
+  ones smoothly (very bright light drifts towards white).
+* **Transparent surfaces**: the engine raises output alpha wherever bloom adds
+  light (`alpha >= max(r, g, b)`), so glow stays visible over any wallpaper.
+* **Errors** name the preset, the pass and the file, with `file:line`
+  locations mapped through `#include`s.
 
 ## Output conventions
 
@@ -201,3 +261,20 @@ sonolux run --mode window --preset aurora     # live, with hot reload of user pr
 cargo test -p sonolux-core builtin_presets_all_load
 tools/check-shaders.sh                        # glslangValidator on every pass
 ```
+
+While writing a preset, the preview tool renders it at chosen song times with
+deterministic audio analysis. It reads presets from `./presets` (no rebuild
+needed after editing) and writes one PNG per time plus `strip.png`;
+`--transparent` shows the result over a checkerboard and a photo-like
+wallpaper so alpha problems are obvious:
+
+```bash
+python3 tools/gen_test_song.py      # once
+cargo run -p sonolux-render --example preview -- --preset aurora \
+    --audio tools/out/test-song.wav --times 4,14,25.5,33,38.5,43.5,47 \
+    --size 640x360 --out /tmp/preview-aurora/ [--transparent] \
+    [--param speed=1.5] [--palette ocean] [--bloom 0]
+cargo run -p sonolux-render --example preview -- --dump-shaders /tmp/shaders --preset aurora
+```
+
+Each capture line prints the analysed audio (energy, bass, beat...) for that time.

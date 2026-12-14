@@ -1,0 +1,98 @@
+id = "wave"
+name = "Wave"
+description = "A smooth, glowing oscilloscope line that swells with the bass."
+category = "classic"
+tags = ["waveform", "oscilloscope", "minimal", "desktop"]
+transparent = true
+cost = "low"
+
+[defaults]
+palette = "vapor"
+bloom = 0.6
+
+[[param]]
+id = "thickness"
+label = "Thickness"
+kind = "float"
+default = 3.0
+min = 1.0
+max = 12.0
+step = 0.5
+description = "Line thickness in pixels"
+
+[[param]]
+id = "amplitude"
+label = "Amplitude"
+kind = "float"
+default = 0.85
+min = 0.1
+max = 2.0
+step = 0.05
+description = "Vertical scale of the waveform"
+
+[[param]]
+id = "stereo"
+label = "Stereo"
+kind = "bool"
+default = false
+description = "Draw the left and right channels as two lines"
+
+[[param]]
+id = "fill"
+label = "Fill under"
+kind = "bool"
+default = false
+description = "Fill below the line with a soft fading gradient"
+
+[[param]]
+id = "glow"
+label = "Glow"
+kind = "float"
+default = 0.8
+min = 0.0
+max = 2.0
+step = 0.05
+description = "Soft light around the line"
+
+[[param]]
+id = "smoothing"
+label = "Smoothing"
+kind = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+step = 0.05
+description = "Soften jagged high frequencies"
+
+[[param]]
+id = "position"
+label = "Position"
+kind = "float"
+default = 0.5
+min = 0.1
+max = 0.9
+step = 0.01
+description = "Height of the resting line (0 = bottom, 1 = top)"
+
+# Soft gradient under the line (optional).
+[[pass]]
+name = "fill"
+vertex = "fill.vert"
+fragment = "fill.frag"
+primitive = "triangle-strip"
+vertices = 1024
+instances = 2
+blend = "premultiplied"
+enabled_param = "fill"
+
+# The line itself: a ribbon of 512 points per channel. Instance 1 (right
+# channel) only appears in stereo mode. Max blending keeps folds of the
+# ribbon from double-brightening.
+[[pass]]
+name = "line"
+vertex = "line.vert"
+fragment = "line.frag"
+primitive = "triangle-strip"
+vertices = 1024
+instances = 2
+blend = "max"

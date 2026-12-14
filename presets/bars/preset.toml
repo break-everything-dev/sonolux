@@ -1,0 +1,124 @@
+id = "bars"
+name = "Bars"
+description = "Classic spectrum bars, refined: soft rounded bars with a gentle glow and falling peak caps."
+category = "classic"
+tags = ["spectrum", "minimal", "desktop"]
+transparent = true
+cost = "low"
+
+[defaults]
+palette = "miami"
+bloom = 0.45
+
+[[param]]
+id = "bars"
+label = "Bars"
+kind = "int"
+default = 64
+min = 8
+max = 256
+step = 1
+description = "Number of bars across the surface"
+
+[[param]]
+id = "gap"
+label = "Gap"
+kind = "float"
+default = 0.32
+min = 0.0
+max = 0.8
+step = 0.01
+description = "Space between bars, as a fraction of each bar's slot"
+
+[[param]]
+id = "mirror"
+label = "Mirror"
+kind = "bool"
+default = false
+description = "Centre-out layout: bass in the middle, treble at both edges"
+
+[[param]]
+id = "rounded"
+label = "Rounded caps"
+kind = "bool"
+default = true
+description = "Fully rounded bar ends"
+
+[[param]]
+id = "peaks"
+label = "Peak caps"
+kind = "bool"
+default = true
+description = "Small caps that mark recent peaks and fall slowly"
+
+[[param]]
+id = "glow"
+label = "Glow"
+kind = "float"
+default = 0.6
+min = 0.0
+max = 1.5
+step = 0.05
+description = "Soft light around the bars"
+
+[[param]]
+id = "gradient"
+label = "Colour by frequency"
+kind = "float"
+default = 0.35
+min = 0.0
+max = 1.0
+step = 0.05
+description = "0 colours bars by height, 1 by frequency (palette across the screen)"
+
+[[param]]
+id = "height"
+label = "Height"
+kind = "float"
+default = 0.88
+min = 0.2
+max = 1.0
+step = 0.01
+description = "Tallest bar as a fraction of the surface height"
+
+[[param]]
+id = "sensitivity"
+label = "Sensitivity"
+kind = "float"
+default = 1.0
+min = 0.3
+max = 3.0
+step = 0.05
+description = "Scales bar heights"
+
+[[param]]
+id = "flip"
+label = "Hang from top"
+kind = "bool"
+default = false
+description = "Grow downwards from the top edge (for top-anchored instances)"
+
+# Peak caps with hold and gravity, one texel per bar.
+[[buffer]]
+id = "caps"
+size = [256, 1]
+format = "rgba16f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "caps"
+fragment = "caps.frag"
+target = "caps"
+inputs = ["caps"]
+enabled_param = "peaks"
+
+[[pass]]
+name = "bars"
+inputs = ["caps"]
+vertex = "bars.vert"
+fragment = "bars.frag"
+primitive = "triangle-strip"
+vertices = 4
+instances_param = "bars"
+blend = "add"

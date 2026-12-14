@@ -49,6 +49,9 @@ void main() {
     // Treble: some stars twinkle.
     b *= 1.0 + uTreble * 0.6 * sin(uTime * (4.0 + 6.0 * h0) + h1 * 30.0);
     b *= mix(1.0, 0.5, uSilence);
+    // On the desktop, faint far stars would pile up into a grey smudge at
+    // the vanishing point: fade them out below ~0.15.
+    b *= mix(1.0, smoothstep(0.1, 0.2, b), uTransparent);
 
     // Colour: palette, whiter heads at speed (blue-shift towards the top of the palette).
     float t = mix(0.55, 0.95, h0 * 0.7 + 0.3 * clamp(st.b, 0.0, 1.0)) + 0.06 * uMid;

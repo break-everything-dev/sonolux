@@ -1,0 +1,89 @@
+id = "polygon-shards"
+name = "Polygon Shards"
+description = "A low-poly ice crystal that breathes in calm passages and shatters into spinning shards on the drops, then reassembles."
+category = "modern"
+tags = ["geometric", "3d", "energetic", "desktop"]
+transparent = true
+cost = "low"
+
+[defaults]
+palette = "ice"
+bloom = 0.6
+vignette = 0.3
+
+[[param]]
+id = "shards"
+label = "Debris"
+kind = "int"
+default = 140
+min = 0
+max = 600
+step = 10
+description = "Number of small shards drifting round the crystal"
+
+[[param]]
+id = "shatter"
+label = "Shatter"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How far loud passages and beats blow the crystal apart"
+
+[[param]]
+id = "speed"
+label = "Speed"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+step = 0.05
+description = "Rotation and tumbling speed"
+
+[[param]]
+id = "backdrop"
+label = "Backdrop"
+kind = "bool"
+default = true
+description = "Soft glow behind the crystal (window and full-screen modes only)"
+
+# Shatter state: r = separation 0..~1.5, g = last uBeat, b = spin phase.
+[[buffer]]
+id = "state"
+size = [1, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "state"
+fragment = "state.frag"
+target = "state"
+inputs = ["state"]
+
+[[pass]]
+name = "backdrop"
+fragment = "backdrop.frag"
+inputs = ["state"]
+blend = "premultiplied"
+
+[[pass]]
+name = "crystal"
+vertex = "crystal.vert"
+fragment = "shard.frag"
+inputs = ["state"]
+primitive = "triangles"
+vertices = 3
+instances = 80
+blend = "add"
+
+[[pass]]
+name = "debris"
+vertex = "debris.vert"
+fragment = "shard.frag"
+inputs = ["state"]
+primitive = "triangles"
+vertices = 3
+instances_param = "shards"
+blend = "add"

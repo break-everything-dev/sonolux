@@ -1,0 +1,60 @@
+# Compatibility: what was tested, and what was not
+
+Sonolux is brand new, and we would rather tell you exactly what has been tried than promise the moon. Everything below was tested **headlessly in a container with no GPU**: software OpenGL (Mesa llvmpipe), virtual X servers and nested or headless compositors, with injected (fake) mouse clicks and keystrokes. That is a good way to check the logic, and a poor substitute for your actual desktop. Please treat the ✗ and ~ marks as invitations to report back.
+
+**Legend:** ✓ checked and working. ~ partly checked (see the note). ✗ not checked.
+
+## Desktop mode, by environment
+
+| Environment | Opens and is placed correctly | Transparent | Stays below windows | Click-through | Window and full screen |
+|---|---|---|---|---|---|
+| X11: Openbox + picom | ✓ | ✓ | ✓ | ✓ | ✓ |
+| X11: Xfwm4 (its own compositor) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| X11: Mutter (GNOME's window manager) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| X11: KWin (KDE) | ✓ | ~ [1] | ✓ | ✓ | ✓ |
+| X11: i3 + picom | ✓ | ✓ | ✓ | ~ [2] | ✓ |
+| X11: no window manager + picom | ✓ | ✓ | ✓ | ~ [2] | ✗ |
+| Wayland: sway (and wlroots) | ✓ | ✓ | ✓ | ~ [3] | ✓ |
+| Wayland: KDE Plasma (KWin) | ✓ (protocol level) | ✗ [4] | ✗ [4] | ✗ [5] | ~ [5] |
+| Wayland: GNOME (Mutter, via XWayland) | ✓ | ✗ [4] | ✓ | ~ [3] | ✓ |
+| GNOME Shell (the full shell) | ✗ | ✗ | ✗ | ✗ | ✗ |
+| Hyprland, other wlroots compositors | ✗ | ✗ | ✗ | ✗ | ✗ |
+
+1. KWin's OpenGL compositor could not start in the container, so blending with the background could not be observed. Placement, hints, stacking, click-through and occlusion were checked with KWin as the window manager.
+2. Without a desktop window behind it there is nothing to receive clicks, so click-through was verified with the layer on the `top` layer above a normal window instead.
+3. The default layer sits *below* windows, so click-through was verified on the stricter `top` layer, where the visualizer is above a window, with injected clicks reaching the window behind it.
+4. There was no way to take screenshots of headless KWin or Mutter on Wayland, so what they draw could not be seen.
+5. KWin only lets whitelisted programs fake input, so pointer clicks could not be injected. The empty input region that makes the layer click-through is visible in the protocol trace, and windows and full screen map correctly (keys were not injected).
+
+Versions used: Xvfb 21.1, XWayland 23.2, Mesa 25.2 (llvmpipe), picom 10.2, Openbox 3.6, Xfwm4 4.18, i3 4.23, KWin 5.27, Mutter 46.2, sway 1.9. The per-feature columns (occlusion, hotplug, idle CPU) and the commands to reproduce every run are in the developer document, [`dev/platform.md`](dev/platform.md#compatibility-matrix).
+
+## Audio
+
+| Source | Status |
+|---|---|
+| PipeWire (native) | ✓ checked against a private PipeWire server with a virtual output; follows the default output when it changes; recovers after the server restarts |
+| PulseAudio protocol (pipewire-pulse) | ✓ same checks |
+| PulseAudio (standalone) | ✓ checked against a private server |
+| MPD-style FIFO | ✓ checked with a real-time writer, a pause and a second writer |
+| File and built-in test song | ✓ |
+| Real sound cards, Bluetooth, USB audio | ✗ not checked |
+
+## Never verified anywhere
+
+* **Real GPUs** (Intel, AMD, NVIDIA) and their drivers. We have no frame-time or power numbers.
+* **Real keyboards and mice**: all input was injected or simulated.
+* **HiDPI and fractional scaling.** Integer scaling is implemented; fractional scaling (for example 150 %) is not, so such outputs render at the next integer scale and are scaled down by the compositor.
+* **Multi-monitor on X11.** Hotplug logic is covered by unit tests only.
+* **KDE Plasma with `plasmashell` running**, and **GNOME Shell with desktop icons (DING)**.
+* **Hyprland, Cinnamon, MATE, XFCE with real panels**, and other desktops.
+
+## Known limitations
+
+* GNOME has no layer-shell protocol, so desktop mode runs through XWayland, and a process that shows desktop layers runs all its windows there, including full-screen ones.
+* No fractional scaling yet (see above).
+* On KWin X11, "Show Desktop" hides the layer like any window (use `x11_window_type = "desktop"` if you prefer it to stay, at the cost of a stacking quirk with Plasma's desktop).
+* On KDE Wayland, `layer = "background"` can be hidden behind Plasma's wallpaper; use `bottom`.
+* On Wayland, applications cannot be told that a layer is fully covered; hidden layers simply stop receiving frame callbacks (the compositor stops asking for frames), which has the same effect. On X11, full-screen applications are detected and the layer pauses.
+* Desktop-ready visualizations are 17 of 36; the rest need an opaque canvas.
+
+If your setup is not in the table, run `sonolux doctor` and tell us what it says, whether it worked or not: <https://github.com/break-everything-dev/sonolux/issues>.

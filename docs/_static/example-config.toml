@@ -1,0 +1,165 @@
+# ~/.config/sonolux/config.toml: every setting, with its default value.
+#
+# You never need all of this. Delete whatever you do not want to change; a
+# missing key simply uses the default shown here. After editing:
+#
+#   sonolux config check     # catches typos and bad values
+#   sonolux reload           # applies the file to the running daemon
+
+# ---------------------------------------------------------------- audio ----
+[audio]
+# Where the sound comes from:
+#   "auto"      native PipeWire if it answers, else PulseAudio
+#   "pulse"     PulseAudio, or PipeWire through pipewire-pulse
+#   "pipewire"  native PipeWire
+#   "fifo"      raw PCM from a named pipe (MPD's fifo output)
+#   "file"      an audio file (see `file` below)
+#   "synthetic" a built-in test song, needs no audio system
+backend = "auto"
+# Which source to listen to. Leave it out to follow whatever plays on your
+# speakers (the "monitor" of the default output). `sonolux doctor` lists what
+# it found.
+# device = "alsa_output.pci-0000_00_1f.3.analog-stereo.monitor"
+# For backend = "fifo": the pipe, and the sample rate of the (headerless,
+# 16-bit stereo) data in it.
+fifo_path = "/tmp/mpd.fifo"
+fifo_sample_rate = 44100
+# For backend = "file": the file to play through the analyzer.
+# file = "/path/to/song.flac"
+# Requested capture sample rate, Hz.
+sample_rate = 48000
+# Requested capture latency, milliseconds. Lower is snappier but wakes the CPU
+# more often.
+latency_ms = 15
+
+# ------------------------------------------------------------- analysis ----
+[analysis]
+# FFT window in samples; a power of two from 256 to 16384. Larger gives finer
+# bass detail and a slightly slower response.
+fft_size = 4096
+# The frequency range shown, in Hz.
+min_freq = 30.0
+max_freq = 16000.0
+# Overall reactivity, applied after automatic gain. 1.0 = normal.
+# (Up/Down arrows change it live in a window or full screen.)
+sensitivity = 1.0
+# Automatic gain control: keeps visuals lively at any volume.
+auto_gain = true
+# Smoothing, 0 to 1. attack = how fast bars rise (0 = instantly);
+# decay = how slowly they fall (higher = slower).
+attack = 0.35
+decay = 0.82
+# Beat detector: higher finds more beats.
+beat_sensitivity = 1.0
+# How much loud music speeds up motion. 0 = a plain constant clock.
+music_time_reactivity = 1.0
+# Seconds below the noise floor before the music counts as stopped.
+silence_threshold_secs = 2.0
+
+# --------------------------------------------------------------- render ----
+[render]
+# Frame-rate cap, 1 to 360. 30 halves the GPU work and still looks smooth.
+fps = 60
+# Wait for the display's vertical sync (avoids tearing).
+vsync = true
+# Render at a fraction of the screen resolution, 0.1 to 2.0, then scale up.
+# 0.5 is a quarter of the pixels.
+render_scale = 1.0
+# Seconds of silence before fading out and going idle. 0 = never idle.
+silence_timeout = 10.0
+# How often to check whether sound came back while idle, per second.
+idle_poll_hz = 4.0
+# Pause desktop layers while a full-screen application is focused (X11; on
+# Wayland hidden layers are not drawn anyway).
+pause_on_fullscreen_app = true
+# Colours for every visualization:
+#   "preset"  each visualization's own palette
+#   "auto"    slowly cycle through all palettes
+#   "accent"  your desktop's accent colour
+#   or an id from `sonolux list palettes`, such as "ocean"
+palette = "preset"
+# Cross-fade between visualizations, seconds. 0 = cut.
+transition_secs = 2.0
+# Briefly show the visualization's name when it changes (window and
+# full-screen modes).
+osd = true
+
+[render.post]
+# Post-processing. Leave a value out (as here) to use each visualization's own
+# suggestion; set it to override everything.
+# bloom = 0.6                 # glow strength, 0 = off
+# vignette = 0.3              # darkened corners, 0 to 1 (opaque modes only)
+# grain = 0.0                 # film grain, 0 to 1
+# chromatic_aberration = 0.0  # colour fringing, 0 to 1
+# Saturation multiplier. 1.0 = unchanged, 0 = greyscale.
+saturation = 1.0
+
+# ------------------------------------------------------------- playlist ----
+[playlist]
+# The visualizations to rotate through. Empty = every one that suits the
+# instance (desktop layers only get the desktop-ready ones).
+presets = []
+# Visualizations never to use.
+exclude = []
+# Random order instead of list order.
+shuffle = true
+# Seconds per visualization. 0 = only change when you ask.
+duration_secs = 60.0
+# When time is up, wait (a few seconds at most) for a beat to switch on.
+switch_on_beat = true
+
+# ------------------------------------------------------------ instances ----
+# One [[instance]] table per visualizer. Without any, Sonolux runs a single
+# "desktop" instance like this first one.
+[[instance]]
+# Used by the CLI: `sonolux next --instance desktop`. Must be unique.
+name = "desktop"
+# "desktop" (transparent, click-through, behind windows), "window" or
+# "fullscreen".
+mode = "desktop"
+# Which monitor(s): "all", "primary" or a connector name such as "DP-1"
+# (`sonolux list outputs`).
+output = "all"
+# Pin one visualization. Leave it out to follow the playlist.
+# preset = "aurora"
+# Desktop mode: "background", "bottom" (recommended), "top" or "overlay".
+layer = "bottom"
+# Desktop mode: fill, top, bottom, left, right, center, top-left, top-right,
+# bottom-left or bottom-right.
+anchor = "bottom"
+# Sizes: pixels (300 or "300px"), a percentage ("35%") or "full". Width is
+# ignored for top/bottom anchors, height for left/right.
+width = "full"
+height = "35%"
+# Margins in pixels: [top, right, bottom, left].
+margin = [0, 0, 0, 0]
+# Overall opacity, 0 to 1 (desktop mode).
+opacity = 1.0
+# Let mouse clicks pass through to whatever is behind.
+click_through = true
+# Also allow visualizations that have an opaque background on the desktop.
+allow_opaque_presets = false
+# X11 only: "auto", "desktop", "normal-below", "dock" or "override-redirect".
+x11_window_type = "auto"
+# Start this instance when the daemon starts.
+autostart = true
+
+# A second instance: a full-screen visualizer you start by hand with
+# `sonolux start party`.
+[[instance]]
+name = "party"
+mode = "fullscreen"
+output = "primary"
+autostart = false
+
+# ------------------------------------------------ per-visualization tweaks --
+# [presets.<id>] overrides a visualization's parameters. The parameters of each
+# one are listed in the gallery of the manual, and by
+# `sonolux list presets --json`.
+[presets.aurora]
+speed = 1.2
+scenery = false
+
+[presets.bars]
+bars = 96
+rounded = true

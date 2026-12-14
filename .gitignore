@@ -4,3 +4,7 @@
 *.swp
 .venv/
 __pycache__/
+
+# Generated documentation pages (tools/gen_preset_docs.py)
+/docs/visualizations/
+/docs/_static/thumbs/

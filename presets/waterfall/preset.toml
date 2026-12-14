@@ -1,6 +1,6 @@
 id = "waterfall"
 name = "Waterfall"
-description = "A scrolling spectrogram laid out as a glowing plane that recedes into the distance, coloured like heat."
+description = "A classic scrolling spectrogram coloured like heat: new sound appears along the top and flows down. Add perspective to lay it out as a glowing plane."
 category = "classic"
 tags = ["spectrum", "spectrogram", "history", "desktop"]
 transparent = true
@@ -24,11 +24,11 @@ description = "Brightness of the spectrogram"
 id = "tilt"
 label = "Perspective"
 kind = "float"
-default = 0.8
+default = 0.0
 min = 0.0
 max = 1.0
 step = 0.05
-description = "0 = flat scrolling waterfall, 1 = steep perspective"
+description = "0 = flat classic waterfall (new rows at the top, flowing down); above 0 = a plane receding into the distance"
 
 [[param]]
 id = "height"

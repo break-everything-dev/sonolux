@@ -1,15 +1,17 @@
-// Waterfall: the spectrum history on a plane seen in perspective. The
-// newest row runs along the bottom edge and rows recede towards a horizon
-// above the surface; the plane narrows with distance and fades into the
-// desktop. Loud bins glow hot, quiet ones are transparent.
+// Waterfall: the spectrum history as a spectrogram. Flat (the default):
+// the newest row along the top, history flowing down. With perspective:
+// a plane whose newest row runs along the bottom edge and whose rows
+// recede towards a horizon, narrowing and fading with distance. Loud bins
+// glow hot, quiet ones are transparent on the desktop.
 
 // The very top of the analysed range is usually empty; stop a bit short.
 const float SPAN = 0.93;
 
 // Level of bin u (0..1 across the plane) at age a, shaped for display.
 float level(float u, float a) {
-    float v = history(u * SPAN, a) * p_intensity * (0.85 + 0.5 * u);
-    return clamp(pow(clamp(v, 0.0, 4.0), 0.85), 0.0, 1.5);
+    float v = history(u * SPAN, a) * p_intensity * (0.65 + 0.7 * u);
+    // A contrast curve: quiet bins drop away, harmonics and peaks stand out.
+    return clamp(pow(clamp(v, 0.0, 4.0), 1.5) * 1.4, 0.0, 1.5);
 }
 
 void main() {
@@ -23,20 +25,36 @@ void main() {
         return;
     }
 
-    // Ground-plane projection. Depth z is 1 at the bottom edge and zFar at
-    // the top (the far edge looks 1 / zFar as wide); the horizon sits yh
-    // plane-heights up. Age follows depth.
-    float zFar = 1.0 + 3.0 * p_tilt;
-    float yh = zFar / max(zFar - 1.0, 1e-3);
-    float z = yh / (yh - y);
-    float age = (z - 1.0) / (zFar - 1.0);
-    float u = 0.5 + (px.x / W - 0.5) * z;
-
-    // Soft side edges (about 1.5 px wide at every depth) and a fade with
-    // distance, so the far end melts away.
-    float fw = 1.5 * z / W;
+    // Age (0 = now .. 1 = ~4 s ago), position across the spectrum u, and
+    // a fade for the far end (the oldest quarter melts away).
+    float age;
+    float u;
+    float fw;
+    float far;
+    bool flatView = p_tilt < 0.02;
+    if (flatView) {
+        // Classic waterfall: the newest row along the top of the plane,
+        // history flowing down.
+        age = 1.0 - y;
+        u = px.x / W;
+        fw = 1.5 / W;
+        far = smoothstep(1.0, 0.75, age);
+    } else {
+        // Ground plane in perspective. Depth z is 1 at the bottom edge and
+        // zFar at the top (the far edge looks 1 / zFar as wide); the
+        // horizon sits yh plane-heights up. Age follows depth.
+        float zFar = 1.0 + 3.0 * p_tilt;
+        float yh = zFar / (zFar - 1.0);
+        float z = yh / (yh - y);
+        age = (z - 1.0) / (zFar - 1.0);
+        u = 0.5 + (px.x / W - 0.5) * z;
+        fw = 1.5 * z / W;
+        // Perspective squeezes old rows into a thin band at the top, so
+        // fade by screen height as well as by age.
+        far = smoothstep(1.0, 0.55, age) * smoothstep(1.0, 0.75, y) * mix(1.0, 0.55, age);
+    }
+    // Soft side edges, about 1.5 px wide at every depth.
     float sides = smoothstep(0.0, fw, u) * smoothstep(1.0, 1.0 - fw, u);
-    float far = (1.0 - smoothstep(0.55, 1.0, age)) * mix(1.0, 0.55, age);
 
     // Neighbours a few bins either side: they sharpen the harmonics
     // (local contrast) and give the slope for the relief lighting.
@@ -65,14 +83,20 @@ void main() {
         col = palette(0.03 + 0.95 * h);
         a = 1.0;
     } else {
-        col = palette(0.3 + 0.68 * h);
-        a = pow(smoothstep(0.12, 0.8, heat), 1.3);
+        // A short ramp: cells are either clear or solid colour, never a
+        // wide translucent haze over the wallpaper.
+        col = palette(0.34 + 0.64 * h);
+        a = smoothstep(0.15, 0.42, heat);
     }
     col = col * shade + vec3(1.0) * max(heat - 1.0, 0.0) * 1.5;
 
-    // Newest row: a fine bright edge along the bottom, pulsing on beats.
-    float front = clamp(2.5 - px.y, 0.0, 1.0) * (0.3 + 0.7 * h) * (1.0 + 0.6 * uBeat);
-    col = mix(col, mix(palette(0.85), vec3(1.0), 0.4), front);
+    // "Now": a bright line along the newest row, lit by the current
+    // spectrum and pulsing on beats.
+    float edgePx = flatView ? top - px.y : px.y;
+    float nowLevel = level(u, 0.0);
+    float front = clamp(2.0 + 1.5 * nowLevel - edgePx, 0.0, 1.0)
+        * (0.35 + 0.65 * clamp(nowLevel, 0.0, 1.0)) * (1.0 + 0.5 * uBeat);
+    col = mix(col, mix(palette(0.88), vec3(1.0), 0.45), front);
     a = max(a, front);
 
     float k = sides * far * mix(1.0, 0.4, uSilence);

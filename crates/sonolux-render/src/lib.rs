@@ -33,6 +33,7 @@ mod gl_util;
 mod image;
 #[cfg(feature = "headless")]
 mod offline;
+mod osd;
 mod palette;
 mod post;
 mod renderer;

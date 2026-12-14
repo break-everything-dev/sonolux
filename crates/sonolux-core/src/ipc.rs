@@ -269,6 +269,17 @@ pub struct PaletteInfo {
     pub swatch: Vec<String>,
 }
 
+impl PaletteInfo {
+    /// Build from a palette (eight evenly spaced swatch colours).
+    pub fn from_palette(p: &crate::palette::Palette) -> Self {
+        Self {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            swatch: (0..8).map(|i| p.sample(i as f32 / 7.0).to_hex()).collect(),
+        }
+    }
+}
+
 /// State of a running instance.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InstanceStatus {

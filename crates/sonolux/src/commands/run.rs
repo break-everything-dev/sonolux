@@ -84,8 +84,8 @@ fn map_already_running(e: anyhow::Error) -> anyhow::Error {
 /// the defaults: the user's instances, layout and audio settings would
 /// otherwise vanish without a word.
 pub fn load_config(path: &std::path::Path) -> Result<Config> {
+    // Printed once on stderr (the journal, under systemd), not logged twice.
     Config::load(path).map_err(|e| {
-        tracing::error!("{e}");
         ExitError::new(
             EXIT_BAD_CONFIG,
             format!(

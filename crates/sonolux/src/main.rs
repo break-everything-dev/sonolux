@@ -32,15 +32,44 @@ fn main() -> ExitCode {
     match dispatch(&cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            if let Some(exit) = e.downcast_ref::<ExitError>() {
-                eprintln!("sonolux: {}", exit.message);
-                ExitCode::from(exit.code)
+            let (code, kind, message) = describe_error(&e);
+            if message.is_empty() {
+                // Already reported (for example `--json config check`).
+            } else if cli.global.json {
+                // Scripts parse stdout: give them the error there, as JSON.
+                let json = serde_json::json!({ "error": { "kind": kind, "message": message } });
+                println!("{json}");
             } else {
-                eprintln!("sonolux: {e:#}");
-                ExitCode::FAILURE
+                eprintln!("sonolux: {message}");
             }
+            ExitCode::from(code)
         }
     }
+}
+
+/// Exit status, machine-readable kind and message for a failed command.
+fn describe_error(e: &anyhow::Error) -> (u8, &'static str, String) {
+    use commands::{EXIT_ALREADY_RUNNING, EXIT_BAD_CONFIG, EXIT_NOT_RUNNING};
+    use sonolux_core::ipc::ErrorKind;
+    if let Some(exit) = e.downcast_ref::<ExitError>() {
+        let kind = match exit.code {
+            EXIT_NOT_RUNNING => "not_running",
+            EXIT_ALREADY_RUNNING => "already_running",
+            EXIT_BAD_CONFIG => "invalid_config",
+            _ => "failed",
+        };
+        return (exit.code, kind, exit.message.clone());
+    }
+    if let Some(remote) = e.downcast_ref::<control::RemoteError>() {
+        let kind = match remote.kind {
+            ErrorKind::NotFound => "not_found",
+            ErrorKind::InvalidArgument => "invalid_argument",
+            ErrorKind::Unsupported => "unsupported",
+            ErrorKind::Internal => "internal",
+        };
+        return (1, kind, remote.message.clone());
+    }
+    (1, "failed", format!("{e:#}"))
 }
 
 /// Short-lived commands die quietly on a closed pipe (`sonolux list presets | head`)

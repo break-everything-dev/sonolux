@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use sonolux_core::config::{Config, InstanceConfig, Mode};
 use sonolux_core::ipc::{
-    AudioState, Client, Event, InstanceStatus, IpcError, PaletteInfo, PresetInfo, Request, Response,
-    StatusInfo,
+    AudioState, Client, ErrorKind, Event, InstanceStatus, IpcError, PaletteInfo, PresetInfo, Request,
+    Response, StatusInfo,
 };
 use sonolux_core::output::OutputInfo;
 use sonolux_core::palette::Rgb;
@@ -43,9 +43,19 @@ pub fn connect(global: &GlobalArgs) -> Result<Client> {
 /// in the answer is made [`printable`] before anything prints it.
 pub fn request(client: &mut Client, req: Request) -> Result<Response> {
     client.request(req).map(sanitize).map_err(|e| match e {
-        IpcError::Remote { message, .. } => anyhow!(printable(&message)),
+        IpcError::Remote { kind, message } => RemoteError { kind, message: printable(&message) }.into(),
         other => anyhow!(other),
     })
+}
+
+/// The daemon refused a request (kept typed for `--json` error output).
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct RemoteError {
+    /// Category.
+    pub kind: ErrorKind,
+    /// Message for humans.
+    pub message: String,
 }
 
 /// Replace control characters in every string of `value` (see [`printable`]).
@@ -228,16 +238,42 @@ fn instances_table(instances: &[InstanceStatus]) -> Table {
     t
 }
 
-/// `sonolux list ...`.
+/// What `list` shows when no daemon runs: presets and palettes come from
+/// the local library (built-in plus user presets, exactly what a daemon
+/// would load), monitors from the display server. `None` for instances.
+fn list_offline(what: ListKind) -> Option<Result<Response>> {
+    let library = || sonolux_core::preset::PresetLibrary::load(&crate::app::user_preset_dirs());
+    Some(match what {
+        ListKind::Presets => {
+            Ok(Response::Presets(library().iter().map(|p| PresetInfo::from_preset(p)).collect()))
+        }
+        ListKind::Palettes => {
+            Ok(Response::Palettes(library().palettes().map(PaletteInfo::from_palette).collect()))
+        }
+        ListKind::Outputs => sonolux_platform::list_outputs()
+            .map(Response::Outputs)
+            .map_err(|e| anyhow!("cannot list monitors without the daemon: {e}")),
+        ListKind::Instances => return None,
+    })
+}
+
+/// `sonolux list ...`. Presets, palettes and monitors also work without a
+/// daemon.
 pub fn list(global: &GlobalArgs, what: ListKind, instance: Option<&str>) -> Result<()> {
-    let mut client = connect(global)?;
     let req = match what {
         ListKind::Presets => Request::ListPresets,
         ListKind::Palettes => Request::ListPalettes,
         ListKind::Outputs => Request::ListOutputs,
         ListKind::Instances => Request::ListInstances,
     };
-    match request(&mut client, req)? {
+    let response = match connect(global) {
+        Ok(mut client) => request(&mut client, req)?,
+        Err(e) => match (e.downcast_ref::<ExitError>().map(|x| x.code), list_offline(what)) {
+            (Some(EXIT_NOT_RUNNING), Some(offline)) => sanitize(offline?),
+            _ => return Err(e),
+        },
+    };
+    match response {
         Response::Presets(p) if global.json => print_json(&p),
         Response::Presets(p) => {
             print!("{}", presets_table(&p).render());
@@ -469,7 +505,9 @@ pub fn ping(global: &GlobalArgs) -> Result<()> {
 pub fn subscribe(global: &GlobalArgs, args: &SubscribeArgs) -> Result<()> {
     let client = connect(global)?;
     let mut events = client.subscribe(args.levels).map_err(|e| match e {
-        IpcError::Remote { message, .. } => anyhow!(message),
+        IpcError::Remote { kind, message } => {
+            anyhow::Error::from(RemoteError { kind, message: printable(&message) })
+        }
         other => anyhow!(other),
     })?;
     let timeout = args.timeout.filter(|t| *t > 0.0).and_then(|t| Duration::try_from_secs_f64(t).ok());

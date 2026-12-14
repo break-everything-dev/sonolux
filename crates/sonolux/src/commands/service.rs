@@ -375,6 +375,23 @@ pub fn collect_status(global: &GlobalArgs) -> ServiceStatus {
     }
 }
 
+/// Whether the user's systemd manager currently runs the Sonolux service.
+pub fn runs_under_systemd() -> bool {
+    systemd_available()
+        && sonolux_core::paths::systemd_user_unit().exists()
+        && systemctl_query(&["is-active", UNIT_NAME]) == "active"
+}
+
+/// The command that restarts the daemon: through systemd when the service is
+/// what runs it, otherwise stop it and start it again by hand.
+pub fn restart_command(under_systemd: bool) -> &'static str {
+    if under_systemd {
+        "systemctl --user restart sonolux"
+    } else {
+        "sonolux quit && sonolux daemon --detach"
+    }
+}
+
 fn status(global: &GlobalArgs) -> Result<()> {
     let st = collect_status(global);
     if global.json {
@@ -410,6 +427,11 @@ fn status(global: &GlobalArgs) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn restart_hint_matches_the_setup() {
+        assert_eq!(restart_command(true), "systemctl --user restart sonolux");
+        assert!(restart_command(false).starts_with("sonolux quit && sonolux daemon"));
+    }
     use super::*;
 
     #[test]

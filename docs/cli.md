@@ -24,6 +24,20 @@ Commands fall into three groups:
 
 These need the daemon: start it with `sonolux service enable` (now and at every login) or `sonolux daemon`. If it is not running, they say so and exit with code 3. (`sonolux list presets`, `list palettes` and `list outputs` also work without it.) With `--json`, errors are printed on standard output too, as `{"error": {"kind": "...", "message": "..."}}`, with the same exit code.
 
+### Which instance? (`-i`)
+
+An *instance* is one running visualizer: your desktop layer, a full-screen view, a window. `sonolux list instances` shows them. **A control command without `-i NAME` (or `--instance NAME`) acts on every running instance.** That is usually what you want with one instance, and a surprise when you also have a full-screen view open. When it changed more than one, the command says so:
+
+```console
+$ sonolux next
+desktop: Polygon Shards (polygon-shards)
+fullscreen: Galaxy (galaxy)
+applied to 2 instances (desktop, fullscreen); use -i NAME to pick one
+$ sonolux next -i fullscreen       # only the full-screen view
+```
+
+`-i` goes after the command (`sonolux set aurora -i desktop`), and every control command takes it: `next`, `prev`, `random`, `set`, `param`, `palette`, `opacity`, `pause`, `resume`, `toggle`. `--help` on any of them repeats the rule.
+
 ### Switching visualizations
 
 ```console
@@ -41,6 +55,11 @@ Ids are listed by `sonolux list presets`. The {doc}`gallery <visualizations/inde
 ### Tuning
 
 ```console
+$ sonolux param --list             # what can I change? ranges, defaults and current values
+desktop: aurora
+PARAM       RANGE    DEFAULT  NOW  DESCRIPTION
+speed       0.1..3   1        1.5  Animation speed
+scenery     true/false  true  true Draw the mountains
 $ sonolux param speed 1.5          # a parameter of the current visualization
 desktop: aurora speed=1.5 brightness=1 curtains=3 scenery=true
 $ sonolux param scenery false      # switches take true/false
@@ -93,7 +112,7 @@ desktop   desktop  -        hyperspace  preset   playing  0    1.00
 
 $ sonolux list presets             # every visualization (add --json for parameters)
 $ sonolux list palettes            # every colour palette
-$ sonolux list outputs             # your monitors and their connector names
+$ sonolux list outputs             # your monitors and their connector names (alias: monitors)
 $ sonolux list instances           # what is running
 $ sonolux subscribe                # watch events live (alias: events); Ctrl+C to stop
 desktop: preset → hyperspace
@@ -170,6 +189,7 @@ Without `--audio` it uses the built-in synthetic test song. With several presets
 
 ```console
 $ sonolux config init              # write a commented starting config (--force to overwrite)
+$ sonolux config example           # print the commented template (never touches your file)
 $ sonolux config path              # where it lives
 $ sonolux config show              # the effective settings: your file merged with the defaults
 $ sonolux config check             # validate, and warn about unknown keys and bad parameters
@@ -185,7 +205,9 @@ $ sonolux config check
 ✓ config.toml is valid
 ```
 
-After editing, run `sonolux reload` to apply the changes to the running daemon.
+The control panel writes a short config file as soon as you change a setting, so `config init` may find a file already there. It then leaves it alone and points you to `sonolux config example`, which prints the full commented template for you to copy sections from. `--force` replaces your file with the template.
+
+After editing, run `sonolux reload` to apply the changes to the running daemon. A few settings (such as `fps`) need a restart; `reload` then names the restart that applies to you: `systemctl --user restart sonolux` when the systemd service runs the daemon, otherwise `sonolux quit && sonolux daemon --detach`.
 
 ### `sonolux service`
 

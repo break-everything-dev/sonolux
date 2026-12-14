@@ -1,18 +1,14 @@
 // Fractal Bloom: smooth-coloured Julia set with distance-estimated edges.
 //
-// Exterior: continuous escape time (n + 1 - log2(log|z|)) through a mirrored
-// palette, so bands are seamless. Where bands get denser than a pixel, or
-// the distance estimate says the set is thinner than a pixel, the colour
-// fades to a local average instead of aliasing, so filaments never shimmer.
-// Interior: dark, softly tinted by an orbit trap.
+// Exterior: hue from the continuous escape time (n + 1 - log2(log|z|)),
+// mapped monotonically through the palette (no banding); brightness from
+// the distance estimate, so light hugs the filaments and dust instead of
+// filling open areas. Where the hue changes faster than a pixel it fades to
+// a local average, so filaments never shimmer. Interior: dark, with faint
+// orbit-trap rings.
 
 vec2 cmul(vec2 a, vec2 b) {
     return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
-}
-
-// Mirrored palette lookup: continuous for any t.
-vec3 pal(float t) {
-    return palette(abs(fract(t) * 2.0 - 1.0));
 }
 
 void main() {
@@ -59,34 +55,48 @@ void main() {
 
     float alive = mix(1.0, 0.55, uSilence);
     float drift = uTime * 0.01 + 0.15 * uMid;
-    float freq = 0.045 * p_bands;
-    float tcol = log(1.0 + max(nu, 0.0)) * 0.9 * p_bands + drift;
-    // Band density on screen: fade towards an average where it aliases.
-    float busy = clamp(fwidth(tcol) * 1.5, 0.0, 1.0);
 
-    vec3 col;
-    vec3 avg = palette(0.55);
-    vec3 ext = mix(pal(tcol), avg, busy);
-    // Brightness: dark far away, rising towards the set.
-    float lift = smoothstep(0.0, 10.0, nu);
-    ext *= 0.04 + lift * sqrt(lift);
+    // Exterior hue from the continuous potential, mapped monotonically
+    // (no wrap-around, so no concentric bands): far away sits at the dark
+    // start of the palette, the set's surroundings in its bright end.
+    float u = clamp(log(1.0 + max(nu, 0.0)) / log(1.0 + float(maxIt)), 0.0, 1.0);
+    float hueT = clamp(0.12 + 0.8 * pow(u, 1.3 / p_bands) + 0.06 * sin(drift * TAU), 0.0, 1.0);
+    // Where the potential changes faster than a pixel, fall back to a
+    // local average instead of aliasing.
+    float busy = clamp(fwidth(hueT) * 2.0, 0.0, 1.0);
+    vec3 hue = mix(palette(hueT), palette(0.6), busy);
+
+    // Brightness from the distance estimate (in units of the view), not the
+    // iteration count: a soft glow hugs the filaments and the dust, while
+    // open areas stay dark even when the set breaks up at the drop.
+    // Two-tone halo: the potential's hue close in, the palette's middle
+    // (drifting with the mids) further out.
+    float view = scale;
+    float near = exp(-dist / (0.006 * view));
+    float far = exp(-dist / (0.07 * view));
+    vec3 haloCol = palette(clamp(0.3 + 0.25 * (0.5 + 0.5 * sin(drift * TAU * 0.7 + 1.0)), 0.0, 1.0));
+    vec3 ext = palette(0.0) * 0.5 + (hue * near * 0.65 + haloCol * far * 0.22) * (0.75 + 0.5 * uEnergy);
 
     // Edge light from the distance estimate (pixel-relative, so it is a
     // crisp line at any zoom), brighter with treble, warmer with the bass.
-    float edge = exp(-dist / (ps * (1.6 + 1.2 * uTreble)));
-    vec3 edgeCol = mix(palette(0.8), vec3(1.0), 0.35);
+    // Once c leaves the cardioid the set is dust, denser than the pixels:
+    // dim the edge light there so the cloud sparkles instead of filling in.
+    float dust = 1.0 - 0.4 * smoothstep(1.025, 1.06, st.g);
+    float edge = exp(-dist / (ps * (1.6 + 1.2 * uTreble))) * dust;
+    vec3 edgeCol = mix(palette(0.85), vec3(1.0), 0.3);
     ext += edgeCol * edge * (0.35 + 0.5 * uTreble + 0.25 * uBass);
 
-    // Interior: deep tint with orbit-trap rings, gently pulsing with energy.
+    // Interior: dark (palette start) with faint orbit-trap rings that pulse
+    // gently with the energy.
     float petal = smoothstep(0.0, 0.5, sqrt(trap));
-    vec3 inner = palette(0.0) * 0.35
-               + pal(0.15 + petal * 0.5 + drift) * (0.03 + 0.16 * (1.0 - petal)) * (0.6 + 0.7 * uEnergy);
+    vec3 inner = palette(0.0) * 0.6
+               + palette(0.35 + 0.3 * petal) * (0.015 + 0.07 * (1.0 - petal)) * (0.6 + 0.7 * uEnergy);
 
     // Coverage of the set within this pixel (distance estimate, ~1px ramp).
     float cover = escaped ? 1.0 - smoothstep(0.0, ps * 1.2, dist) : 1.0;
     // Pixels of the set's edge take the edge light instead of flat interior.
-    vec3 setCol = escaped ? edgeCol * (0.5 + 0.4 * uTreble) : inner;
-    col = mix(ext, setCol, cover);
+    vec3 setCol = escaped ? edgeCol * (0.5 + 0.4 * uTreble) * dust : inner;
+    vec3 col = mix(ext, setCol, cover);
 
     col *= alive;
     fragColor = vec4(col, 1.0);

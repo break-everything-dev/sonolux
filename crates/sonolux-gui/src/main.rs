@@ -56,7 +56,9 @@ fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn,sonolux_gui=info".into()),
+                // The clipboard probe warns on Wayland sessions without
+                // Xwayland; the panel works (only pasting into fields is affected).
+                .unwrap_or_else(|_| "warn,sonolux_gui=info,egui_winit::clipboard=error".into()),
         )
         .with_writer(std::io::stderr)
         .init();

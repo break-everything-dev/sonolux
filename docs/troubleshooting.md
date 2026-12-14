@@ -78,6 +78,15 @@ See {doc}`performance`. The short version: `fps = 30`, `render_scale = 0.75`, an
 
 Sonolux needs OpenGL 3.3 core (or OpenGL ES 3.0). `sonolux doctor` prints "cannot create an OpenGL 3.3 context" with a hint: install Mesa (`libegl1`, `libgl1-mesa-dri` on Debian and Ubuntu) or your GPU's drivers.
 
+## Scary-looking messages that are harmless
+
+Sonolux hides what it can, but a few messages come from graphics libraries and look worse than they are. If the visualizer draws, you can ignore them:
+
+* `libEGL warning: DRI3 error: Could not get DRI3 device` and similar `libEGL warning` lines: Mesa probes for a GPU and then falls back to software rendering. Sonolux silences these by setting `EGL_LOG_LEVEL=fatal` unless you set it yourself (use `EGL_LOG_LEVEL=warning` to see them). If they matter to you, `sonolux doctor` says whether rendering is hardware or software.
+* `MESA: error: ZINK: vkCreateInstance failed` or `failed to load driver: zink`: Mesa tried its Vulkan-based driver on a machine without Vulkan, then used another. Printed by Mesa, not by Sonolux; `MESA_LOADER_DRIVER_OVERRIDE=` is not needed.
+* `Failed to initialize arboard clipboard` (control panel, Wayland session without Xwayland): only pasting into the panel's text fields is affected. The panel hides this message.
+* `error setting XSETTINGS` and `XRandR reported that the display's 0mm in size` on X11 (no desktop settings daemon, or a virtual screen): harmless.
+
 ## Advanced: forcing a backend
 
 `SONOLUX_BACKEND` overrides the display backend choice. Values: `auto` (default), `layer-shell`, `x11`, `wayland`. This is a diagnostic tool, for example `SONOLUX_BACKEND=x11 sonolux daemon` to force XWayland where the default does not work for you. `SONOLUX_BIN` tells the control panel where the `sonolux` program is, and `RUST_LOG` sets log filters.

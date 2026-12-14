@@ -29,6 +29,8 @@ category = "modern"           # classic | retro | modern
 tags = ["calm", "nature"]
 transparent = true            # output alpha is meaningful (desktop overlay capable)
 cost = "medium"               # low | medium | high
+thumbnail_time = 33.0         # optional: seconds into the test song for the
+                              # gallery thumbnail (`sonolux render --thumbnails`)
 
 [defaults]                    # suggested look; users can override globally
 palette = "aurora"            # id from _palettes.toml

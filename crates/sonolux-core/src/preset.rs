@@ -458,6 +458,11 @@ pub struct PresetManifest {
     /// Suggested look.
     #[serde(default)]
     pub defaults: PresetDefaults,
+    /// Seconds into the test song at which `sonolux render --thumbnails`
+    /// takes this preset's gallery thumbnail (default: a lively moment of
+    /// the song chosen by the renderer). Finite and at least 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail_time: Option<f32>,
     /// Parameters (`[[param]]`).
     #[serde(default, rename = "param")]
     pub params: Vec<ParamSpec>,
@@ -590,6 +595,11 @@ impl Preset {
         }
         if m.version != 1 {
             return Err(self.invalid(format!("unsupported manifest version {}", m.version)));
+        }
+        if let Some(t) = m.thumbnail_time {
+            if !t.is_finite() || t < 0.0 {
+                return Err(self.invalid(format!("thumbnail_time must be a number of seconds >= 0, got {t}")));
+            }
         }
         let mut param_ids = BTreeSet::new();
         for p in &m.params {
@@ -1033,6 +1043,24 @@ mod tests {
         assert!(speed.coerce(&ParamValue::Text("fast".into())).is_err());
         assert!(speed.coerce(&ParamValue::Float(f32::NAN)).is_err());
         assert!(speed.coerce(&ParamValue::Float(f32::INFINITY)).is_err());
+    }
+
+    #[test]
+    fn thumbnail_time_is_optional_and_validated() {
+        let p = Preset::from_parts("demo", MANIFEST, files(), PresetOrigin::Builtin).unwrap();
+        assert_eq!(p.manifest.thumbnail_time, None);
+        let with = |t: &str| {
+            let manifest = MANIFEST.replacen(
+                "transparent = true",
+                &format!("transparent = true\nthumbnail_time = {t}"),
+                1,
+            );
+            Preset::from_parts("demo", &manifest, files(), PresetOrigin::Builtin)
+        };
+        assert_eq!(with("33.5").unwrap().manifest.thumbnail_time, Some(33.5));
+        for bad in ["-1.0", "nan", "inf"] {
+            assert!(with(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

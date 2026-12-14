@@ -176,6 +176,15 @@ fn test_song_analysis() {
         rd * 100.0,
         ld * 1000.0
     );
+    let missed: Vec<f64> =
+        all_kicks.iter().filter(|&&k| beats.iter().all(|b| (b - k).abs() > tol)).cloned().collect();
+    let off_kick: Vec<f64> = beats
+        .iter()
+        .filter(|&&b| (6.0..22.0).contains(&b) || (30.0..42.0).contains(&b))
+        .filter(|&&b| all_kicks.iter().all(|k| (b - k).abs() > tol))
+        .cloned()
+        .collect();
+    eprintln!("missed kicks at {missed:?}; off-kick beats at {off_kick:.2?}");
     assert!(rg >= 0.9 && rd >= 0.9, "beat recall groove {rg} drop {rd}");
     assert!(fp_intro <= 2 && fp_breakdown <= 3, "false beats: intro {fp_intro}, breakdown {fp_breakdown}");
 
@@ -203,6 +212,23 @@ fn test_song_analysis() {
     let (ri, rd2) = (rate_between(&ticks, 0.5, 6.0), rate_between(&ticks, 30.0, 42.0));
     eprintln!("music_time rate: intro {ri:.2}, drop {rd2:.2} ({:.1}x)", rd2 / ri);
     assert!(rd2 >= 2.5 * ri, "music_time rate drop {rd2} vs intro {ri}");
+
+    // Beat recall does not depend on the render rate (fast displays see beats
+    // a little earlier; at 30 fps tick quantisation adds up to 33 ms).
+    for (fps, tol) in [(30.0, 0.075), (144.0, 0.060)] {
+        let other = analyse(fps).expect("song present");
+        let b = beat_times(&other);
+        let (r1, l1) = recall(&b, &groove_kicks, tol);
+        let (r2, l2) = recall(&b, &drop_kicks, tol);
+        eprintln!(
+            "{fps} fps: groove recall {:.0}% ({:.0} ms), drop recall {:.0}% ({:.0} ms)",
+            r1 * 100.0,
+            l1 * 1e3,
+            r2 * 100.0,
+            l2 * 1e3
+        );
+        assert!(r1 >= 0.9 && r2 >= 0.9, "{fps} fps recall {r1} {r2}");
+    }
 
     // Treble is visible in the drop.
     let treble_max = in_range(&ticks, 30.0, 42.0).map(|t| t.treble).fold(0.0, f32::max);

@@ -61,7 +61,7 @@ void main() {
     float amp = 0.22 * (0.5 + 0.5 * uEnergy) * taper;
     float dl = (q.y - 0.22 - amp * waveL(x)) / w;
     float dr = (q.y + 0.22 - amp * waveR(x)) / w;
-    float level = 0.5 * (0.3 + uEnergy) * alive * (W0 / w);
+    float level = 0.5 * (0.45 + uEnergy) * alive * (W0 / w);
     // The lines take contrasting colours from the palette's bright half
     // (with the default palette: cyan above, red below, now and then gold).
     float hl = 0.5 + 0.04 * sin(0.05 * uTime + 0.02 * t);
@@ -69,6 +69,11 @@ void main() {
     float hr = mix(0.78, 0.98, swing * swing * swing);
     vec3 light = palette(hl) * exp(-dl * dl) * level + palette(hr) * exp(-dr * dr) * level;
 
-    vec3 col = clamp(prev + light * dt, 0.0, 8.0);
+    // New light replaces rather than adds where it is brighter than a trail
+    // of another colour, so crossing lines keep their hue instead of
+    // averaging with the trail beneath into grey.
+    vec3 fresh = light * dt;
+    float over = smoothstep(0.0, 0.5, luma(fresh) / max(luma(prev), 1e-3) - 0.5);
+    vec3 col = clamp(prev * (1.0 - 0.6 * over) + fresh, 0.0, 8.0);
     fragColor = vec4(col, 1.0);
 }

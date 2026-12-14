@@ -100,14 +100,16 @@ pub fn install(relay: &Arc<Relay>) -> Result<SignalGuard> {
                     SIGHUP => {
                         sink(AppEvent::ReloadConfig);
                     }
+                    // The conventional status for "killed by signal N" is 128 + N
+                    // (130 for SIGINT, 143 for SIGTERM).
                     _ if stopping => {
                         tracing::warn!("second termination signal: exiting immediately");
-                        std::process::exit(130);
+                        std::process::exit(128 + sig);
                     }
                     _ => {
                         stopping = true;
                         if !sink(AppEvent::Shutdown) {
-                            std::process::exit(130);
+                            std::process::exit(128 + sig);
                         }
                     }
                 }

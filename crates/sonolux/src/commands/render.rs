@@ -341,7 +341,12 @@ impl Job<'_> {
     fn audio_clip(&self, start: f64, duration: f64) -> Result<TempFile> {
         let from = self.pcm.index(start);
         let to = self.pcm.index(start + duration);
-        let path = std::env::temp_dir().join(format!("sonolux-render-{}-{from}.wav", std::process::id()));
+        // A fresh name, created exclusively (never following a planted
+        // symlink in the shared temporary directory).
+        let nanos =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        let path =
+            std::env::temp_dir().join(format!("sonolux-render-{}-{from}-{nanos}.wav", std::process::id()));
         write_wav(&path, self.pcm.rate, self.pcm.channels, self.pcm.slice(from, to))?;
         Ok(TempFile(path))
     }
@@ -415,7 +420,14 @@ fn write_wav(path: &Path, rate: u32, channels: u16, samples: &[f32]) -> Result<(
     for s in samples {
         out.extend_from_slice(&((s.clamp(-1.0, 1.0) * 32_767.0).round() as i16).to_le_bytes());
     }
-    std::fs::write(path, out).with_context(|| format!("cannot write {}", path.display()))
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .with_context(|| format!("cannot create {}", path.display()))?;
+    file.write_all(&out).with_context(|| format!("cannot write {}", path.display()))
 }
 
 /// An ffmpeg process reading raw RGBA frames on stdin.
@@ -471,7 +483,11 @@ impl Ffmpeg {
                 cmd.args(["-loop", "0"]);
             }
         }
-        cmd.arg(path).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+        // `file:` keeps ffmpeg from reading a name starting with `-` as an
+        // option or `proto:...` as a protocol.
+        let mut target = std::ffi::OsString::from("file:");
+        target.push(path.as_os_str());
+        cmd.arg(target).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
         let mut child = cmd.spawn().context("cannot start ffmpeg")?;
         let stdin = child.stdin.take();
         Ok(Self { child, stdin, alpha, path: path.to_owned() })
@@ -668,7 +684,9 @@ mod tests {
     #[test]
     fn wav_header_is_valid() {
         let path = std::env::temp_dir().join(format!("sonolux-wav-{}.wav", std::process::id()));
+        let _ = std::fs::remove_file(&path);
         write_wav(&path, 44_100, 2, &[0.0, 0.5, -0.5, 1.0]).unwrap();
+        assert!(write_wav(&path, 44_100, 2, &[0.0]).is_err(), "never overwrites or follows a planted file");
         let back = sonolux_audio::decode_file(&path).unwrap();
         assert_eq!((back.sample_rate, back.channels, back.samples.len()), (44_100, 2, 4));
         assert!((back.samples[1] - 0.5).abs() < 1e-3);

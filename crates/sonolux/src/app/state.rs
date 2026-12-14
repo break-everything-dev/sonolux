@@ -260,6 +260,13 @@ impl AppState {
         (self.sensitivity, self.sensitivity_serial)
     }
 
+    /// Whether anything needs audio analysis: an instance that is not
+    /// paused, or a client showing a level meter. While nothing does, audio
+    /// capture is stopped (a paused daemon is truly idle).
+    pub fn needs_audio(&self) -> bool {
+        self.bus.wants_levels() || self.instances().any(|i| !i.paused)
+    }
+
     /// True once `quit` was requested.
     pub fn quit_requested(&self) -> bool {
         self.quit
@@ -1381,7 +1388,13 @@ pub(crate) mod tests {
     #[test]
     fn paused_instances_do_not_advance() {
         let (mut state, mut host) = daemon();
+        assert!(state.needs_audio());
         state.handle(Request::Pause { instance: None }, &mut host);
+        assert!(!state.needs_audio(), "nothing to analyse audio for");
+        let (tx, _rx) = std::sync::mpsc::sync_channel(4);
+        state.bus().subscribe(9, tx, true);
+        assert!(state.needs_audio(), "a level meter still needs it");
+        state.bus().unsubscribe(9);
         let mut frame = AudioFrame::silent();
         frame.features.silence = 0.0;
         for _ in 0..(30 * 30) {

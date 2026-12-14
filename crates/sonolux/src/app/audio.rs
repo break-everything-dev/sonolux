@@ -30,6 +30,8 @@ pub struct AudioInput {
     sensitivity: f32,
     last_attempt: Instant,
     last_report: Instant,
+    /// Capture stopped on purpose (see [`AudioInput::set_active`]).
+    suspended: bool,
 }
 
 impl AudioInput {
@@ -44,6 +46,7 @@ impl AudioInput {
             sensitivity: config.analysis.sensitivity,
             last_attempt: now,
             last_report: now,
+            suspended: false,
         };
         input.connect();
         input
@@ -74,6 +77,26 @@ impl AudioInput {
         }
     }
 
+    /// Stop capturing while nothing needs audio (every visualizer paused,
+    /// no level meter open), so a paused daemon uses no CPU for audio; start
+    /// again when something does.
+    pub fn set_active(&mut self, active: bool) {
+        if active != self.suspended {
+            return;
+        }
+        if active {
+            tracing::debug!("audio: resuming capture");
+            self.suspended = false;
+            self.connect();
+        } else {
+            tracing::debug!("audio: nothing needs audio; capture suspended");
+            self.suspended = true;
+            // Dropping the engine stops and joins its capture thread.
+            self.engine = None;
+            self.report.state = AudioState::Paused;
+        }
+    }
+
     fn refresh_report(&mut self) {
         self.last_report = Instant::now();
         if let Some(engine) = &self.engine {
@@ -88,6 +111,9 @@ impl AudioInput {
 
     /// Analyse whatever arrived since the last call (`dt` seconds ago).
     pub fn update(&mut self, dt: f32) -> &AudioFrame {
+        if self.suspended {
+            return &self.silent;
+        }
         if self.engine.is_none() && self.last_attempt.elapsed() >= RETRY_INTERVAL {
             self.connect();
         }
@@ -134,6 +160,7 @@ impl AudioInput {
                 ..config.analysis.clone()
             }),
             Some(_) => {}
+            None if self.suspended => {}
             None => self.connect(),
         }
         self.refresh_report();
@@ -175,5 +202,24 @@ mod tests {
         let input = AudioInput::start(&cfg);
         assert!(matches!(input.report().state, AudioState::Error(_)));
         assert_eq!(input.frame().features.silence, 1.0);
+    }
+
+    #[test]
+    fn capture_stops_while_nothing_needs_audio() {
+        let mut cfg = Config::default();
+        cfg.audio.backend = AudioBackendKind::Synthetic;
+        let mut input = AudioInput::start(&cfg);
+        assert!(input.engine.is_some());
+        input.set_active(false);
+        assert!(input.engine.is_none(), "the capture thread is stopped");
+        assert_eq!(input.report().state, AudioState::Paused);
+        // No reconnection attempts while suspended, whatever the config does.
+        input.last_attempt -= RETRY_INTERVAL * 2;
+        assert_eq!(input.update(0.1).features.silence, 1.0);
+        input.apply_config(&cfg);
+        assert!(input.engine.is_none());
+        input.set_active(true);
+        assert!(input.engine.is_some());
+        assert_ne!(input.report().state, AudioState::Paused);
     }
 }

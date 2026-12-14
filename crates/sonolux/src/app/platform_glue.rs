@@ -250,6 +250,7 @@ impl Glue {
         }
         self.last_analysis = Some(now);
         self.sync_config();
+        self.audio.set_active(self.state.needs_audio());
         let frame = self.audio.update(dt);
         let active = self.state.tick(frame, dt, now);
         if self.state.audio != *self.audio.report() {

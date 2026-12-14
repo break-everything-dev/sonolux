@@ -206,6 +206,9 @@ impl SonoluxApp {
             let live = matches!(status.map(|s| &s.audio_state), Some(AudioState::Playing));
             let (line, color) = match status.map(|s| (&s.audio_state, s)) {
                 Some((AudioState::Error(e), _)) => (format!("Can't capture audio: {e}"), tokens.warn),
+                Some((AudioState::Paused, _)) => {
+                    ("Not listening while everything is paused".to_owned(), tokens.text_dim)
+                }
                 Some((AudioState::Connecting, _)) => {
                     ("Connecting to the sound server".to_owned(), tokens.text_dim)
                 }

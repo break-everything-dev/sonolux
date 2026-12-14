@@ -179,6 +179,7 @@ pub fn format_status(st: &StatusInfo) -> String {
         AudioState::Playing => "playing".to_owned(),
         AudioState::Silent => "silent".to_owned(),
         AudioState::Connecting => "connecting".to_owned(),
+        AudioState::Paused => "paused (every visualizer is paused)".to_owned(),
         AudioState::Error(e) => format!("error: {e}"),
     };
     let device =

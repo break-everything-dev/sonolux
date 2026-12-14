@@ -114,6 +114,7 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &signals::Relay) -> Resu
             sensitivity_serial = serial;
             audio.set_sensitivity(sensitivity);
         }
+        audio.set_active(state.needs_audio());
         let frame = audio.update(dt);
         active = state.tick(frame, dt, now);
         if state.audio != *audio.report() {

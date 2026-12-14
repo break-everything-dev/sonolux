@@ -321,6 +321,9 @@ pub enum AudioState {
     Connecting,
     /// Capture failed.
     Error(String),
+    /// Capture is stopped because every visualizer is paused (nothing
+    /// needs audio); it restarts as soon as one resumes.
+    Paused,
 }
 
 /// Daemon status.

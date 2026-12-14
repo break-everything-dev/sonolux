@@ -3,6 +3,7 @@
 //! installed.
 #![allow(clippy::unwrap_used)] // test helpers: a panic is the right failure
 
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -56,18 +57,26 @@ fn window_renders_and_obeys_ipc() {
     std::fs::create_dir_all(root.join("config")).unwrap();
     std::fs::write(root.join("config/config.toml"), "[audio]\nbackend = \"synthetic\"\n[render]\nfps = 30\n")
         .unwrap();
-    // A display number unlikely to clash with other test runs.
-    let display = format!(":{}", 200 + std::process::id() % 500);
-    let _xvfb = Proc(
+    // `-displayfd 1`: Xvfb picks a free display and prints its number once
+    // it accepts connections, so there is no clash and no readiness race.
+    let mut xvfb = Proc(
         Command::new("Xvfb")
-            .args([display.as_str(), "-screen", "0", "800x600x24", "-nolisten", "tcp"])
-            .stdout(Stdio::null())
+            .args(["-displayfd", "1", "-screen", "0", "800x600x24", "-nolisten", "tcp"])
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .unwrap(),
     );
-    let x_socket = PathBuf::from(format!("/tmp/.X11-unix/X{}", &display[1..]));
-    wait_until("Xvfb", 20, || x_socket.exists().then_some(()));
+    let stdout = xvfb.0.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let _ = BufReader::new(stdout).read_line(&mut line);
+        let _ = tx.send(line);
+    });
+    let number = rx.recv_timeout(Duration::from_secs(30)).expect("Xvfb did not start");
+    let display = format!(":{}", number.trim());
+    assert!(display.len() > 1, "Xvfb printed no display number");
 
     let socket = root.join("sonolux.sock");
     let log = std::fs::File::create(root.join("run.log")).unwrap();

@@ -77,7 +77,14 @@ void main() {
         // for the newest lines.
         float depth = mix(1.0, 0.45, t);
         float lift = 1.0 + 0.5 * uBeat * (1.0 - smoothstep(0.0, 0.25, t));
-        vec3 lc = mix(palette(0.55 + 0.25 * (1.0 - t)), vec3(1.0), 0.2 + 0.6 * clamp(h, 0.0, 1.0));
+        // Less white on the desktop: white peaks vanish on light wallpapers.
+        float whiten = (0.2 + 0.6 * clamp(h, 0.0, 1.0)) * mix(1.0, 0.55, uTransparent);
+        vec3 lc = mix(palette(0.55 + 0.25 * (1.0 - t)), vec3(1.0), whiten);
+        // "Now": the newest line glows from the palette's top, so the eye
+        // finds the present.
+        if (k == 0) {
+            lc = mix(palette(0.95), vec3(1.0), 0.25) * 1.3;
+        }
 
         float core = clamp(halfW + 0.5 - abs(dist), 0.0, 1.0) * ends;
         float glow = glowFalloff(max(abs(dist) - halfW, 0.0), 1.5 + 2.0 * h) * smoothstep(glowR, 0.0, abs(dist));
@@ -91,7 +98,7 @@ void main() {
         // Below this line: hidden. Add the faint shadow and stop.
         if (dist < -halfW) {
             if (!opaque) {
-                float shadow = 0.12 * exp((dist + halfW) / 2.0) * ends * depth;
+                float shadow = 0.22 * exp((dist + halfW) / 2.5) * ends * mix(1.0, depth, 0.5);
                 acc += (1.0 - acc) * shadow;
             }
             break;

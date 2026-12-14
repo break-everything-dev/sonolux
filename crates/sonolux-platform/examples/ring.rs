@@ -17,6 +17,7 @@
 //! full-screen or quits, Q quits.
 
 use std::collections::HashMap;
+use std::io::IsTerminal;
 use std::time::{Duration, Instant};
 
 use sonolux_core::config::{Anchor, Dimension, InstanceConfig, Layer, Mode, X11WindowType};
@@ -348,6 +349,7 @@ fn main() {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .with_writer(std::io::stderr)
+        .with_ansi(std::io::stderr().is_terminal())
         .init();
 
     let mut inst = InstanceConfig { name: "demo".into(), ..InstanceConfig::default() };

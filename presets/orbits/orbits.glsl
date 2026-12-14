@@ -21,7 +21,7 @@ float orbLevel(int k) {
 
 // Planet radius in screen units (y -1..1).
 float orbSize(int k, float level) {
-    float base = mix(0.011, 0.034, pow(float(k) / float(ORB_N - 1), 1.3));
+    float base = mix(0.0165, 0.051, pow(float(k) / float(ORB_N - 1), 1.3));
     if (k == 5) {
         base *= 1.3;   // the "giant"
     }
@@ -30,6 +30,12 @@ float orbSize(int k, float level) {
 
 float orbTilt() {
     return radians(clamp(p_tilt, 0.0, 85.0));
+}
+
+// Palette coordinate of planet k: each band its own shade, spread over the
+// bright two thirds of the palette (treble planets palest).
+float orbHue(int k) {
+    return 0.42 + 0.56 * fract(float(ORB_N - 1 - k) * 0.381966 + 0.05);
 }
 
 float orbZoom() {

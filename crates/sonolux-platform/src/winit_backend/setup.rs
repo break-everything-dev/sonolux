@@ -21,7 +21,10 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
     /// One-time setup once winit has a display connection.
     pub(super) fn init(&mut self, el: &ActiveEventLoop) -> Result<(), PlatformError> {
         if self.flavor == Flavor::X11 {
-            let x11 = X11Helper::connect(None)?;
+            let x11 = match self.x11.take() {
+                Some(probe) => probe,
+                None => X11Helper::connect(None)?,
+            };
             self.wm_name = x11.wm_name();
             self.monitors = query_monitors(&x11.conn, x11.root).unwrap_or_default();
             let compositing = x11.compositing();

@@ -91,15 +91,25 @@ where
         options::BackendChoice::X11 => None,
         _ => env::probe_wayland(),
     };
+    // The X11 probe connection is kept and handed to the backend: while it
+    // is open the X server has a client, so it cannot reset between our
+    // probe and winit's own connection (see `x11::connect_display`).
+    let mut x11_probe = None;
     let resolved = env::resolve(opts.backend, needs_desktop, wayland.as_ref(), || {
-        std::env::var_os("DISPLAY").is_some() && x11::X11Helper::connect(None).is_ok()
+        if std::env::var_os("DISPLAY").is_none() {
+            return false;
+        }
+        x11_probe = x11::X11Helper::connect(None).ok();
+        x11_probe.is_some()
     })?;
     tracing::info!(backend = ?resolved, "starting platform backend");
     match resolved {
         env::Resolved::LayerShell => wayland::run(initial, opts, handler),
-        env::Resolved::WinitX11 => winit_backend::run(initial, opts, handler, winit_backend::Flavor::X11),
+        env::Resolved::WinitX11 => {
+            winit_backend::run(initial, opts, handler, winit_backend::Flavor::X11, x11_probe)
+        }
         env::Resolved::WinitWayland => {
-            winit_backend::run(initial, opts, handler, winit_backend::Flavor::Wayland)
+            winit_backend::run(initial, opts, handler, winit_backend::Flavor::Wayland, None)
         }
     }
 }

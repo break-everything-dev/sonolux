@@ -1,0 +1,63 @@
+id = "wormhole"
+name = "Wormhole"
+description = "Fly through a curving tunnel of light. Loud music speeds you up; the rings flare with the spectrum and beats send pulses racing ahead."
+category = "modern"
+tags = ["tunnel", "speed", "neon", "cinematic", "party"]
+transparent = false
+cost = "medium"
+
+[defaults]
+palette = "neon-noir"
+bloom = 0.85
+vignette = 0.4
+grain = 0.02
+chromatic_aberration = 0.25
+
+[[param]]
+id = "speed"
+label = "Speed"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+step = 0.05
+description = "How fast you travel (it still follows the music's energy)"
+
+[[param]]
+id = "twist"
+label = "Twist"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How much the tunnel bends and rolls"
+
+[[param]]
+id = "rings"
+label = "Ring density"
+kind = "float"
+default = 1.0
+min = 0.5
+max = 2.0
+step = 0.05
+description = "How close together the spectrum rings are"
+
+# Travelled distance and smoothed audio (one texel).
+[[buffer]]
+id = "travel"
+size = [1, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "travel"
+fragment = "travel.frag"
+target = "travel"
+inputs = ["travel"]
+
+[[pass]]
+name = "tunnel"
+fragment = "main.frag"
+inputs = ["travel"]

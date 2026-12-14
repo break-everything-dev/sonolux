@@ -1,0 +1,26 @@
+# Sonolux visualizer daemon (systemd user unit).
+#
+# Installed by `sonolux service install`, which replaces @SONOLUX_BIN@ with
+# the absolute path of the sonolux binary. Packagers can install it to
+# /usr/lib/systemd/user/ with the path filled in.
+[Unit]
+Description=Sonolux music visualizer
+Documentation=man:sonolux(1) https://github.com/break-everything-dev/sonolux
+# Needs a graphical session (WAYLAND_DISPLAY / DISPLAY in the user manager's
+# environment) and stops with it.
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=@SONOLUX_BIN@ daemon
+ExecReload=@SONOLUX_BIN@ reload
+Restart=on-failure
+RestartSec=3
+# Exit status 4 means "another daemon is already running": don't retry.
+RestartPreventExitStatus=4
+# A visualizer should never make the desktop feel slower.
+Nice=5
+
+[Install]
+WantedBy=graphical-session.target

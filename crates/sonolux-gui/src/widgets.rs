@@ -14,10 +14,20 @@ use crate::theme::{fade, font, lerp_color, radius, space, Tokens};
 /// Draw a focus ring around `rect` if `response` has keyboard focus.
 pub fn focus_ring(ui: &Ui, response: &Response, rect: Rect, corner: f32, tokens: &Tokens) {
     if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect.expand(2.5),
-            corner + 2.5,
-            Stroke::new(2.0_f32, tokens.violet),
+        // A plain high-contrast double ring (text colour on a background
+        // gap), so keyboard focus never looks like the colourful "Playing"
+        // outline.
+        let painter = ui.painter();
+        painter.rect_stroke(
+            rect.expand(2.0),
+            corner + 2.0,
+            Stroke::new(2.0_f32, tokens.bg),
+            StrokeKind::Outside,
+        );
+        painter.rect_stroke(
+            rect.expand(4.0),
+            corner + 4.0,
+            Stroke::new(2.0_f32, tokens.text),
             StrokeKind::Outside,
         );
     }
@@ -237,9 +247,9 @@ pub fn badge(ui: &mut Ui, text: &str, color: Color32, tokens: &Tokens) -> Respon
 pub fn cost_dots(ui: &mut Ui, tokens: &Tokens, cost: sonolux_core::preset::Cost) -> Response {
     use sonolux_core::preset::Cost;
     let (filled, label) = match cost {
-        Cost::Low => (1, "Light on the GPU"),
-        Cost::Medium => (2, "Moderate GPU use"),
-        Cost::High => (3, "Heavy on the GPU: consider a lower render scale"),
+        Cost::Low => (1, "GPU cost: low. Light on the GPU"),
+        Cost::Medium => (2, "GPU cost: medium. Moderate GPU use"),
+        Cost::High => (3, "GPU cost: high. Consider a lower render scale"),
     };
     let (rect, response) = ui.allocate_exact_size(vec2(26.0, 22.0), Sense::hover());
     for i in 0..3 {

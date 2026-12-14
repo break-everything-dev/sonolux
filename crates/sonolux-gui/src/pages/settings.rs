@@ -49,7 +49,7 @@ impl SonoluxApp {
         page_header(ui, tokens, "Settings", &status, |ui| {
             if let Some(path) = &path {
                 if widgets::button(ui, tokens, Kind::Quiet, Some(Icon::External), "Open config file")
-                    .on_hover_text(path.display().to_string())
+                    .on_hover_text(tilde(path))
                     .clicked()
                 {
                     system::open_path(path);
@@ -458,10 +458,10 @@ fn playlist_card(ui: &mut Ui, tokens: &Tokens, cfg: &mut Config) -> bool {
 
 /// Show `$HOME/...` paths as `~/...`.
 fn tilde(path: &std::path::Path) -> String {
-    let text = path.display().to_string();
-    match std::env::var("HOME") {
-        Ok(home) if !home.is_empty() && text.starts_with(&home) => format!("~{}", &text[home.len()..]),
-        _ => text,
+    let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(std::path::PathBuf::from);
+    match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
     }
 }
 

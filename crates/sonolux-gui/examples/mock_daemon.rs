@@ -62,16 +62,12 @@ fn main() -> std::io::Result<()> {
         .and_then(|s| s.parse::<f32>().ok());
 
     let library = PresetLibrary::builtin();
-    let palettes: Vec<PaletteInfo> = library
-        .palettes()
-        .map(|p| PaletteInfo {
-            id: p.id.clone(),
-            name: p.name.clone(),
-            swatch: (0..8).map(|i| p.sample(i as f32 / 7.0).to_hex()).collect(),
-        })
-        .collect();
+    let palettes: Vec<PaletteInfo> = library.palettes().map(PaletteInfo::from_palette).collect();
     let mut presets: Vec<PresetInfo> = library.iter().map(|p| PresetInfo::from_preset(p)).collect();
-    for fake in fake_presets() {
+    // The fakes only stand in when there are no real presets, so screenshots
+    // show the real gallery (and its real count).
+    let fakes = if presets.is_empty() { fake_presets() } else { Vec::new() };
+    for fake in fakes {
         if !presets.iter().any(|p| p.id == fake.id) {
             presets.push(fake);
         }

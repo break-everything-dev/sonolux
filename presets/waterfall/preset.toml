@@ -1,0 +1,55 @@
+id = "waterfall"
+name = "Waterfall"
+description = "A scrolling spectrogram laid out as a glowing plane that recedes into the distance, coloured like heat."
+category = "classic"
+tags = ["spectrum", "spectrogram", "history", "desktop"]
+transparent = true
+cost = "low"
+
+[defaults]
+palette = "magma"
+bloom = 0.55
+
+[[param]]
+id = "intensity"
+label = "Intensity"
+kind = "float"
+default = 1.0
+min = 0.3
+max = 3.0
+step = 0.05
+description = "Brightness of the spectrogram"
+
+[[param]]
+id = "tilt"
+label = "Perspective"
+kind = "float"
+default = 0.8
+min = 0.0
+max = 1.0
+step = 0.05
+description = "0 = flat scrolling waterfall, 1 = steep perspective"
+
+[[param]]
+id = "height"
+label = "Height"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 1.0
+step = 0.01
+description = "How much of the surface the plane covers, from the bottom"
+
+[[param]]
+id = "relief"
+label = "Relief"
+kind = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+step = 0.05
+description = "Light the spectrogram as if it were a landscape"
+
+[[pass]]
+name = "waterfall"
+fragment = "waterfall.frag"

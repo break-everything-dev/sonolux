@@ -32,23 +32,29 @@ vec4 sampleCubic(vec2 uv) {
 void main() {
     vec2 g = gridUv(vUv, uAspect);
     vec2 texel = 1.0 / vec2(textureSize(surface, 0));
+    // Slopes and curvature from a blurred surface: the four neighbour reads
+    // sit two texels away and are averaged into the slope as well, so the
+    // caustics follow the waves rather than single-texel noise.
     vec4 s = sampleCubic(g);
-    vec2 slope = s.ba;
-    // Curvature from the slopes' divergence (one texel apart).
-    float curv = (sampleCubic(g + vec2(texel.x, 0.0)).b - sampleCubic(g - vec2(texel.x, 0.0)).b
-        + sampleCubic(g + vec2(0.0, texel.y)).a - sampleCubic(g - vec2(0.0, texel.y)).a) * 0.5;
+    vec4 sx1 = sampleCubic(g + vec2(2.0 * texel.x, 0.0));
+    vec4 sx0 = sampleCubic(g - vec2(2.0 * texel.x, 0.0));
+    vec4 sy1 = sampleCubic(g + vec2(0.0, 2.0 * texel.y));
+    vec4 sy0 = sampleCubic(g - vec2(0.0, 2.0 * texel.y));
+    vec2 slope = 0.5 * s.ba + 0.125 * (sx1.ba + sx0.ba + sy1.ba + sy0.ba);
+    float curv = (sx1.b - sx0.b + sy1.a - sy0.a) * 0.25;
     float alive = 1.0 - uSilence;
     vec2 p = centered(vUv);
 
     // Pool floor, refracted: soft stony pattern in the palette's deep tones.
     vec2 fp = p - slope * 1.6;
-    float stone = 0.5 + 0.5 * noise(fp * 5.0) * 0.7 + 0.15 * noise(fp * 13.0);
+    float stone = 0.5 + 0.35 * noise(fp * 5.0) + 0.08 * noise(fp * 11.0);
     vec3 floorCol = mix(palette(0.14), palette(0.34), stone);
 
     // Caustics: light focuses under crests, spreads under troughs.
     float focus = clamp(1.0 - curv * 9.0, 0.0, 3.0);
     focus *= focus;
-    vec3 light = palette(clamp(0.72 + 0.2 * uMid, 0.0, 1.0));
+    // Caustic light from the palette's top 20 %, shifted by the mids.
+    vec3 light = palette(clamp(0.8 + 0.2 * uMid, 0.0, 1.0));
     float level = mix(0.25, 0.55 + 0.45 * uEnergy, alive);
     vec3 col = floorCol * (0.5 + 0.6 * focus * level) + light * max(focus - 1.0, 0.0) * 0.35 * level;
 
@@ -65,6 +71,14 @@ void main() {
     float disc = smoothstep(0.075, 0.06, dm);
     float halo = exp(-dm * dm * 18.0) * 0.35;
     col += moonCol * (disc * 1.3 + halo) * p_moon;
+
+    // Moonlight glints on the ring crests: a tight specular highlight from
+    // the moon's direction, so drops sparkle as their rings spread.
+    vec3 n = normalize(vec3(-slope * 14.0, 1.0));
+    vec3 toMoon = normalize(vec3(moon - p, 1.2));
+    vec3 hv = normalize(toMoon + vec3(0.0, 0.0, 1.0));
+    float glint = pow(max(dot(n, hv), 0.0), 160.0) * smoothstep(0.03, 0.08, length(slope));
+    col += mix(palette(0.95), vec3(1.0), 0.3) * glint * (0.6 + 0.8 * uTreble) * mix(1.0, 0.4, uSilence) * p_moon;
 
     fragColor = vec4(col, 1.0);
 }

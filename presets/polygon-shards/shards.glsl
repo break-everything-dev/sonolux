@@ -46,11 +46,17 @@ vec4 psShade(vec3 n, float h, float sep, float glint) {
     vec3 H = normalize(L + V);
     float spec = pow(max(dot(n, H), 0.0), 28.0);
     vec3 base = palette(clamp(0.42 + 0.38 * h + 0.08 * uMid, 0.0, 1.0));
-    vec3 col = base * (0.18 + 0.75 * diff) + palette(0.9) * fres * 0.5
+    // Unlit sides take a palette tint (not a dark grey), so the glass stays
+    // coloured over light wallpapers.
+    vec3 col = palette(0.6) * 0.35 + base * 0.75 * diff + palette(0.9) * fres * 0.5
              + vec3(1.0) * (spec * 1.1 + glint);
     float a = front ? 0.42 : 0.14;
     col *= front ? 1.0 : 0.45;
     // Shards glow a little brighter while they are apart.
     col *= 1.0 + 0.35 * sep;
+    // On the desktop, dim facets are clearer glass: they tint the wallpaper
+    // lightly instead of greying it.
+    float light = max(col.r, max(col.g, col.b));
+    a *= mix(1.0, clamp(0.3 + 1.4 * light, 0.0, 1.0), uTransparent);
     return vec4(col * a, a);
 }

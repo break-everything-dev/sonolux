@@ -334,3 +334,33 @@ fn config_commands_work_without_a_daemon() {
     assert!(!sb.run(&["config", "check"]).status.success());
     assert!(sb.ok(&["config", "show", "--default"]).contains("[[instance]]"));
 }
+
+#[test]
+fn errors_listings_and_bad_configs_without_a_daemon() {
+    let sb = Sandbox::new("offline");
+    // Presets and palettes come from the local library (user presets included).
+    let presets = sb.json(&["list", "presets"]);
+    let ids: Vec<&str> = presets.as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+    assert!(ids.contains(&"alpha") && ids.contains(&"bars"), "{ids:?}");
+    assert!(sb.ok(&["list", "palettes"]).contains("aurora"));
+
+    // --json errors are JSON on stdout, with the usual exit status.
+    let out = sb.run(&["--json", "status"]);
+    assert_eq!(out.status.code(), Some(3));
+    let err: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(err["error"]["kind"], "not_running");
+    assert_eq!(sb.run(&["list", "instances"]).status.code(), Some(3));
+
+    // A broken config: `config check` lists every problem (as JSON too), and
+    // the daemon refuses to start instead of running with the defaults.
+    let cfg = sb.root.join("config/sonolux/config.toml");
+    std::fs::write(&cfg, "[render]\nfps = 0\ntransition_secs = nan\n").unwrap();
+    let out = sb.run(&["--json", "config", "check"]);
+    assert_eq!(out.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["errors"].as_array().unwrap().len(), 2, "{report}");
+    let out = sb.run(&["daemon", "--headless"]);
+    assert_eq!(out.status.code(), Some(5));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("render.fps"));
+    assert!(!sb.socket.exists());
+}

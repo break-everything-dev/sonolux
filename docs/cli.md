@@ -22,7 +22,7 @@ Commands fall into three groups:
 
 ## Control commands
 
-These need the daemon: start it with `sonolux service enable` (now and at every login) or `sonolux daemon`. If it is not running, they say so and exit with code 3.
+These need the daemon: start it with `sonolux service enable` (now and at every login) or `sonolux daemon`. If it is not running, they say so and exit with code 3. (`sonolux list presets`, `list palettes` and `list outputs` also work without it.) With `--json`, errors are printed on standard output too, as `{"error": {"kind": "...", "message": "..."}}`, with the same exit code.
 
 ### Switching visualizations
 

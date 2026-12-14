@@ -866,14 +866,7 @@ impl AppState {
     }
 
     fn palettes(&self) -> Vec<PaletteInfo> {
-        self.library
-            .palettes()
-            .map(|p| PaletteInfo {
-                id: p.id.clone(),
-                name: p.name.clone(),
-                swatch: (0..8).map(|i| p.sample(i as f32 / 7.0).to_hex()).collect(),
-            })
-            .collect()
+        self.library.palettes().map(PaletteInfo::from_palette).collect()
     }
 
     fn instance_statuses(&self) -> Vec<InstanceStatus> {

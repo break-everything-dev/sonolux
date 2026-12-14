@@ -44,6 +44,18 @@ pub fn run(global: &GlobalArgs, action: &ConfigAction) -> Result<()> {
         }
         ConfigAction::Check => {
             let report = check(&path)?;
+            if global.json {
+                let json = serde_json::json!({
+                    "path": path,
+                    "exists": report.exists,
+                    "valid": report.is_ok(),
+                    "errors": report.errors,
+                    "warnings": report.warnings,
+                });
+                println!("{}", serde_json::to_string_pretty(&json)?);
+                // The report says it all; exit 1 without a second JSON document.
+                return if report.is_ok() { Ok(()) } else { Err(super::ExitError::new(1, "").into()) };
+            }
             print_report(&path, &report, global.quiet);
             if report.is_ok() {
                 Ok(())

@@ -64,7 +64,10 @@ vec4 petalRing(vec2 p, float R, int k, float level, out float dist) {
         hw = min(hw, 0.92 * q.x * sin(0.5 * sector));
         d = abs(q.y) - hw;
     }
-    float fw = max(fwidth(d), 1e-3);
+    // Distances are in pixels with a gradient close to 1, so a fixed 1 px
+    // edge anti-aliases well and needs no derivatives (rings are skipped
+    // per pixel, so derivatives would sit in divergent control flow).
+    const float fw = 1.0;
     float lw = 0.5 * p_line * (k == 0 ? 1.15 : 1.0);
     float line = 1.0 - smoothstep(lw - 0.5 * fw, lw + 0.5 * fw, abs(d));
 
@@ -75,13 +78,11 @@ vec4 petalRing(vec2 p, float R, int k, float level, out float dist) {
         float hwi = 0.5 * w * pow(sin(PI * pow(ti, 0.8)), 0.85);
         hwi = min(hwi, 0.5 * q.x * sin(0.5 * sector));
         float di = abs(q.y) - hwi;
-        float fwi = max(fwidth(di), 1e-3);
-        inner = (1.0 - smoothstep(0.4 * lw - 0.5 * fwi, 0.4 * lw + 0.5 * fwi, abs(di))) * 0.55;
+        inner = (1.0 - smoothstep(0.4 * lw - 0.5, 0.4 * lw + 0.5, abs(di))) * 0.55;
     }
     float vein = 0.0;
     if (k < 3 && t > 0.08 && t < 0.7) {
-        float fv = max(fwidth(q.y), 1e-3);
-        vein = (1.0 - smoothstep(0.3 * lw, 0.3 * lw + fv, abs(q.y))) * 0.35 * smoothstep(0.7, 0.3, t);
+        vein = (1.0 - smoothstep(0.3 * lw, 0.3 * lw + 1.0, abs(q.y))) * 0.35 * smoothstep(0.7, 0.3, t);
     }
 
     float inside = (t > 0.0 && t < 1.0) ? 1.0 - smoothstep(-0.5 * fw, 0.5 * fw, d) : 0.0;
@@ -118,7 +119,17 @@ void main() {
         T *= 1.0 - max(disc, ring) * 0.9;
     }
 
+    // Radial span of each ring (base radius .. longest possible petal, in
+    // units of R) plus a margin for lines and glow: rings that can't reach
+    // this pixel are skipped.
+    float spanLo[LAYERS] = float[](0.20, 0.15, 0.11, 0.075, 0.045);
+    float spanHi[LAYERS] = float[](0.20 + 0.56 * 1.32, 0.15 + 0.42 * 1.32, 0.11 + 0.31 * 1.32,
+        0.075 + 0.21 * 1.32, 0.045 + 0.13 * 1.32);
+    float margin = 12.0 + p_line;
     for (int k = LAYERS - 1; k >= 0; k--) {
+        if (r < spanLo[k] * R - margin || r > spanHi[k] * R + margin) {
+            continue;
+        }
         float level = ringLevel(k);
         float dist;
         vec4 c = petalRing(p, R, k, level, dist);

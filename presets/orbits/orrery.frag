@@ -18,8 +18,8 @@ vec4 planet(int k, vec2 s, vec3 v, vec2 ps, float rad, vec3 sunV, float level) {
         return vec4(0.0);   // beyond halo and rim: most pixels stop here
     }
     float cover = clamp((rad - dist) / px + 0.5, 0.0, 1.0);
-    // Dark rim just outside the disc keeps it readable on bright desktops.
-    float rim = smoothstep(rad + 3.0 * px, rad, dist) * 0.35;
+    // Faint dark rim just outside the disc keeps it readable on bright desktops.
+    float rim = smoothstep(rad + 2.0 * px, rad, dist) * 0.15;
     // Soft halo that swells with the planet's band.
     float halo = glowFalloff(max(dist - rad, 0.0), rad * 0.6) * smoothstep(rad * 4.0, rad, dist) * (0.08 + 0.45 * level);
     if (cover <= 0.0) {
@@ -32,20 +32,24 @@ vec4 planet(int k, vec2 s, vec3 v, vec2 ps, float rad, vec3 sunV, float level) {
     vec3 L = normalize(sunV - v);
     float lit = dot(n, L);
     float day = smoothstep(-0.15, 0.25, lit);
-    float t = 0.5 + 0.45 * fract(float(k) * 0.618 + 0.13);
-    vec3 albedo = palette(t);
+    vec3 albedo = palette(orbHue(k));
     // Soft banding on the giants.
     if (k >= 5) {
         albedo *= 0.85 + 0.15 * sin(q.y * 14.0 + float(k));
     }
     // Sunlight plus a soft fill from the viewer, so night sides read as
     // dusky globes rather than holes.
-    float fill = 0.22 + 0.18 * zz;
+    float fill = 0.3 + 0.18 * zz;
     vec3 col = albedo * (fill + 1.0 * day * max(lit, 0.0) + 0.2 * day);
-    // Atmosphere rim on the lit side, brighter with the band.
-    float fres = pow(1.0 - zz, 3.0);
-    col += palette(0.85) * fres * day * (0.3 + 0.8 * level);
-    return vec4(col * cover, cover);
+    // Emissive atmosphere rim all round (brighter on the lit side and with
+    // the band): the disc's outline glows even on the night side.
+    float fres = pow(1.0 - zz, 2.5);
+    col += mix(albedo, palette(0.9), 0.5) * fres * (0.35 + 0.5 * day) * (0.6 + 0.8 * level);
+    // On the desktop the planet's alpha follows its light: the night side
+    // lets the wallpaper through instead of making a black dot.
+    float light = max(col.r, max(col.g, col.b));
+    float a = cover * mix(1.0, clamp(light * light * 2.2, 0.0, 1.0), uTransparent);
+    return vec4(min(col, vec3(1.0)) * a, a);
 }
 
 void main() {
@@ -64,10 +68,10 @@ void main() {
 
     // Beat ripple: a faint ring that runs out across the plane.
     float R = since * 1.3;
-    float ripple = exp(-pow((rho - R) / 0.035, 2.0)) * exp(-since * 2.5) * smoothstep(0.0, 0.05, since);
-    ripple *= smoothstep(0.1, 0.25, rho) * (0.4 + uBass) * alive;
-    planeCol += palette(0.7) * ripple * 0.35;
-    planeA += ripple * 0.25;
+    float ripple = exp(-pow((rho - R) / 0.045, 2.0)) * exp(-since * 2.2) * smoothstep(0.0, 0.05, since);
+    ripple *= smoothstep(0.1, 0.25, rho) * (0.5 + uBass) * alive;
+    planeCol += palette(0.85) * ripple * 0.6;
+    planeA += ripple * 0.45;
 
     for (int k = 0; k < ORB_N; k++) {
         vec4 st = orbState(k);
@@ -78,7 +82,7 @@ void main() {
         }
         // Faint orbit circle (brightens as the beat ripple passes).
         float boost = 1.0 + 3.0 * exp(-pow((r - R) / 0.05, 2.0)) * exp(-since * 2.5);
-        float line = clamp(0.9 - dpx, 0.0, 1.0) * 0.22 * p_lines * boost * alive;
+        float line = clamp(0.9 - dpx, 0.0, 1.0) * 0.33 * p_lines * boost * alive;
         // Trail: an arc behind the planet, fading and thinning with age.
         float level = st.b;
         float omega = 0.11 * pow(r, -1.5) * (0.35 + 1.4 * level);
@@ -91,7 +95,7 @@ void main() {
             float w = mix(0.5, 0.9 + 2.5 * orbSize(k, level) / px * 0.25, f * f);
             trail = clamp(w - dpx + 0.5, 0.0, 1.0) * f * f * (0.55 + 0.45 * level) * alive;
         }
-        vec3 c = palette(0.55 + 0.4 * fract(float(k) * 0.618 + 0.13));
+        vec3 c = palette(orbHue(k));
         planeCol += c * (line + trail * 1.1);
         planeA += line * 0.8 + trail * 0.9;
     }
@@ -119,7 +123,7 @@ void main() {
     float limb = sqrt(max(1.0 - (sd * sd) / (sunR * sunR), 0.0));
     vec3 sunCol = mix(palette(0.75), vec3(1.0, 0.98, 0.92), 0.35 + 0.4 * limb) * (0.9 + 0.6 * limb);
     float corona = glowFalloff(max(sd - sunR, 0.0), sunR * (0.5 + 0.6 * uBass + pulse * 2.0));
-    corona *= smoothstep(sunR * 9.0, sunR, sd) * (0.35 + 0.4 * uBass + 0.5 * pulse) * alive;
+    corona *= smoothstep(sunR * 9.0, sunR, sd) * (0.35 + 0.6 * uBass + 0.5 * pulse) * alive;
     vec4 sunLayer = vec4(sunCol * sunCover, sunCover);
     vec4 coronaLayer = vec4(palette(0.8) * corona, corona * 0.8);
 

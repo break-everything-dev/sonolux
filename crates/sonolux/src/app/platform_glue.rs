@@ -21,13 +21,15 @@ use sonolux_platform::{
     detect_environment, list_outputs, AppHandler, BackendChoice, DrawResult, Key, PlatformOptions,
     PlatformProxy, Size, SurfaceContext, SurfaceId, SurfaceSpec,
 };
-use sonolux_render::{ErrorThrottle, FrameInfo, PaletteSelector, RenderSettings, Renderer, Transition};
+use sonolux_render::{ErrorThrottle, FrameInfo, RenderSettings, Renderer, Transition};
 
 use super::audio::AudioInput;
 use super::events::EventBus;
 use super::instance::{Serials, TransitionKind};
 use super::state::{load_library, AppState, Host, HostError, KeyAction, StateOptions};
-use super::{handle_event, signals, user_preset_dirs, watch, AppEvent, EventSink, LaunchOptions};
+use super::{
+    handle_event, palette_selector, signals, user_preset_dirs, watch, AppEvent, EventSink, LaunchOptions,
+};
 use crate::accent;
 
 /// The windowing side of [`AppState`]: creates and destroys surfaces.
@@ -159,14 +161,6 @@ struct Glue {
     sensitivity_serial: u64,
     /// Why the requested instance could not start (`sonolux run`).
     start_error: Rc<RefCell<Option<String>>>,
-}
-
-/// The renderer's palette for a selector string, with the real desktop accent.
-fn palette_selector(palette: &str, accent: Option<Rgb>) -> PaletteSelector {
-    match (PaletteSelector::from_config_str(palette), accent) {
-        (PaletteSelector::Accent(_), Some(rgb)) if palette.trim() == "accent" => PaletteSelector::Accent(rgb),
-        (selector, _) => selector,
-    }
 }
 
 /// Log a render failure once, then at most once a minute with a repeat

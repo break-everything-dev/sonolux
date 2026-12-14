@@ -45,7 +45,7 @@ $ sonolux param speed 1.5          # a parameter of the current visualization
 desktop: aurora speed=1.5 brightness=1 curtains=3 scenery=true
 $ sonolux param scenery false      # switches take true/false
 $ sonolux param tint '#ff8800'     # colours are hex
-$ sonolux palette ocean            # colour palette: an id, or preset | auto | accent
+$ sonolux palette ocean            # colour palette: an id, preset | auto | accent, or '#ff8800'
 desktop: palette ocean
 $ sonolux opacity 0.5              # desktop layers only: 0 invisible .. 1 opaque
 desktop: opacity 0.50

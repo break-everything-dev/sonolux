@@ -17,8 +17,9 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde::Serialize;
 use sonolux_audio::{Analyzer, SyntheticSong};
 use sonolux_core::config::Config;
+use sonolux_core::palette::PaletteChoice;
 use sonolux_core::preset::PresetLibrary;
-use sonolux_render::{FrameInfo, OfflineRenderer, PaletteSelector, RenderSettings, RgbaImage, Transition};
+use sonolux_render::{FrameInfo, OfflineRenderer, RenderSettings, RgbaImage, Transition};
 
 use super::{config_path, find_in_path, pretty_path};
 use crate::cli::{GlobalArgs, RenderArgs};
@@ -538,14 +539,13 @@ pub fn run(global: &GlobalArgs, args: &RenderArgs) -> Result<()> {
     let mut settings = RenderSettings::from_config(&config);
     settings.seed = Some(SEED);
     if let Some(p) = &args.palette {
-        let builtin = matches!(p.as_str(), "preset" | "auto" | "accent") || p.starts_with('#');
-        if !builtin && library.palette(p).is_none() {
-            bail!("unknown palette {p:?}; see `sonolux list palettes`");
-        }
-        settings.palette = match (p.as_str(), crate::accent::read_with_timeout()) {
-            ("accent", Some((rgb, _))) => PaletteSelector::Accent(rgb),
-            _ => PaletteSelector::from_config_str(p),
+        let choice = p.parse::<PaletteChoice>().map_err(|e| anyhow!("--palette: {e}"))?;
+        choice.check(&library).map_err(|e| anyhow!("--palette: {e}"))?;
+        let accent = match choice {
+            PaletteChoice::Accent => crate::accent::read_with_timeout().map(|(rgb, _)| rgb),
+            _ => None,
         };
+        settings.palette = crate::app::palette_selector(p, accent);
     }
     let renderer = OfflineRenderer::new(size.0, size.1, library.clone(), settings)
         .map_err(|e| anyhow!("cannot create a headless OpenGL context: {e}"))?;

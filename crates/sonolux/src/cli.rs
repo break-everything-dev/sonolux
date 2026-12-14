@@ -130,9 +130,10 @@ pub enum Command {
     /// Change the colour palette.
     #[command(after_help = "Values:\n  preset   the visualization's own palette\n  \
                             auto     slowly cycle through palettes\n  accent   follow the desktop accent colour\n  \
+                            #rrggbb  a palette made from one colour, e.g. '#ff8800'\n  \
                             <id>     a palette from `sonolux list palettes`")]
     Palette {
-        /// `preset`, `auto`, `accent` or a palette id.
+        /// `preset`, `auto`, `accent`, a colour like `#ff8800`, or a palette id.
         palette: String,
         #[command(flatten)]
         target: Target,
@@ -443,7 +444,7 @@ pub struct RenderArgs {
     /// Seconds rendered before each still frame so trails and simulations settle.
     #[arg(long, default_value_t = 1.5, value_name = "SECS")]
     pub warmup: f64,
-    /// Palette override (`preset`, `auto` or a palette id).
+    /// Palette override (`preset`, `auto`, `accent`, a colour like `#ff8800`, or a palette id).
     #[arg(long, value_name = "ID")]
     pub palette: Option<String>,
     /// Parameter override, e.g. --param speed=1.5 (repeatable).
@@ -532,25 +533,10 @@ pub fn parse_unit_interval(s: &str) -> Result<f32, String> {
         .ok_or_else(|| format!("expected a number from 0 to 1, got {s:?}"))
 }
 
-/// Parse a parameter value: booleans, integers, floats, otherwise text.
+/// Parse a parameter value with the shared parser ([`ParamValue`]'s `FromStr`):
+/// booleans, integers, finite floats, otherwise text such as `#ff8800`.
 pub fn parse_param_value(s: &str) -> Result<ParamValue, String> {
-    let t = s.trim();
-    if t.is_empty() {
-        return Err("empty value".into());
-    }
-    Ok(match t {
-        "true" | "on" | "yes" => ParamValue::Bool(true),
-        "false" | "off" | "no" => ParamValue::Bool(false),
-        _ => {
-            if let Ok(i) = t.parse::<i64>() {
-                ParamValue::Int(i)
-            } else if let Some(f) = t.parse::<f32>().ok().filter(|f| f.is_finite()) {
-                ParamValue::Float(f)
-            } else {
-                ParamValue::Text(t.to_owned())
-            }
-        }
-    })
+    s.parse()
 }
 
 /// Parse `name=value` for `--param`.

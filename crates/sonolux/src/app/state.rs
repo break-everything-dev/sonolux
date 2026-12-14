@@ -17,7 +17,7 @@ use sonolux_core::ipc::{
     AudioState, ErrorKind, Event, InstanceStatus, PaletteInfo, PresetInfo, Request, Response, StatusInfo,
 };
 use sonolux_core::output::OutputInfo;
-use sonolux_core::palette::Rgb;
+use sonolux_core::palette::{PaletteChoice, Rgb};
 use sonolux_core::preset::{ParamValue, PresetLibrary};
 
 use super::events::EventBus;
@@ -202,7 +202,8 @@ impl AppState {
 
     /// True if anything shows the accent palette (so the accent is worth watching).
     pub fn uses_accent(&self) -> bool {
-        self.config.render.palette == "accent" || self.instances().any(|i| i.palette() == "accent")
+        let is_accent = |p: &str| p.parse::<PaletteChoice>() == Ok(PaletteChoice::Accent);
+        is_accent(&self.config.render.palette) || self.instances().any(|i| is_accent(i.palette()))
     }
 
     /// A new desktop accent colour: instances showing it re-apply their palette.
@@ -212,7 +213,7 @@ impl AppState {
         }
         self.accent = Some(rgb);
         for (inst, _) in &mut self.instances {
-            if inst.palette() == "accent" {
+            if inst.palette().parse::<PaletteChoice>() == Ok(PaletteChoice::Accent) {
                 inst.set_palette("accent");
             }
         }
@@ -681,17 +682,19 @@ impl AppState {
             Request::Random { instance } => self.handle_switch(&instance, Instance::random),
             Request::SetParam { instance, name, value } => self.set_param(&instance, &name, &value),
             Request::SetPalette { instance, palette } => {
-                let builtin = matches!(palette.as_str(), "preset" | "auto" | "accent");
-                if !builtin && self.library.palette(&palette).is_none() {
-                    return error(
-                        ErrorKind::NotFound,
-                        format!("unknown palette {palette:?}; use preset, auto, accent or see `sonolux list palettes`"),
-                    );
+                let choice = match palette.parse::<PaletteChoice>() {
+                    Ok(c) => c,
+                    Err(e) => return error(ErrorKind::InvalidArgument, e),
+                };
+                if let Err(e) = choice.check(&self.library) {
+                    return error(ErrorKind::NotFound, e);
                 }
                 let targets = match self.targets(&instance) {
                     Ok(t) => t,
                     Err(e) => return error(e.kind, e.message),
                 };
+                // Store the canonical spelling ("#FF8800 " becomes "#ff8800").
+                let palette = choice.to_string();
                 for idx in targets {
                     self.instances[idx].0.set_palette(&palette);
                 }
@@ -1070,6 +1073,16 @@ pub(crate) mod tests {
         assert!(matches!(
             state.handle(Request::SetPalette { instance: None, palette: "nope".into() }, &mut host),
             Response::Error { kind: ErrorKind::NotFound, .. }
+        ));
+        // Colours work over IPC exactly as in the config and `render --palette`.
+        assert_eq!(
+            state.handle(Request::SetPalette { instance: None, palette: "#FF8800".into() }, &mut host),
+            Response::Ok
+        );
+        assert_eq!(state.instance("desktop").unwrap().palette(), "#ff8800");
+        assert!(matches!(
+            state.handle(Request::SetPalette { instance: None, palette: "#ff88".into() }, &mut host),
+            Response::Error { kind: ErrorKind::InvalidArgument, .. }
         ));
         assert!(matches!(
             state.handle(Request::SetOpacity { instance: None, opacity: 2.0 }, &mut host),

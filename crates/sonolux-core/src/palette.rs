@@ -196,7 +196,8 @@ impl std::str::FromStr for PaletteChoice {
                 Self::Named(id.to_owned())
             }
             other => {
-                let shown: String = other.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect();
+                let shown: String =
+                    other.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect();
                 return Err(format!(
                     "{shown:?} is not a palette; use preset, auto, accent, a colour like \"#ff8800\" \
                      or a palette id"

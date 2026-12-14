@@ -71,6 +71,11 @@ if [ -z "$prefix" ]; then
     prefix=$HOME/.local
 fi
 case $prefix in /*) ;; *) die "the prefix must be an absolute path (got '$prefix')" ;; esac
+# The prefix ends up in sed replacements, launchers and the systemd unit:
+# accept only plain path characters rather than escaping for each of them.
+case $prefix in
+    *[!A-Za-z0-9._/+-]*) die "the prefix may only contain letters, digits and . _ / + - (got '$prefix')" ;;
+esac
 case $destdir in '' | /*) ;; *) die "the destdir must be an absolute path (got '$destdir')" ;; esac
 prefix=${prefix%/}
 [ -n "$prefix" ] || die "refusing to install into /; use --prefix /usr"
@@ -153,10 +158,16 @@ target=${CARGO_TARGET_DIR:-$root/target}
 if [ "$build" -eq 1 ]; then
     command -v cargo >/dev/null 2>&1 || die "cargo not found; install Rust (https://rustup.rs) or use --no-build"
     say "Building release binaries (this takes a few minutes the first time)..."
+    # Panic locations embed source paths: map the checkout and Cargo's and
+    # rustup's directories to neutral names so binaries do not reveal the
+    # build machine's user or layout.
+    remap="--remap-path-prefix=$root=sonolux --remap-path-prefix=${CARGO_HOME:-${HOME:-/nonexistent}/.cargo}=cargo"
+    remap="$remap --remap-path-prefix=${RUSTUP_HOME:-${HOME:-/nonexistent}/.rustup}=rustup"
     if [ "$dry" -eq 1 ]; then
-        say "would run: cargo build --release --locked -p sonolux -p sonolux-gui"
+        say "would run: RUSTFLAGS='$remap' cargo build --release --locked -p sonolux -p sonolux-gui"
     else
-        (cd "$root" && cargo build --release --locked -p sonolux -p sonolux-gui)
+        (cd "$root" && RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$remap" \
+            cargo build --release --locked -p sonolux -p sonolux-gui)
     fi
 fi
 

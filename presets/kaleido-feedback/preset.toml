@@ -5,6 +5,7 @@ category = "retro"
 tags = ["feedback", "kaleidoscope", "geometric", "energetic", "colourful", "full-screen"]
 transparent = false
 cost = "medium"
+thumbnail_time = 14.0
 
 [defaults]
 palette = "spectrum"

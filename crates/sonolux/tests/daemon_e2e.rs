@@ -1,0 +1,292 @@
+//! End-to-end: a headless daemon driven through the real `sonolux` CLI.
+//!
+//! Everything runs in a private temporary XDG environment with its own
+//! socket and test presets, so it neither needs a display nor touches the
+//! user's setup.
+#![allow(clippy::unwrap_used)] // test helpers: a panic is the right failure
+
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use sonolux_core::ipc::{Client, Event, Request, Response};
+
+const BIN: &str = env!("CARGO_BIN_EXE_sonolux");
+
+struct Sandbox {
+    root: PathBuf,
+    socket: PathBuf,
+}
+
+impl Sandbox {
+    fn new(tag: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("sonolux-e2e-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["config/sonolux", "data/sonolux/presets", "cache", "runtime"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for (id, transparent) in [("alpha", true), ("beta", true), ("gamma", false)] {
+            let dir = root.join("data/sonolux/presets").join(id);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("preset.toml"),
+                format!(
+                    "id = \"{id}\"\nname = \"Test {id}\"\ndescription = \"e2e\"\ntransparent = {transparent}\n\
+                     [[param]]\nid = \"speed\"\nlabel = \"Speed\"\nkind = \"float\"\ndefault = 1.0\nmin = 0.0\nmax = 4.0\n\
+                     [[pass]]\nfragment = \"main.frag\"\n"
+                ),
+            )
+            .unwrap();
+            std::fs::write(dir.join("main.frag"), "void main() { fragColor = vec4(0.0); }\n").unwrap();
+        }
+        // Only our test presets rotate, in a fixed order.
+        std::fs::write(
+            root.join("config/sonolux/config.toml"),
+            "[playlist]\npresets = [\"alpha\", \"beta\", \"gamma\"]\nshuffle = false\n",
+        )
+        .unwrap();
+        let socket = root.join("runtime/sonolux/sonolux.sock");
+        Self { root, socket }
+    }
+
+    fn command(&self) -> Command {
+        let mut cmd = Command::new(BIN);
+        cmd.env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", &self.root)
+            .env("XDG_CONFIG_HOME", self.root.join("config"))
+            .env("XDG_DATA_HOME", self.root.join("data"))
+            .env("XDG_CACHE_HOME", self.root.join("cache"))
+            .env("XDG_RUNTIME_DIR", self.root.join("runtime"))
+            .env("SONOLUX_SOCKET", &self.socket)
+            .env("RUST_LOG", "sonolux=debug");
+        cmd
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        let out = self.command().args(args).output().unwrap();
+        eprintln!(
+            "$ sonolux {}\n{}{}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let out = self.run(args);
+        assert!(out.status.success(), "sonolux {args:?} failed: {:?}", out.status);
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    fn json(&self, args: &[&str]) -> serde_json::Value {
+        let mut all = args.to_vec();
+        all.push("--json");
+        serde_json::from_str(&self.ok(&all)).unwrap()
+    }
+
+    fn start_daemon(&self) -> Child {
+        let child = self.command().args(["daemon", "--headless"]).stderr(Stdio::piped()).spawn().unwrap();
+        wait_for(|| Client::connect(&self.socket).is_ok(), "daemon socket");
+        child
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn wait_for(mut cond: impl FnMut() -> bool, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !cond() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn wait_exit(child: &mut Child) -> std::process::ExitStatus {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("daemon did not exit");
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn current_preset(sb: &Sandbox) -> String {
+    let st = sb.json(&["status"]);
+    st["instances"][0]["preset"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn control_commands_against_a_headless_daemon() {
+    let sb = Sandbox::new("control");
+
+    // Not running yet: friendly message and exit status 3.
+    let out = sb.run(&["next"]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("sonolux daemon"));
+
+    let mut daemon = sb.start_daemon();
+    let mode = std::fs::metadata(sb.socket.parent().unwrap()).unwrap();
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777, 0o700);
+
+    // A second daemon refuses to start.
+    let second = sb.run(&["daemon", "--headless"]);
+    assert_eq!(second.status.code(), Some(4));
+    assert!(String::from_utf8_lossy(&second.stderr).contains("already running"));
+
+    // Status and listings.
+    let st = sb.json(&["status"]);
+    assert_eq!(st["platform"], "headless");
+    assert_eq!(st["instances"][0]["name"], "desktop");
+    assert_eq!(st["instances"][0]["preset"], "alpha");
+    let human = sb.ok(&["status"]);
+    assert!(human.contains("desktop") && human.contains("alpha"), "{human}");
+    let presets = sb.json(&["list", "presets"]);
+    let ids: Vec<&str> = presets.as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+    for id in ["alpha", "beta", "gamma"] {
+        assert!(ids.contains(&id), "{ids:?}");
+    }
+    assert!(sb.ok(&["list", "presets"]).contains("Test beta"));
+    assert!(sb.json(&["list", "outputs"]).as_array().unwrap().is_empty());
+
+    // Switching.
+    assert!(sb.ok(&["next"]).contains("desktop: Test beta (beta)"));
+    assert_eq!(current_preset(&sb), "beta");
+    sb.ok(&["prev"]);
+    assert_eq!(current_preset(&sb), "alpha");
+    sb.ok(&["set", "gamma", "--instance", "desktop"]);
+    assert_eq!(current_preset(&sb), "gamma");
+    let bad = sb.run(&["set", "nope"]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("unknown preset"));
+    assert_eq!(sb.run(&["next", "--instance", "ghost"]).status.code(), Some(1));
+
+    // Parameters, palette, opacity, pause.
+    assert!(sb.ok(&["param", "speed", "9"]).contains("speed=4"));
+    assert_eq!(sb.run(&["param", "warp", "1"]).status.code(), Some(1));
+    sb.ok(&["opacity", "0.5"]);
+    sb.ok(&["palette", "auto"]);
+    sb.ok(&["pause"]);
+    let st = sb.json(&["status"]);
+    assert_eq!(st["instances"][0]["paused"], true);
+    assert_eq!(st["instances"][0]["palette"], "auto");
+    assert_eq!(st["instances"][0]["opacity"], 0.5);
+    assert!(sb.ok(&["toggle"]).contains("playing"));
+
+    // Instances.
+    sb.ok(&["fullscreen", "--preset", "beta"]);
+    let inst = sb.json(&["list", "instances"]);
+    assert_eq!(inst.as_array().unwrap().len(), 2);
+    assert_eq!(inst[1]["name"], "fullscreen");
+    assert_eq!(inst[1]["mode"], "fullscreen");
+    sb.ok(&["stop", "fullscreen"]);
+    sb.ok(&["start", "extra", "--mode", "window", "--preset", "alpha"]);
+    assert!(sb.ok(&["list", "instances"]).contains("extra"));
+    sb.ok(&["stop", "--instance", "extra"]);
+
+    // Reload picks up config changes.
+    std::fs::write(
+        sb.root.join("config/sonolux/config.toml"),
+        "[playlist]\npresets = [\"beta\"]\nshuffle = false\n[render]\npalette = \"auto\"\n",
+    )
+    .unwrap();
+    sb.ok(&["reload"]);
+    sb.ok(&["next"]);
+    assert_eq!(current_preset(&sb), "beta");
+    std::fs::write(sb.root.join("config/sonolux/config.toml"), "[render]\nfps = 0\n").unwrap();
+    assert_eq!(sb.run(&["reload"]).status.code(), Some(1));
+
+    // Events: the CLI's `subscribe` prints the next preset change.
+    let mut sub = sb
+        .command()
+        .args(["subscribe", "--json", "--count", "1", "--timeout", "20"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while sub.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "subscribe never saw an event");
+        sb.ok(&["random"]);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let mut line = String::new();
+    BufReader::new(sub.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let event: Event = serde_json::from_str(&line).unwrap();
+    assert!(matches!(event, Event::PresetChanged { ref instance, .. } if instance == "desktop"), "{line}");
+
+    // A raw client also sees the shutdown event.
+    let mut watcher = Client::connect(&sb.socket).unwrap();
+    assert_eq!(watcher.request(Request::Subscribe { levels: false }).unwrap(), Response::Ok);
+
+    // Quit: the daemon exits cleanly and removes its socket.
+    assert!(sb.ok(&["quit"]).contains("stopped"));
+    assert!(!sb.socket.exists());
+    assert!(wait_exit(&mut daemon).success());
+    let mut saw_shutdown = false;
+    while let Ok(ev) = watcher.next_event(Some(Duration::from_secs(2))) {
+        saw_shutdown |= ev == Event::ShuttingDown;
+    }
+    assert!(saw_shutdown);
+    assert_eq!(sb.run(&["status"]).status.code(), Some(3));
+}
+
+#[test]
+fn sigterm_shuts_down_gracefully_and_stale_sockets_are_replaced() {
+    let sb = Sandbox::new("signals");
+    let mut daemon = sb.start_daemon();
+    let pid = daemon.id().to_string();
+    assert!(Command::new("kill").args(["-TERM", &pid]).status().unwrap().success());
+    assert!(wait_exit(&mut daemon).success());
+    assert!(!sb.socket.exists(), "socket removed on SIGTERM");
+
+    // Leave a stale socket behind (as after a crash): the next daemon replaces it.
+    drop(std::os::unix::net::UnixListener::bind(&sb.socket).unwrap());
+    assert!(sb.socket.exists());
+    let mut daemon = sb.start_daemon();
+    sb.ok(&["ping"]);
+    let pid = daemon.id().to_string();
+    assert!(Command::new("kill").args(["-INT", &pid]).status().unwrap().success());
+    assert!(wait_exit(&mut daemon).success());
+    assert!(!Path::new(&sb.socket).exists());
+}
+
+#[test]
+fn detach_returns_once_the_daemon_answers() {
+    let sb = Sandbox::new("detach");
+    let out = sb.ok(&["daemon", "--headless", "--detach"]);
+    assert!(out.contains("started"), "{out}");
+    sb.ok(&["ping"]);
+    sb.ok(&["quit"]);
+    assert!(!sb.socket.exists());
+}
+
+#[test]
+fn config_commands_work_without_a_daemon() {
+    let sb = Sandbox::new("config");
+    let cfg = sb.root.join("config/sonolux/config.toml");
+    std::fs::remove_file(&cfg).unwrap();
+    assert!(sb.ok(&["config", "path"]).trim_end().ends_with("config/sonolux/config.toml"));
+    assert!(sb.ok(&["config", "check"]).contains("defaults"));
+    sb.ok(&["config", "init"]);
+    assert!(cfg.exists());
+    assert_eq!(sb.run(&["config", "init"]).status.code(), Some(1));
+    assert!(sb.ok(&["config", "check"]).contains("valid"));
+    std::fs::write(&cfg, "[render]\nfsp = 30\n").unwrap();
+    let out = sb.run(&["config", "check"]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("render.fsp"));
+    std::fs::write(&cfg, "[render]\nfps = \"fast\"\n").unwrap();
+    assert!(!sb.run(&["config", "check"]).status.success());
+    assert!(sb.ok(&["config", "show", "--default"]).contains("[[instance]]"));
+}

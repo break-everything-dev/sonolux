@@ -1,1 +1,191 @@
-fn main() {}
+//! `sonolux`: the Sonolux command-line tool, visualizer and daemon.
+//!
+//! See `sonolux --help`. The visualizer itself lives in [`app`]; every other
+//! command in [`commands`].
+
+mod app;
+mod cli;
+mod commands;
+mod table;
+
+use std::process::ExitCode;
+
+use anyhow::Result;
+use clap::Parser;
+use tracing_subscriber::EnvFilter;
+
+use crate::cli::{Cli, Command, RunArgs};
+use crate::commands::control::{self, Report};
+use crate::commands::ExitError;
+use sonolux_core::ipc::Request;
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let long_running = matches!(cli.command, Command::Run(_) | Command::Daemon(_) | Command::Subscribe(_));
+    if !long_running {
+        restore_sigpipe();
+    }
+    init_tracing(&cli, long_running);
+    match dispatch(&cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            if let Some(exit) = e.downcast_ref::<ExitError>() {
+                eprintln!("sonolux: {}", exit.message);
+                ExitCode::from(exit.code)
+            } else {
+                eprintln!("sonolux: {e:#}");
+                ExitCode::FAILURE
+            }
+        }
+    }
+}
+
+/// Short-lived commands die quietly on a closed pipe (`sonolux list presets | head`)
+/// instead of panicking in `println!`.
+fn restore_sigpipe() {
+    // SAFETY: setting a signal disposition to SIG_DFL at start-up, before any
+    // threads exist, has no memory-safety implications.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+}
+
+fn init_tracing(cli: &Cli, long_running: bool) {
+    let level = match (cli.global.quiet, cli.global.verbose, long_running) {
+        (true, _, _) => "error",
+        (false, 0, true) => "info",
+        (false, 0, false) => "warn",
+        (false, 1, _) => "info",
+        (false, 2, _) => "debug",
+        _ => "trace",
+    };
+    // Our crates at the chosen level, everything else one notch quieter.
+    let default = format!(
+        "{},sonolux={level},sonolux_core={level},sonolux_audio={level},sonolux_render={level},sonolux_platform={level}",
+        if cli.global.verbose >= 2 { "info" } else { "warn" }
+    );
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default));
+    use std::io::IsTerminal;
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::stderr().is_terminal())
+        .with_target(cli.global.verbose >= 2)
+        .without_time()
+        .try_init();
+}
+
+fn dispatch(cli: &Cli) -> Result<()> {
+    let g = &cli.global;
+    match &cli.command {
+        Command::Run(args) => commands::run::run(g, args),
+        Command::Daemon(args) => commands::run::daemon(g, args),
+        Command::Next(t) => control::simple(
+            g,
+            Request::Next { instance: t.instance.clone() },
+            t.instance.as_deref(),
+            Report::Preset,
+        ),
+        Command::Prev(t) => control::simple(
+            g,
+            Request::Previous { instance: t.instance.clone() },
+            t.instance.as_deref(),
+            Report::Preset,
+        ),
+        Command::Random(t) => control::simple(
+            g,
+            Request::Random { instance: t.instance.clone() },
+            t.instance.as_deref(),
+            Report::Preset,
+        ),
+        Command::Set { preset, target } => control::simple(
+            g,
+            Request::SetPreset { instance: target.instance.clone(), preset: preset.clone() },
+            target.instance.as_deref(),
+            Report::Preset,
+        ),
+        Command::Param { name, value, target } => control::simple(
+            g,
+            Request::SetParam { instance: target.instance.clone(), name: name.clone(), value: value.clone() },
+            target.instance.as_deref(),
+            Report::Params,
+        ),
+        Command::Palette { palette, target } => control::simple(
+            g,
+            Request::SetPalette { instance: target.instance.clone(), palette: palette.clone() },
+            target.instance.as_deref(),
+            Report::Palette,
+        ),
+        Command::Pause(t) => control::simple(
+            g,
+            Request::Pause { instance: t.instance.clone() },
+            t.instance.as_deref(),
+            Report::Pause,
+        ),
+        Command::Resume(t) => control::simple(
+            g,
+            Request::Resume { instance: t.instance.clone() },
+            t.instance.as_deref(),
+            Report::Pause,
+        ),
+        Command::Toggle(t) => control::simple(
+            g,
+            Request::TogglePause { instance: t.instance.clone() },
+            t.instance.as_deref(),
+            Report::Pause,
+        ),
+        Command::Opacity { value, target } => control::simple(
+            g,
+            Request::SetOpacity { instance: target.instance.clone(), opacity: *value },
+            target.instance.as_deref(),
+            Report::Opacity,
+        ),
+        Command::Fullscreen(args) => {
+            if control::fullscreen(g, args)? {
+                return Ok(());
+            }
+            let run = RunArgs {
+                mode: Some(cli::ModeArg::Fullscreen),
+                preset: args.preset.clone(),
+                output: args.output.clone(),
+                instance: Some(args.target.instance.clone().unwrap_or_else(|| "fullscreen".into())),
+                ..RunArgs::default()
+            };
+            commands::run::run(g, &run)
+        }
+        Command::Start(args) => control::start(g, args),
+        Command::Stop { name, target } => {
+            let name = name.clone().or_else(|| target.instance.clone()).unwrap_or_default();
+            control::simple(g, Request::StopInstance { name }, None, Report::Nothing)
+        }
+        Command::Status(t) => control::status(g, t.instance.as_deref()),
+        Command::List { what, target } => control::list(g, *what, target.instance.as_deref()),
+        Command::Subscribe(args) => control::subscribe(g, args),
+        Command::Reload { presets_only, .. } => {
+            let req = if *presets_only { Request::ReloadPresets } else { Request::ReloadConfig };
+            control::simple(g, req, None, Report::Nothing)?;
+            if !g.quiet && !g.json {
+                println!("Reloaded.");
+            }
+            Ok(())
+        }
+        Command::Quit(_) => control::quit(g),
+        Command::Ping(_) => control::ping(g),
+        Command::Render(args) => commands::render::run(g, args),
+        Command::Config { action } => commands::config_cmd::run(g, action),
+        Command::Service { action } => commands::service::run(g, action),
+        Command::Doctor => commands::doctor::run(g),
+        Command::Gui { args } => commands::misc::gui(args),
+        Command::Completions { shell } => {
+            commands::misc::completions(*shell);
+            Ok(())
+        }
+        Command::Man { dir } => {
+            let pages = commands::misc::man(dir)?;
+            if !g.quiet {
+                println!("Wrote {} man pages to {}", pages.len(), dir.display());
+            }
+            Ok(())
+        }
+    }
+}

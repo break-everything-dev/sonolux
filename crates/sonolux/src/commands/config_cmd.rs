@@ -1,0 +1,278 @@
+//! `sonolux config init|path|show|check|edit`.
+
+use std::path::Path;
+use std::process::Command;
+
+use anyhow::{anyhow, bail, Context, Result};
+use sonolux_core::config::{Config, InstanceConfig};
+use sonolux_core::ipc::{Client, Request};
+use sonolux_core::preset::PresetLibrary;
+
+use super::{config_path, pretty_path, socket_path};
+use crate::cli::{ConfigAction, GlobalArgs};
+
+/// The commented default config written by `sonolux config init`.
+pub const TEMPLATE: &str = include_str!("config_template.toml");
+
+/// Run a `config` action.
+pub fn run(global: &GlobalArgs, action: &ConfigAction) -> Result<()> {
+    let path = config_path(global);
+    match action {
+        ConfigAction::Path => {
+            println!("{}", path.display());
+            if !path.exists() && !global.quiet {
+                eprintln!("(not created yet; `sonolux config init` writes a commented default)");
+            }
+            Ok(())
+        }
+        ConfigAction::Init { force } => init(&path, *force, global.quiet),
+        ConfigAction::Show { default } => {
+            let cfg = if *default {
+                Config { instances: vec![InstanceConfig::default()], ..Config::default() }
+            } else {
+                let mut cfg = Config::load(&path)?;
+                cfg.instances = cfg.effective_instances();
+                cfg
+            };
+            if global.json {
+                println!("{}", serde_json::to_string_pretty(&cfg)?);
+            } else {
+                print!("{}", cfg.to_toml()?);
+            }
+            Ok(())
+        }
+        ConfigAction::Check => {
+            let report = check(&path)?;
+            print_report(&path, &report, global.quiet);
+            if report.is_ok() {
+                Ok(())
+            } else {
+                Err(anyhow!("the config file has errors"))
+            }
+        }
+        ConfigAction::Edit => edit(global, &path),
+    }
+}
+
+fn init(path: &Path, force: bool, quiet: bool) -> Result<()> {
+    if path.exists() && !force {
+        bail!("{} already exists (use --force to overwrite it)", pretty_path(path));
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
+    }
+    std::fs::write(path, TEMPLATE).with_context(|| format!("cannot write {}", path.display()))?;
+    if !quiet {
+        println!("Wrote {}", pretty_path(path));
+    }
+    Ok(())
+}
+
+/// Problems found in a config file.
+#[derive(Debug, Default)]
+pub struct CheckReport {
+    /// The file exists.
+    pub exists: bool,
+    /// Fatal problems (the daemon would refuse the file).
+    pub errors: Vec<String>,
+    /// Keys Sonolux does not know (typos?) and references to unknown presets.
+    pub warnings: Vec<String>,
+}
+
+impl CheckReport {
+    /// No errors (warnings are fine).
+    pub fn is_ok(&self) -> bool {
+        self.errors.is_empty()
+    }
+}
+
+/// Parse `text` collecting unknown keys.
+pub fn parse_with_unknown_keys(text: &str) -> Result<(Config, Vec<String>), String> {
+    let de = toml::Deserializer::parse(text).map_err(|e| e.to_string())?;
+    let mut unknown = Vec::new();
+    let cfg: Config = serde_ignored::deserialize(de, |path| unknown.push(path.to_string()))
+        .map_err(|e: toml::de::Error| e.to_string())?;
+    cfg.validate().map_err(|e| e.to_string())?;
+    Ok((cfg, unknown))
+}
+
+/// Check `path`: syntax, schema, ranges, unknown keys, and references to
+/// presets, parameters and palettes that do not exist.
+pub fn check(path: &Path) -> Result<CheckReport> {
+    let mut report = CheckReport::default();
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(report),
+        Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
+    };
+    report.exists = true;
+    let (cfg, unknown) = match parse_with_unknown_keys(&text) {
+        Ok(x) => x,
+        Err(e) => {
+            report.errors.push(e.trim().to_owned());
+            return Ok(report);
+        }
+    };
+    report.warnings.extend(unknown.into_iter().map(|k| format!("unknown key `{k}` (ignored)")));
+    let library = PresetLibrary::load(&[sonolux_core::paths::user_presets_dir()]);
+    report.warnings.extend(reference_warnings(&cfg, &library));
+    Ok(report)
+}
+
+/// Warnings for ids in `cfg` that `library` does not know.
+pub fn reference_warnings(cfg: &Config, library: &PresetLibrary) -> Vec<String> {
+    let mut w = Vec::new();
+    for id in cfg.playlist.presets.iter().chain(&cfg.playlist.exclude) {
+        if library.get(id).is_none() {
+            w.push(format!("playlist: unknown preset `{id}`"));
+        }
+    }
+    for inst in &cfg.instances {
+        if let Some(id) = inst.preset.as_ref().filter(|id| library.get(id).is_none()) {
+            w.push(format!("instance `{}`: unknown preset `{id}`", inst.name));
+        }
+    }
+    for (id, params) in &cfg.presets {
+        let Some(preset) = library.get(id) else {
+            w.push(format!("[presets.{id}]: unknown preset"));
+            continue;
+        };
+        for (name, value) in params {
+            match preset.param(name) {
+                None => w.push(format!("[presets.{id}]: `{id}` has no parameter `{name}`")),
+                Some(spec) => {
+                    if let Err(e) = spec.coerce(value) {
+                        w.push(format!("[presets.{id}]: {e}"));
+                    }
+                }
+            }
+        }
+    }
+    let palette = &cfg.render.palette;
+    if !matches!(palette.as_str(), "preset" | "auto" | "accent") && library.palette(palette).is_none() {
+        w.push(format!("render.palette: unknown palette `{palette}`"));
+    }
+    w
+}
+
+fn print_report(path: &Path, report: &CheckReport, quiet: bool) {
+    if !report.exists {
+        if !quiet {
+            println!("\u{2713} {} does not exist; the defaults are used", pretty_path(path));
+        }
+        return;
+    }
+    for e in &report.errors {
+        eprintln!("\u{2717} {e}");
+    }
+    for w in &report.warnings {
+        eprintln!("\u{26a0} {w}");
+    }
+    if report.is_ok() && !quiet {
+        println!("\u{2713} {} is valid", pretty_path(path));
+    }
+}
+
+fn editor() -> String {
+    ["VISUAL", "EDITOR"]
+        .iter()
+        .filter_map(|v| std::env::var(v).ok())
+        .find(|v| !v.trim().is_empty())
+        .or_else(|| ["nano", "vi"].iter().find(|e| super::find_in_path(e).is_some()).map(|e| (*e).to_owned()))
+        .unwrap_or_else(|| "vi".to_owned())
+}
+
+fn edit(global: &GlobalArgs, path: &Path) -> Result<()> {
+    if !path.exists() {
+        init(path, false, global.quiet)?;
+    }
+    let editor = editor();
+    // $EDITOR may contain arguments ("code --wait"): let the shell split it.
+    let status = Command::new("sh")
+        .arg("-c")
+        .arg(format!("{editor} \"$1\""))
+        .arg("sonolux")
+        .arg(path)
+        .status()
+        .with_context(|| format!("cannot start editor {editor:?}"))?;
+    if !status.success() {
+        bail!("the editor exited with {status}");
+    }
+    let report = check(path)?;
+    print_report(path, &report, global.quiet);
+    if !report.is_ok() {
+        bail!("the config file has errors; run `sonolux config edit` again to fix them");
+    }
+    // Apply it right away if a daemon is running.
+    if let Ok(mut client) = Client::connect(&socket_path(global)) {
+        match client.request(Request::ReloadConfig) {
+            Ok(_) if !global.quiet => println!("Applied to the running daemon."),
+            Ok(_) => {}
+            Err(e) => eprintln!("\u{26a0} the daemon did not accept the new config: {e}"),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn template_parses_to_the_defaults() {
+        let (cfg, unknown) = parse_with_unknown_keys(TEMPLATE).unwrap();
+        assert!(unknown.is_empty(), "{unknown:?}");
+        let expected = Config { instances: vec![InstanceConfig::default()], ..Config::default() };
+        assert_eq!(cfg, expected);
+    }
+
+    #[test]
+    fn unknown_keys_are_reported() {
+        let (_, mut unknown) =
+            parse_with_unknown_keys("[render]\nfsp = 30\n[[instance]]\nname = \"a\"\nmood = \"x\"\n")
+                .unwrap();
+        unknown.sort();
+        assert_eq!(unknown, vec!["instance.0.mood".to_owned(), "render.fsp".to_owned()]);
+        assert!(parse_with_unknown_keys("[render]\nfps = 0").is_err());
+        assert!(parse_with_unknown_keys("[render").is_err());
+    }
+
+    #[test]
+    fn references_are_checked() {
+        let mut lib = PresetLibrary::empty();
+        let manifest = "id = \"bars\"\nname = \"Bars\"\ndescription = \"d\"\n[[param]]\nid = \"count\"\nlabel = \"C\"\nkind = \"int\"\ndefault = 4\n[[pass]]\nfragment = \"m.frag\"\n";
+        let files = std::collections::BTreeMap::from([("m.frag".to_owned(), String::new())]);
+        lib.insert(
+            sonolux_core::preset::Preset::from_parts(
+                "bars",
+                manifest,
+                files,
+                sonolux_core::preset::PresetOrigin::Builtin,
+            )
+            .unwrap(),
+        );
+        let cfg = Config::from_toml(
+            "[playlist]\npresets = [\"bars\", \"ghost\"]\n[render]\npalette = \"nope\"\n\
+             [presets.bars]\ncount = \"many\"\nwidth = 3\n[presets.ghost]\nx = 1\n",
+        )
+        .unwrap();
+        let w = reference_warnings(&cfg, &lib);
+        assert_eq!(w.len(), 5, "{w:#?}");
+    }
+
+    #[test]
+    fn check_reports_missing_and_broken_files() {
+        let dir = std::env::temp_dir().join(format!("sonolux-cfgcheck-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let _ = std::fs::remove_file(&path);
+        assert!(!check(&path).unwrap().exists);
+        std::fs::write(&path, "[render]\nfps = \"fast\"\n").unwrap();
+        let r = check(&path).unwrap();
+        assert!(!r.is_ok());
+        init(&path, true, true).unwrap();
+        assert!(check(&path).unwrap().is_ok());
+        assert!(init(&path, false, true).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

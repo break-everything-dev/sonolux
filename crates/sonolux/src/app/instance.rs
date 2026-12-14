@@ -1,0 +1,403 @@
+//! State of one visualizer instance (GL-free).
+//!
+//! The instance is the source of truth for *what* should be shown: preset,
+//! parameters, palette, opacity, pause and idle state. Renderers reconcile
+//! against it on every draw by comparing [`Instance::serials`], so the IPC
+//! dispatch layer never needs a GL context.
+
+use std::collections::{BTreeMap, HashMap};
+use std::time::{Duration, Instant};
+
+use sonolux_core::config::{Config, InstanceConfig, Mode};
+use sonolux_core::ipc::InstanceStatus;
+use sonolux_core::playlist::Playlist;
+use sonolux_core::preset::{ParamValue, PresetLibrary};
+
+use super::idle::IdleMachine;
+use super::scheduler::Scheduler;
+
+/// How to move from one preset to the next.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TransitionKind {
+    /// Switch instantly.
+    Cut,
+    /// Blend over this many seconds.
+    Crossfade(f32),
+}
+
+impl TransitionKind {
+    /// From a configured length (0 = cut).
+    pub fn from_secs(secs: f32) -> Self {
+        if secs > 0.0 && secs.is_finite() {
+            Self::Crossfade(secs)
+        } else {
+            Self::Cut
+        }
+    }
+
+    /// The length as a [`Duration`] (zero for a cut).
+    pub fn duration(self) -> Duration {
+        match self {
+            Self::Cut => Duration::ZERO,
+            Self::Crossfade(s) => Duration::from_secs_f32(s),
+        }
+    }
+}
+
+/// Change counters; a renderer re-applies a piece of state when its counter moves.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Serials {
+    /// Preset (or library) changed.
+    pub preset: u64,
+    /// Parameter values changed.
+    pub params: u64,
+    /// Palette selector changed.
+    pub palette: u64,
+    /// A new on-screen message.
+    pub osd: u64,
+}
+
+/// Measures frames per second over one-second windows.
+#[derive(Debug, Clone)]
+pub struct FpsMeter {
+    window_start: Option<Instant>,
+    frames: u32,
+    fps: f32,
+}
+
+impl Default for FpsMeter {
+    fn default() -> Self {
+        Self { window_start: None, frames: 0, fps: 0.0 }
+    }
+}
+
+impl FpsMeter {
+    /// Count a frame drawn at `now`.
+    pub fn frame(&mut self, now: Instant) {
+        let start = *self.window_start.get_or_insert(now);
+        self.frames += 1;
+        let elapsed = now.saturating_duration_since(start).as_secs_f32();
+        if elapsed >= 1.0 {
+            self.fps = self.frames as f32 / elapsed;
+            self.frames = 0;
+            self.window_start = Some(now);
+        }
+    }
+
+    /// Latest measurement; 0 if no frame for over two seconds.
+    pub fn fps(&self, now: Instant) -> f32 {
+        match self.window_start {
+            Some(s) if now.saturating_duration_since(s) < Duration::from_secs(2) => self.fps,
+            _ => 0.0,
+        }
+    }
+}
+
+/// One running visualizer instance.
+#[derive(Debug)]
+pub struct Instance {
+    /// Its configuration.
+    pub cfg: InstanceConfig,
+    /// Outputs (monitors) its surfaces are on.
+    pub outputs: Vec<String>,
+    playlist: Playlist,
+    /// Automatic switching.
+    pub scheduler: Scheduler,
+    preset: String,
+    /// Transition to use for the pending preset change.
+    pub transition: TransitionKind,
+    params: BTreeMap<String, ParamValue>,
+    /// Values set over IPC this session, per preset, so they survive switching away and back.
+    session_params: HashMap<String, BTreeMap<String, ParamValue>>,
+    palette: String,
+    /// User opacity 0..1.
+    pub opacity: f32,
+    /// Paused by the user.
+    pub paused: bool,
+    /// Hidden behind a full-screen application (pause_on_fullscreen_app).
+    pub occluded: bool,
+    /// Silence handling.
+    pub idle: IdleMachine,
+    /// Frame-rate measurement.
+    pub fps: FpsMeter,
+    osd_text: String,
+    serials: Serials,
+}
+
+impl Instance {
+    /// Create an instance and pick its first preset.
+    pub fn new(cfg: InstanceConfig, config: &Config, library: &PresetLibrary, seed: u64) -> Self {
+        let candidates = library.candidates(&config.playlist, &cfg);
+        let playlist = Playlist::new(candidates, config.playlist.shuffle, seed);
+        let scheduler =
+            if cfg.preset.is_some() { Scheduler::manual() } else { Scheduler::new(&config.playlist) };
+        let mut inst = Self {
+            opacity: cfg.opacity,
+            outputs: Vec::new(),
+            playlist,
+            scheduler,
+            preset: String::new(),
+            transition: TransitionKind::Cut,
+            params: BTreeMap::new(),
+            session_params: HashMap::new(),
+            palette: config.render.palette.clone(),
+            paused: false,
+            occluded: false,
+            idle: IdleMachine::new(config.render.silence_timeout),
+            fps: FpsMeter::default(),
+            osd_text: String::new(),
+            serials: Serials::default(),
+            cfg,
+        };
+        let first = match inst.cfg.preset.clone() {
+            Some(fixed) if library.get(&fixed).is_some() => Some(fixed),
+            Some(fixed) => {
+                tracing::warn!("instance {:?}: unknown preset {fixed:?}; using the playlist", inst.cfg.name);
+                inst.playlist.current().map(str::to_owned)
+            }
+            None => inst.playlist.current().map(str::to_owned),
+        };
+        if let Some(id) = first {
+            inst.set_preset(&id, TransitionKind::Cut, config, library);
+        }
+        inst
+    }
+
+    /// Instance name.
+    pub fn name(&self) -> &str {
+        &self.cfg.name
+    }
+
+    /// Current preset id (empty when no preset is available).
+    pub fn preset(&self) -> &str {
+        &self.preset
+    }
+
+    /// Parameter overrides in effect for the current preset (config file +
+    /// this session's IPC changes). Parameters not listed use the preset default.
+    pub fn param_overrides(&self) -> &BTreeMap<String, ParamValue> {
+        &self.params
+    }
+
+    /// Palette selector in effect.
+    pub fn palette(&self) -> &str {
+        &self.palette
+    }
+
+    /// Text to show on the OSD (when [`Serials::osd`] changes).
+    pub fn osd_text(&self) -> &str {
+        &self.osd_text
+    }
+
+    /// Change counters for renderer reconciliation.
+    pub fn serials(&self) -> Serials {
+        self.serials
+    }
+
+    /// Ids this instance rotates through.
+    pub fn rotation(&self) -> &[String] {
+        self.playlist.ids()
+    }
+
+    /// Whether the user's opacity applies (desktop overlays only; windows are opaque).
+    pub fn uses_opacity(&self) -> bool {
+        self.cfg.mode == Mode::Desktop
+    }
+
+    /// Opacity to render with right now (user opacity x idle fade).
+    pub fn effective_opacity(&self) -> f32 {
+        let base = if self.uses_opacity() { self.opacity } else { 1.0 };
+        base * self.idle.visibility()
+    }
+
+    /// True when the instance needs no frames (paused, occluded or idle).
+    pub fn is_resting(&self) -> bool {
+        self.paused || self.occluded || self.idle.is_idle()
+    }
+
+    /// Show `id` (which must exist in `library`) and load its parameter overrides.
+    pub fn set_preset(
+        &mut self,
+        id: &str,
+        transition: TransitionKind,
+        config: &Config,
+        library: &PresetLibrary,
+    ) {
+        if !self.playlist.ids().iter().any(|x| x == id) || self.playlist.current() != Some(id) {
+            self.playlist.set_current(id);
+        }
+        self.preset = id.to_owned();
+        self.transition = transition;
+        self.params = self.overrides_for(id, config, library);
+        self.serials.preset += 1;
+        self.serials.params += 1;
+        self.scheduler.reset();
+        if config.render.osd {
+            if let Some(p) = library.get(id) {
+                self.show_osd(p.manifest.name.clone());
+            }
+        }
+    }
+
+    /// Config-file overrides merged with this session's values, coerced to the
+    /// preset's parameter kinds (invalid values are logged and skipped).
+    fn overrides_for(
+        &self,
+        id: &str,
+        config: &Config,
+        library: &PresetLibrary,
+    ) -> BTreeMap<String, ParamValue> {
+        let Some(preset) = library.get(id) else {
+            return BTreeMap::new();
+        };
+        let from_config = config.presets.get(id).into_iter().flatten();
+        let from_session = self.session_params.get(id).into_iter().flatten();
+        let mut out = BTreeMap::new();
+        for (name, value) in from_config.chain(from_session) {
+            match preset.param(name).map(|spec| spec.coerce(value)) {
+                Some(Ok(v)) => {
+                    out.insert(name.clone(), v);
+                }
+                Some(Err(e)) => tracing::warn!("[presets.{id}] {e}"),
+                None => tracing::warn!("[presets.{id}] preset has no parameter {name:?}"),
+            }
+        }
+        out
+    }
+
+    /// Set a parameter of the current preset (already coerced by the caller).
+    pub fn set_param(&mut self, name: &str, value: ParamValue) {
+        self.session_params.entry(self.preset.clone()).or_default().insert(name.to_owned(), value.clone());
+        self.params.insert(name.to_owned(), value);
+        self.serials.params += 1;
+    }
+
+    /// Change the palette selector.
+    pub fn set_palette(&mut self, palette: &str) {
+        self.palette = palette.to_owned();
+        self.serials.palette += 1;
+    }
+
+    /// Show a short message on window/full-screen surfaces.
+    pub fn show_osd(&mut self, text: impl Into<String>) {
+        self.osd_text = text.into();
+        self.serials.osd += 1;
+    }
+
+    /// Next playlist entry, if any.
+    pub fn advance(&mut self) -> Option<String> {
+        self.playlist.advance().map(str::to_owned)
+    }
+
+    /// Previous playlist entry, if any.
+    pub fn previous(&mut self) -> Option<String> {
+        self.playlist.previous().map(str::to_owned)
+    }
+
+    /// Random playlist entry, if any.
+    pub fn random(&mut self) -> Option<String> {
+        self.playlist.random().map(str::to_owned)
+    }
+
+    /// Recompute the rotation after the config or library changed. Returns
+    /// the preset to switch to if the current one is gone.
+    pub fn refresh_candidates(&mut self, config: &Config, library: &PresetLibrary) -> Option<String> {
+        let mut candidates = library.candidates(&config.playlist, &self.cfg);
+        // Keep an explicitly chosen preset that is still installed.
+        if !self.preset.is_empty()
+            && library.get(&self.preset).is_some()
+            && !candidates.contains(&self.preset)
+        {
+            candidates.push(self.preset.clone());
+        }
+        self.playlist.set_candidates(candidates);
+        if self.cfg.preset.is_some() {
+            self.scheduler = Scheduler::manual();
+        } else {
+            self.scheduler.reconfigure(&config.playlist);
+        }
+        self.idle.set_timeout(config.render.silence_timeout);
+        if library.get(&self.preset).is_none() {
+            return self.playlist.current().map(str::to_owned);
+        }
+        None
+    }
+
+    /// Re-read parameter overrides and force renderers to reload the preset
+    /// (after a library reload, shaders may have changed).
+    pub fn reload_preset(&mut self, config: &Config, library: &PresetLibrary) {
+        self.params = self.overrides_for(&self.preset.clone(), config, library);
+        self.transition = TransitionKind::Cut;
+        self.serials.preset += 1;
+        self.serials.params += 1;
+    }
+
+    /// Drop a preset that failed to compile from this instance's rotation.
+    /// Returns the next preset to try, if any.
+    pub fn reject_preset(&mut self, id: &str) -> Option<String> {
+        let remaining: Vec<String> = self.playlist.ids().iter().filter(|x| *x != id).cloned().collect();
+        self.playlist.set_candidates(remaining);
+        let next = self.playlist.current().map(str::to_owned);
+        if next.is_none() {
+            self.preset.clear();
+            self.serials.preset += 1;
+        }
+        next
+    }
+
+    /// Effective parameter values (defaults + overrides) for status reports.
+    pub fn effective_params(&self, library: &PresetLibrary) -> Vec<(String, ParamValue)> {
+        let Some(preset) = library.get(&self.preset) else {
+            return Vec::new();
+        };
+        preset
+            .manifest
+            .params
+            .iter()
+            .map(|spec| {
+                let value = self.params.get(&spec.id).cloned().unwrap_or_else(|| spec.default.clone());
+                (spec.id.clone(), value)
+            })
+            .collect()
+    }
+
+    /// Status for IPC.
+    pub fn status(&self, library: &PresetLibrary, now: Instant) -> InstanceStatus {
+        InstanceStatus {
+            name: self.cfg.name.clone(),
+            mode: self.cfg.mode,
+            outputs: self.outputs.clone(),
+            preset: self.preset.clone(),
+            params: self.effective_params(library),
+            palette: self.palette.clone(),
+            paused: self.paused,
+            idle: !self.paused && (self.occluded || self.idle.is_idle()),
+            fps: if self.is_resting() { 0.0 } else { self.fps.fps(now) },
+            opacity: self.opacity,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fps_meter_measures() {
+        let mut m = FpsMeter::default();
+        let t0 = Instant::now();
+        for i in 0..=60 {
+            m.frame(t0 + Duration::from_secs_f32(i as f32 / 60.0));
+        }
+        let fps = m.fps(t0 + Duration::from_secs(1));
+        assert!((59.0..=61.5).contains(&fps), "{fps}");
+        assert_eq!(m.fps(t0 + Duration::from_secs(10)), 0.0);
+    }
+
+    #[test]
+    fn transition_from_secs() {
+        assert_eq!(TransitionKind::from_secs(0.0), TransitionKind::Cut);
+        assert_eq!(TransitionKind::from_secs(2.0), TransitionKind::Crossfade(2.0));
+        assert_eq!(TransitionKind::from_secs(f32::NAN), TransitionKind::Cut);
+    }
+}

@@ -1,0 +1,1224 @@
+//! The application state and IPC request handling, independent of GL and
+//! windowing.
+//!
+//! [`AppState`] owns the config, the preset library and every [`Instance`].
+//! Anything that needs the windowing system goes through the small [`Host`]
+//! trait, implemented by the platform glue (real surfaces) and by the
+//! headless daemon (no surfaces). That keeps this layer unit-testable.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use sonolux_core::audio::AudioFrame;
+use sonolux_core::config::{AudioBackendKind, Config, InstanceConfig, Mode};
+use sonolux_core::ipc::{
+    AudioState, ErrorKind, Event, InstanceStatus, PaletteInfo, PresetInfo, Request, Response, StatusInfo,
+};
+use sonolux_core::output::OutputInfo;
+use sonolux_core::preset::{ParamValue, PresetLibrary};
+
+use super::events::EventBus;
+use super::instance::{Instance, TransitionKind};
+use super::ipc_server::error;
+
+/// Interval between audio level events for subscribers (~15 Hz).
+const LEVELS_INTERVAL: Duration = Duration::from_millis(66);
+/// Manual switches use at most this crossfade so they feel responsive.
+const MANUAL_TRANSITION_MAX: f32 = 0.8;
+/// Sensitivity limits for the arrow keys.
+const SENSITIVITY_RANGE: (f32, f32) = (0.1, 10.0);
+
+/// A windowing failure reported by a [`Host`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct HostError {
+    /// Category for the IPC reply.
+    pub kind: ErrorKind,
+    /// Human-readable message.
+    pub message: String,
+}
+
+impl HostError {
+    /// The session cannot do this.
+    pub fn unsupported(message: impl Into<String>) -> Self {
+        Self { kind: ErrorKind::Unsupported, message: message.into() }
+    }
+}
+
+/// The windowing side, as seen by [`AppState`].
+pub trait Host {
+    /// Monitors.
+    fn outputs(&mut self) -> Result<Vec<OutputInfo>, HostError>;
+    /// Create the surfaces for an instance; returns the outputs it is shown on.
+    fn open(&mut self, instance: &InstanceConfig) -> Result<Vec<String>, HostError>;
+    /// Destroy an instance's surfaces.
+    fn close(&mut self, name: &str);
+    /// Leave the event loop.
+    fn quit(&mut self);
+}
+
+/// Audio engine status shown by `sonolux status`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioReport {
+    /// Backend in use.
+    pub backend: String,
+    /// Device/source in use.
+    pub device: String,
+    /// Capture state.
+    pub state: AudioState,
+}
+
+impl Default for AudioReport {
+    fn default() -> Self {
+        Self { backend: "none".into(), device: String::new(), state: AudioState::Connecting }
+    }
+}
+
+/// Settings from the command line that win over the config file, also after `reload`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ConfigOverrides {
+    /// `--audio-backend`.
+    pub audio_backend: Option<AudioBackendKind>,
+    /// `--audio-file`.
+    pub audio_file: Option<PathBuf>,
+}
+
+impl ConfigOverrides {
+    /// Apply to a freshly loaded config.
+    pub fn apply(&self, cfg: &mut Config) {
+        if let Some(file) = &self.audio_file {
+            cfg.audio.file = Some(file.clone());
+            cfg.audio.backend = AudioBackendKind::File;
+        }
+        if let Some(b) = self.audio_backend {
+            cfg.audio.backend = b;
+        }
+    }
+}
+
+/// How the process was started.
+#[derive(Debug, Clone)]
+pub struct StateOptions {
+    /// Config file (for `reload`).
+    pub config_path: PathBuf,
+    /// User preset directories (later ones win).
+    pub user_preset_dirs: Vec<PathBuf>,
+    /// Daemon semantics: keep running with zero instances, manage config instances on reload.
+    pub daemon: bool,
+    /// Command-line overrides.
+    pub overrides: ConfigOverrides,
+    /// Platform backend name for `status`.
+    pub platform: String,
+    /// Compositor / window manager for `status`.
+    pub compositor: String,
+}
+
+/// Where an instance came from (decides what `reload` may change).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// Defined in the config file.
+    Config,
+    /// Started from the command line or IPC.
+    AdHoc,
+}
+
+/// Keyboard actions on window/full-screen surfaces that change state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyAction {
+    /// Next preset.
+    Next,
+    /// Previous preset.
+    Previous,
+    /// Random preset.
+    Random,
+    /// Pause/resume.
+    TogglePause,
+    /// Show key help on the OSD.
+    Help,
+    /// More analyzer sensitivity.
+    SensitivityUp,
+    /// Less analyzer sensitivity.
+    SensitivityDown,
+}
+
+/// Help text for the H key.
+pub const KEY_HELP: &str =
+    "\u{2190}/\u{2192} previous/next   Space random   F fullscreen   P pause   \u{2191}/\u{2193} sensitivity   Esc/Q close";
+
+/// The whole application state, minus GL and windows.
+#[derive(Debug)]
+pub struct AppState {
+    config: Config,
+    opts: StateOptions,
+    library: Arc<PresetLibrary>,
+    library_serial: u64,
+    config_serial: u64,
+    instances: Vec<(Instance, Origin)>,
+    stopped_by_user: BTreeSet<String>,
+    bus: EventBus,
+    started: Instant,
+    /// Audio engine status (updated by the audio glue).
+    pub audio: AudioReport,
+    sensitivity: f32,
+    sensitivity_serial: u64,
+    last_levels: Option<Instant>,
+    seed: u64,
+    quit: bool,
+}
+
+impl AppState {
+    /// New state with no instances yet.
+    pub fn new(mut config: Config, library: Arc<PresetLibrary>, opts: StateOptions, bus: EventBus) -> Self {
+        opts.overrides.apply(&mut config);
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0x5eed, |d| d.as_nanos() as u64);
+        Self {
+            sensitivity: config.analysis.sensitivity,
+            config,
+            opts,
+            library,
+            library_serial: 0,
+            config_serial: 0,
+            instances: Vec::new(),
+            stopped_by_user: BTreeSet::new(),
+            bus,
+            started: Instant::now(),
+            audio: AudioReport::default(),
+            sensitivity_serial: 0,
+            last_levels: None,
+            seed,
+            quit: false,
+        }
+    }
+
+    /// Current configuration (with command-line overrides applied).
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    /// Bumped on every successful config reload.
+    pub fn config_serial(&self) -> u64 {
+        self.config_serial
+    }
+
+    /// The preset library.
+    pub fn library(&self) -> &Arc<PresetLibrary> {
+        &self.library
+    }
+
+    /// Bumped whenever the library is reloaded.
+    pub fn library_serial(&self) -> u64 {
+        self.library_serial
+    }
+
+    /// The event bus.
+    pub fn bus(&self) -> &EventBus {
+        &self.bus
+    }
+
+    /// True in daemon mode.
+    pub fn is_daemon(&self) -> bool {
+        self.opts.daemon
+    }
+
+    /// Analyzer sensitivity (arrow keys) and its change counter.
+    pub fn sensitivity(&self) -> (f32, u64) {
+        (self.sensitivity, self.sensitivity_serial)
+    }
+
+    /// True once `quit` was requested.
+    pub fn quit_requested(&self) -> bool {
+        self.quit
+    }
+
+    /// Running instances.
+    pub fn instances(&self) -> impl Iterator<Item = &Instance> {
+        self.instances.iter().map(|(i, _)| i)
+    }
+
+    /// Instance by name.
+    pub fn instance(&self, name: &str) -> Option<&Instance> {
+        self.instances().find(|i| i.name() == name)
+    }
+
+    /// Mutable instance by name.
+    pub fn instance_mut(&mut self, name: &str) -> Option<&mut Instance> {
+        self.instances.iter_mut().map(|(i, _)| i).find(|i| i.name() == name)
+    }
+
+    fn index_of(&self, name: &str) -> Option<usize> {
+        self.instances.iter().position(|(i, _)| i.name() == name)
+    }
+
+    fn next_seed(&mut self) -> u64 {
+        self.seed = self.seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.seed
+    }
+
+    fn origin_for(&self, name: &str) -> Origin {
+        if self.config.effective_instances().iter().any(|c| c.name == name) {
+            Origin::Config
+        } else {
+            Origin::AdHoc
+        }
+    }
+
+    // ----- instance lifecycle -------------------------------------------------
+
+    /// Start every configured instance with `autostart = true` (daemon start-up).
+    /// Failures are logged; the daemon keeps running.
+    pub fn start_configured(&mut self, host: &mut dyn Host) {
+        for cfg in self.config.effective_instances() {
+            if !cfg.autostart {
+                continue;
+            }
+            let name = cfg.name.clone();
+            if let Err(e) = self.start_instance(cfg, Origin::Config, host) {
+                tracing::error!("cannot start instance {name:?}: {}", e.message);
+            }
+        }
+    }
+
+    /// Start one instance (e.g. from `sonolux run`).
+    pub fn start(&mut self, cfg: InstanceConfig, host: &mut dyn Host) -> Result<(), HostError> {
+        let origin = if self.opts.daemon { self.origin_for(&cfg.name) } else { Origin::AdHoc };
+        self.start_instance(cfg, origin, host)
+    }
+
+    fn start_instance(
+        &mut self,
+        cfg: InstanceConfig,
+        origin: Origin,
+        host: &mut dyn Host,
+    ) -> Result<(), HostError> {
+        if self.index_of(&cfg.name).is_some() {
+            return Err(HostError {
+                kind: ErrorKind::InvalidArgument,
+                message: format!("an instance named {:?} is already running", cfg.name),
+            });
+        }
+        if cfg.name.trim().is_empty() {
+            return Err(HostError {
+                kind: ErrorKind::InvalidArgument,
+                message: "instance name is empty".into(),
+            });
+        }
+        if !(0.0..=1.0).contains(&cfg.opacity) {
+            return Err(HostError {
+                kind: ErrorKind::InvalidArgument,
+                message: "opacity must be 0..=1".into(),
+            });
+        }
+        let seed = self.next_seed();
+        let mut inst = Instance::new(cfg, &self.config, &self.library, seed);
+        if inst.preset().is_empty() {
+            tracing::warn!(
+                "instance {:?}: no suitable preset (desktop mode needs presets with transparency)",
+                inst.name()
+            );
+        }
+        inst.outputs = host.open(&inst.cfg)?;
+        let name = inst.name().to_owned();
+        tracing::info!("started instance {name:?} ({:?}) with preset {:?}", inst.cfg.mode, inst.preset());
+        self.stopped_by_user.remove(&name);
+        self.instances.push((inst, origin));
+        self.bus.publish(Event::InstanceStarted { instance: name });
+        Ok(())
+    }
+
+    /// Stop an instance. In `run` mode the process quits with its last instance.
+    pub fn stop_instance(&mut self, name: &str, host: &mut dyn Host) -> bool {
+        let Some(idx) = self.index_of(name) else {
+            return false;
+        };
+        host.close(name);
+        self.instances.remove(idx);
+        tracing::info!("stopped instance {name:?}");
+        self.bus.publish(Event::InstanceStopped { instance: name.to_owned() });
+        if !self.opts.daemon && self.instances.is_empty() {
+            self.request_quit(host);
+        }
+        true
+    }
+
+    /// An instance's surfaces went away on their own (window closed by the user).
+    pub fn surfaces_closed(&mut self, name: &str, host: &mut dyn Host) {
+        if self.stop_instance(name, host) {
+            self.stopped_by_user.insert(name.to_owned());
+        }
+    }
+
+    fn request_quit(&mut self, host: &mut dyn Host) {
+        if !self.quit {
+            self.quit = true;
+            host.quit();
+        }
+    }
+
+    /// Request shutdown (signal, Q key).
+    pub fn shutdown(&mut self, host: &mut dyn Host) {
+        self.request_quit(host);
+    }
+
+    // ----- per-tick logic -----------------------------------------------------
+
+    /// Advance timers with the latest analysis. Returns `true` if any instance
+    /// needs frames (not paused, occluded or idle).
+    pub fn tick(&mut self, frame: &AudioFrame, dt: f32, now: Instant) -> bool {
+        let f = frame.features;
+        let mut active = false;
+        for idx in 0..self.instances.len() {
+            let inst = &mut self.instances[idx].0;
+            if inst.paused || inst.occluded {
+                inst.scheduler.observe(f.beat_count);
+                continue;
+            }
+            inst.idle.update(f.silence, dt);
+            if inst.idle.is_idle() {
+                inst.scheduler.observe(f.beat_count);
+                continue;
+            }
+            active = true;
+            if inst.scheduler.tick(dt, f.beat_count) {
+                if let Some(next) = inst.advance() {
+                    let transition = TransitionKind::from_secs(self.config.render.transition_secs);
+                    self.switch(idx, &next, transition);
+                }
+            }
+        }
+        if self.bus.wants_levels()
+            && self.last_levels.is_none_or(|t| now.duration_since(t) >= LEVELS_INTERVAL)
+        {
+            self.last_levels = Some(now);
+            self.bus.publish(Event::Levels {
+                energy: f.energy,
+                bass: f.bass,
+                mid: f.mid,
+                treble: f.treble,
+                beat: f.beat,
+            });
+        }
+        active
+    }
+
+    fn switch(&mut self, idx: usize, id: &str, transition: TransitionKind) {
+        let inst = &mut self.instances[idx].0;
+        inst.set_preset(id, transition, &self.config, &self.library);
+        tracing::debug!("instance {:?}: preset {id:?}", inst.name());
+        self.bus.publish(Event::PresetChanged { instance: inst.name().to_owned(), preset: id.to_owned() });
+    }
+
+    fn manual_transition(&self) -> TransitionKind {
+        TransitionKind::from_secs(self.config.render.transition_secs.min(MANUAL_TRANSITION_MAX))
+    }
+
+    /// A renderer could not load `preset` for `instance` (shader error...):
+    /// drop it from that instance's rotation and move on.
+    pub fn preset_failed(&mut self, instance: &str, preset: &str, message: &str) {
+        tracing::error!("instance {instance:?}: preset {preset:?} failed: {message}");
+        let Some(idx) = self.index_of(instance) else { return };
+        if self.instances[idx].0.preset() != preset {
+            return;
+        }
+        if let Some(next) = self.instances[idx].0.reject_preset(preset) {
+            self.switch(idx, &next, TransitionKind::Cut);
+        }
+    }
+
+    /// Mark an instance as hidden behind a full-screen application.
+    pub fn set_occluded(&mut self, name: &str, occluded: bool) {
+        let enabled = self.config.render.pause_on_fullscreen_app;
+        if let Some(inst) = self.instance_mut(name) {
+            inst.occluded = occluded && enabled && inst.cfg.mode == Mode::Desktop;
+        }
+    }
+
+    /// Apply a key press on one of `name`'s surfaces.
+    pub fn key_action(&mut self, name: &str, action: KeyAction) {
+        let Some(idx) = self.index_of(name) else { return };
+        let target = Some(name.to_owned());
+        match action {
+            KeyAction::Next => {
+                let _ = self.handle_switch(&target, Instance::advance);
+            }
+            KeyAction::Previous => {
+                let _ = self.handle_switch(&target, Instance::previous);
+            }
+            KeyAction::Random => {
+                let _ = self.handle_switch(&target, Instance::random);
+            }
+            KeyAction::TogglePause => {
+                let paused = !self.instances[idx].0.paused;
+                self.set_paused(idx, paused);
+                self.instances[idx].0.show_osd(if paused { "Paused" } else { "Playing" });
+            }
+            KeyAction::Help => self.instances[idx].0.show_osd(KEY_HELP),
+            KeyAction::SensitivityUp | KeyAction::SensitivityDown => {
+                let factor = if action == KeyAction::SensitivityUp { 1.15 } else { 1.0 / 1.15 };
+                self.sensitivity =
+                    (self.sensitivity * factor).clamp(SENSITIVITY_RANGE.0, SENSITIVITY_RANGE.1);
+                self.sensitivity_serial += 1;
+                let text = format!("Sensitivity {:.2}\u{d7}", self.sensitivity);
+                self.instances[idx].0.show_osd(text);
+            }
+        }
+    }
+
+    fn set_paused(&mut self, idx: usize, paused: bool) {
+        let inst = &mut self.instances[idx].0;
+        if inst.paused != paused {
+            inst.paused = paused;
+            if !paused {
+                inst.idle.wake();
+            }
+            self.bus.publish(Event::PausedChanged { instance: inst.name().to_owned(), paused });
+        }
+    }
+
+    // ----- reloads ------------------------------------------------------------
+
+    /// Re-scan preset directories.
+    pub fn reload_presets(&mut self) {
+        let library = load_library(&self.opts.user_preset_dirs);
+        for e in library.errors() {
+            tracing::warn!("preset error: {e}");
+        }
+        self.library = Arc::new(library);
+        self.library_serial += 1;
+        for idx in 0..self.instances.len() {
+            let inst = &mut self.instances[idx].0;
+            match inst.refresh_candidates(&self.config, &self.library) {
+                Some(next) => self.switch(idx, &next, TransitionKind::Cut),
+                None => inst.reload_preset(&self.config, &self.library),
+            }
+        }
+        tracing::info!("reloaded {} presets", self.library.len());
+    }
+
+    /// Re-read the config file and apply it.
+    pub fn reload_config(&mut self, host: &mut dyn Host) -> Result<(), String> {
+        let mut cfg = Config::load(&self.opts.config_path).map_err(|e| e.to_string())?;
+        self.opts.overrides.apply(&mut cfg);
+        let old = std::mem::replace(&mut self.config, cfg);
+        self.config_serial += 1;
+        if old.analysis.sensitivity != self.config.analysis.sensitivity {
+            self.sensitivity = self.config.analysis.sensitivity;
+            self.sensitivity_serial += 1;
+        }
+        if old.render.palette != self.config.render.palette {
+            let palette = self.config.render.palette.clone();
+            for (inst, _) in &mut self.instances {
+                inst.set_palette(&palette);
+            }
+        }
+        if self.opts.daemon {
+            self.sync_config_instances(host);
+        }
+        self.reload_presets();
+        self.bus.publish(Event::ConfigReloaded);
+        Ok(())
+    }
+
+    /// Daemon: make running config instances match the new config.
+    fn sync_config_instances(&mut self, host: &mut dyn Host) {
+        let wanted = self.config.effective_instances();
+        let running: Vec<(String, Origin)> =
+            self.instances.iter().map(|(i, o)| (i.name().to_owned(), *o)).collect();
+        for (name, origin) in running {
+            if origin != Origin::Config {
+                continue;
+            }
+            match wanted.iter().find(|w| w.name == name) {
+                None => {
+                    self.stop_instance(&name, host);
+                }
+                Some(new_cfg) => {
+                    let Some(idx) = self.index_of(&name) else { continue };
+                    let old = self.instances[idx].0.cfg.clone();
+                    if needs_new_surfaces(&old, new_cfg) {
+                        host.close(&name);
+                        match host.open(new_cfg) {
+                            Ok(outputs) => self.instances[idx].0.outputs = outputs,
+                            Err(e) => tracing::error!("instance {name:?}: {}", e.message),
+                        }
+                    }
+                    let inst = &mut self.instances[idx].0;
+                    if old.opacity != new_cfg.opacity {
+                        inst.opacity = new_cfg.opacity;
+                    }
+                    let fixed_changed = old.preset != new_cfg.preset;
+                    inst.cfg = new_cfg.clone();
+                    if fixed_changed {
+                        if let Some(p) = new_cfg.preset.clone().filter(|p| self.library.get(p).is_some()) {
+                            self.switch(idx, &p, TransitionKind::Cut);
+                        }
+                    }
+                }
+            }
+        }
+        for cfg in wanted {
+            if cfg.autostart
+                && self.index_of(&cfg.name).is_none()
+                && !self.stopped_by_user.contains(&cfg.name)
+            {
+                let name = cfg.name.clone();
+                if let Err(e) = self.start_instance(cfg, Origin::Config, host) {
+                    tracing::error!("cannot start instance {name:?}: {}", e.message);
+                }
+            }
+        }
+    }
+
+    // ----- IPC ----------------------------------------------------------------
+
+    /// Indices of the instances a request targets.
+    fn targets(&self, instance: &Option<String>) -> Result<Vec<usize>, HostError> {
+        let not_found = |message: String| HostError { kind: ErrorKind::NotFound, message };
+        match instance {
+            Some(name) => self.index_of(name).map(|i| vec![i]).ok_or_else(|| {
+                let running: Vec<&str> = self.instances().map(Instance::name).collect();
+                not_found(if running.is_empty() {
+                    format!("no instance named {name:?} (none are running)")
+                } else {
+                    format!("no instance named {name:?} (running: {})", running.join(", "))
+                })
+            }),
+            None if self.instances.is_empty() => Err(not_found(
+                "no visualizer is running; start one with `sonolux start desktop` or `sonolux fullscreen`"
+                    .into(),
+            )),
+            None => Ok((0..self.instances.len()).collect()),
+        }
+    }
+
+    fn handle_switch(
+        &mut self,
+        instance: &Option<String>,
+        pick: fn(&mut Instance) -> Option<String>,
+    ) -> Response {
+        let targets = match self.targets(instance) {
+            Ok(t) => t,
+            Err(e) => return error(e.kind, e.message),
+        };
+        let transition = self.manual_transition();
+        let mut switched = false;
+        for idx in targets {
+            if let Some(next) = pick(&mut self.instances[idx].0) {
+                self.instances[idx].0.idle.wake();
+                self.switch(idx, &next, transition);
+                switched = true;
+            }
+        }
+        if switched {
+            Response::Ok
+        } else {
+            error(ErrorKind::NotFound, "no presets available for this instance")
+        }
+    }
+
+    fn unique_name(&self, base: &str) -> String {
+        if self.index_of(base).is_none() {
+            return base.to_owned();
+        }
+        (2..).map(|n| format!("{base}-{n}")).find(|n| self.index_of(n).is_none()).unwrap_or_default()
+    }
+
+    /// Answer one IPC request.
+    pub fn handle(&mut self, request: Request, host: &mut dyn Host) -> Response {
+        match request {
+            Request::Ping => Response::Pong { version: sonolux_core::VERSION.into() },
+            Request::Status => Response::Status(self.status()),
+            Request::ListPresets => {
+                Response::Presets(self.library.iter().map(|p| PresetInfo::from_preset(p)).collect())
+            }
+            Request::ListPalettes => Response::Palettes(self.palettes()),
+            Request::ListInstances => Response::Instances(self.instance_statuses()),
+            Request::ListOutputs => match host.outputs() {
+                Ok(outputs) => Response::Outputs(outputs),
+                Err(e) => error(e.kind, e.message),
+            },
+            Request::SetPreset { instance, preset } => {
+                if self.library.get(&preset).is_none() {
+                    return error(
+                        ErrorKind::NotFound,
+                        format!("unknown preset {preset:?}; see `sonolux list presets`"),
+                    );
+                }
+                let targets = match self.targets(&instance) {
+                    Ok(t) => t,
+                    Err(e) => return error(e.kind, e.message),
+                };
+                let transition = self.manual_transition();
+                for idx in targets {
+                    self.instances[idx].0.idle.wake();
+                    self.switch(idx, &preset, transition);
+                }
+                Response::Ok
+            }
+            Request::Next { instance } => self.handle_switch(&instance, Instance::advance),
+            Request::Previous { instance } => self.handle_switch(&instance, Instance::previous),
+            Request::Random { instance } => self.handle_switch(&instance, Instance::random),
+            Request::SetParam { instance, name, value } => self.set_param(&instance, &name, &value),
+            Request::SetPalette { instance, palette } => {
+                let builtin = matches!(palette.as_str(), "preset" | "auto" | "accent");
+                if !builtin && self.library.palette(&palette).is_none() {
+                    return error(
+                        ErrorKind::NotFound,
+                        format!("unknown palette {palette:?}; use preset, auto, accent or see `sonolux list palettes`"),
+                    );
+                }
+                let targets = match self.targets(&instance) {
+                    Ok(t) => t,
+                    Err(e) => return error(e.kind, e.message),
+                };
+                for idx in targets {
+                    self.instances[idx].0.set_palette(&palette);
+                }
+                Response::Ok
+            }
+            Request::Pause { instance } => self.pause_request(&instance, Some(true)),
+            Request::Resume { instance } => self.pause_request(&instance, Some(false)),
+            Request::TogglePause { instance } => self.pause_request(&instance, None),
+            Request::SetOpacity { instance, opacity } => {
+                if !(0.0..=1.0).contains(&opacity) {
+                    return error(ErrorKind::InvalidArgument, "opacity must be between 0 and 1");
+                }
+                let targets = match self.targets(&instance) {
+                    Ok(t) => t,
+                    Err(e) => return error(e.kind, e.message),
+                };
+                for idx in targets {
+                    self.instances[idx].0.opacity = opacity;
+                }
+                Response::Ok
+            }
+            Request::StartInstance { instance } => match self.start(instance, host) {
+                Ok(()) => Response::Ok,
+                Err(e) => error(e.kind, e.message),
+            },
+            Request::StopInstance { name } => {
+                if self.stop_instance(&name, host) {
+                    self.stopped_by_user.insert(name);
+                    Response::Ok
+                } else {
+                    error(ErrorKind::NotFound, format!("no instance named {name:?}"))
+                }
+            }
+            Request::OpenFullscreen { output, preset } => {
+                if let Some(p) = preset.as_deref().filter(|p| self.library.get(p).is_none()) {
+                    return error(ErrorKind::NotFound, format!("unknown preset {p:?}"));
+                }
+                let cfg = InstanceConfig {
+                    name: self.unique_name("fullscreen"),
+                    mode: Mode::Fullscreen,
+                    output: output.unwrap_or_else(|| "primary".into()),
+                    preset,
+                    autostart: false,
+                    ..InstanceConfig::default()
+                };
+                match self.start_instance(cfg, Origin::AdHoc, host) {
+                    Ok(()) => Response::Ok,
+                    Err(e) => error(e.kind, e.message),
+                }
+            }
+            Request::ReloadConfig => match self.reload_config(host) {
+                Ok(()) => Response::Ok,
+                Err(e) => error(ErrorKind::InvalidArgument, e),
+            },
+            Request::ReloadPresets => {
+                self.reload_presets();
+                Response::Ok
+            }
+            // Subscriptions are handled by the IPC server itself.
+            Request::Subscribe { .. } => Response::Ok,
+            Request::Quit => {
+                tracing::info!("quit requested over IPC");
+                self.request_quit(host);
+                Response::Ok
+            }
+        }
+    }
+
+    fn set_param(&mut self, instance: &Option<String>, name: &str, value: &ParamValue) -> Response {
+        let targets = match self.targets(instance) {
+            Ok(t) => t,
+            Err(e) => return error(e.kind, e.message),
+        };
+        let mut applied = 0;
+        let mut last_err = None;
+        for idx in targets {
+            let inst = &mut self.instances[idx].0;
+            let Some(preset) = self.library.get(inst.preset()) else { continue };
+            let Some(spec) = preset.param(name) else {
+                let known: Vec<&str> = preset.manifest.params.iter().map(|p| p.id.as_str()).collect();
+                last_err = Some(error(
+                    ErrorKind::NotFound,
+                    if known.is_empty() {
+                        format!("preset {:?} has no parameters", preset.id())
+                    } else {
+                        format!(
+                            "preset {:?} has no parameter {name:?} (has: {})",
+                            preset.id(),
+                            known.join(", ")
+                        )
+                    },
+                ));
+                continue;
+            };
+            match spec.coerce(value) {
+                Ok(v) => {
+                    inst.set_param(name, v);
+                    applied += 1;
+                }
+                Err(e) => last_err = Some(error(ErrorKind::InvalidArgument, e)),
+            }
+        }
+        match (applied, last_err) {
+            (0, Some(e)) => e,
+            (0, None) => error(ErrorKind::NotFound, "no preset is active"),
+            _ => Response::Ok,
+        }
+    }
+
+    fn pause_request(&mut self, instance: &Option<String>, paused: Option<bool>) -> Response {
+        let targets = match self.targets(instance) {
+            Ok(t) => t,
+            Err(e) => return error(e.kind, e.message),
+        };
+        // Toggling several instances in different states: pause all if any runs.
+        let new = paused.unwrap_or_else(|| targets.iter().any(|&i| !self.instances[i].0.paused));
+        for idx in targets {
+            self.set_paused(idx, new);
+        }
+        Response::Ok
+    }
+
+    fn palettes(&self) -> Vec<PaletteInfo> {
+        self.library
+            .palettes()
+            .map(|p| PaletteInfo {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                swatch: (0..8).map(|i| p.sample(i as f32 / 7.0).to_hex()).collect(),
+            })
+            .collect()
+    }
+
+    fn instance_statuses(&self) -> Vec<InstanceStatus> {
+        let now = Instant::now();
+        self.instances().map(|i| i.status(&self.library, now)).collect()
+    }
+
+    /// Full status report.
+    pub fn status(&self) -> StatusInfo {
+        StatusInfo {
+            version: sonolux_core::VERSION.into(),
+            pid: std::process::id(),
+            uptime_secs: self.started.elapsed().as_secs(),
+            audio_backend: self.audio.backend.clone(),
+            audio_device: self.audio.device.clone(),
+            audio_state: self.audio.state.clone(),
+            platform: self.opts.platform.clone(),
+            compositor: self.opts.compositor.clone(),
+            instances: self.instance_statuses(),
+        }
+    }
+}
+
+/// Fields whose change requires recreating an instance's surfaces.
+fn needs_new_surfaces(old: &InstanceConfig, new: &InstanceConfig) -> bool {
+    old.mode != new.mode
+        || old.output != new.output
+        || old.layer != new.layer
+        || old.anchor != new.anchor
+        || old.width != new.width
+        || old.height != new.height
+        || old.margin != new.margin
+        || old.click_through != new.click_through
+        || old.x11_window_type != new.x11_window_type
+}
+
+/// Built-in presets plus user directories.
+pub fn load_library(user_dirs: &[PathBuf]) -> PresetLibrary {
+    PresetLibrary::load(user_dirs)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use sonolux_core::config::PlaylistConfig;
+    use sonolux_core::preset::{Preset, PresetOrigin};
+    use std::collections::BTreeMap;
+
+    /// A host that records calls.
+    #[derive(Debug, Default)]
+    pub struct FakeHost {
+        pub opened: Vec<String>,
+        pub closed: Vec<String>,
+        pub quit: bool,
+        pub fail_open: bool,
+    }
+
+    impl Host for FakeHost {
+        fn outputs(&mut self) -> Result<Vec<OutputInfo>, HostError> {
+            Ok(vec![OutputInfo {
+                name: "TEST-1".into(),
+                description: "Test".into(),
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                scale: 1.0,
+                refresh_mhz: 60_000,
+                primary: true,
+            }])
+        }
+        fn open(&mut self, instance: &InstanceConfig) -> Result<Vec<String>, HostError> {
+            if self.fail_open {
+                return Err(HostError::unsupported("no layer-shell"));
+            }
+            self.opened.push(instance.name.clone());
+            Ok(vec!["TEST-1".into()])
+        }
+        fn close(&mut self, name: &str) {
+            self.closed.push(name.to_owned());
+        }
+        fn quit(&mut self) {
+            self.quit = true;
+        }
+    }
+
+    fn preset(id: &str, transparent: bool) -> Preset {
+        let manifest = format!(
+            r#"
+            id = "{id}"
+            name = "{id} name"
+            description = "test"
+            transparent = {transparent}
+            [[param]]
+            id = "speed"
+            label = "Speed"
+            kind = "float"
+            default = 1.0
+            min = 0.0
+            max = 2.0
+            [[pass]]
+            fragment = "main.frag"
+            "#
+        );
+        let files = BTreeMap::from([("main.frag".to_owned(), "void main(){}".to_owned())]);
+        Preset::from_parts(id, &manifest, files, PresetOrigin::Builtin).unwrap()
+    }
+
+    pub fn library() -> Arc<PresetLibrary> {
+        let mut lib = PresetLibrary::empty();
+        for (id, t) in [("bars", true), ("wave", true), ("radial", true), ("tunnel", false)] {
+            lib.insert(preset(id, t));
+        }
+        lib.insert_palette(sonolux_core::palette::Palette::even(
+            "fire",
+            "Fire",
+            &[sonolux_core::palette::Rgb([0.0; 3]), sonolux_core::palette::Rgb([1.0; 3])],
+        ));
+        Arc::new(lib)
+    }
+
+    fn state_with(config: Config, daemon: bool) -> AppState {
+        let opts = StateOptions {
+            config_path: PathBuf::from("/nonexistent/sonolux-test.toml"),
+            user_preset_dirs: vec![],
+            daemon,
+            overrides: ConfigOverrides::default(),
+            platform: "test".into(),
+            compositor: "none".into(),
+        };
+        AppState::new(config, library(), opts, EventBus::new())
+    }
+
+    fn config() -> Config {
+        Config {
+            playlist: PlaylistConfig {
+                shuffle: false,
+                duration_secs: 10.0,
+                switch_on_beat: false,
+                ..Default::default()
+            },
+            ..Config::default()
+        }
+    }
+
+    fn daemon() -> (AppState, FakeHost) {
+        let mut host = FakeHost::default();
+        let mut state = state_with(config(), true);
+        state.start_configured(&mut host);
+        (state, host)
+    }
+
+    fn preset_of(state: &AppState, name: &str) -> String {
+        state.instance(name).unwrap().preset().to_owned()
+    }
+
+    #[test]
+    fn daemon_starts_default_desktop_instance_with_transparent_presets() {
+        let (state, host) = daemon();
+        assert_eq!(host.opened, vec!["desktop"]);
+        let inst = state.instance("desktop").unwrap();
+        assert_eq!(inst.rotation(), ["bars", "radial", "wave"]);
+        assert_eq!(inst.preset(), "bars");
+    }
+
+    #[test]
+    fn next_prev_random_and_set() {
+        let (mut state, mut host) = daemon();
+        assert_eq!(state.handle(Request::Next { instance: None }, &mut host), Response::Ok);
+        assert_eq!(preset_of(&state, "desktop"), "radial");
+        state.handle(Request::Previous { instance: None }, &mut host);
+        assert_eq!(preset_of(&state, "desktop"), "bars");
+        state.handle(Request::Random { instance: None }, &mut host);
+        assert_ne!(preset_of(&state, "desktop"), "bars");
+        let r = state.handle(Request::SetPreset { instance: None, preset: "tunnel".into() }, &mut host);
+        assert_eq!(r, Response::Ok);
+        assert_eq!(preset_of(&state, "desktop"), "tunnel");
+        let r = state.handle(Request::SetPreset { instance: None, preset: "nope".into() }, &mut host);
+        assert!(matches!(r, Response::Error { kind: ErrorKind::NotFound, .. }));
+        let r = state.handle(Request::Next { instance: Some("ghost".into()) }, &mut host);
+        assert!(
+            matches!(r, Response::Error { kind: ErrorKind::NotFound, ref message } if message.contains("desktop"))
+        );
+    }
+
+    #[test]
+    fn switches_publish_events() {
+        let (mut state, mut host) = daemon();
+        let (tx, rx) = std::sync::mpsc::sync_channel(16);
+        state.bus().subscribe(1, tx, false);
+        state.handle(Request::Next { instance: None }, &mut host);
+        let line = rx.try_recv().unwrap();
+        let text = std::str::from_utf8(&line).unwrap();
+        assert!(text.contains("preset_changed") && text.contains("radial"), "{text}");
+    }
+
+    #[test]
+    fn params_are_validated_coerced_and_kept_per_preset() {
+        let (mut state, mut host) = daemon();
+        let r = state.handle(
+            Request::SetParam { instance: None, name: "speed".into(), value: ParamValue::Int(5) },
+            &mut host,
+        );
+        assert_eq!(r, Response::Ok);
+        let inst = state.instance("desktop").unwrap();
+        assert_eq!(inst.param_overrides()["speed"], ParamValue::Float(2.0));
+        let r = state.handle(
+            Request::SetParam { instance: None, name: "warp".into(), value: ParamValue::Int(1) },
+            &mut host,
+        );
+        assert!(
+            matches!(r, Response::Error { kind: ErrorKind::NotFound, ref message } if message.contains("speed"))
+        );
+        let r = state.handle(
+            Request::SetParam { instance: None, name: "speed".into(), value: ParamValue::Text("x".into()) },
+            &mut host,
+        );
+        assert!(matches!(r, Response::Error { kind: ErrorKind::InvalidArgument, .. }));
+        // Switching away and back keeps the session value.
+        state.handle(Request::Next { instance: None }, &mut host);
+        assert!(state.instance("desktop").unwrap().param_overrides().is_empty());
+        state.handle(Request::Previous { instance: None }, &mut host);
+        assert_eq!(state.instance("desktop").unwrap().param_overrides()["speed"], ParamValue::Float(2.0));
+    }
+
+    #[test]
+    fn config_param_overrides_apply() {
+        let mut cfg = config();
+        cfg.presets.insert("bars".into(), BTreeMap::from([("speed".to_owned(), ParamValue::Float(0.5))]));
+        let mut state = state_with(cfg, true);
+        let mut host = FakeHost::default();
+        state.start_configured(&mut host);
+        let st = state.status();
+        assert_eq!(st.instances[0].params, vec![("speed".to_owned(), ParamValue::Float(0.5))]);
+    }
+
+    #[test]
+    fn palette_opacity_pause() {
+        let (mut state, mut host) = daemon();
+        assert_eq!(
+            state.handle(Request::SetPalette { instance: None, palette: "fire".into() }, &mut host),
+            Response::Ok
+        );
+        assert_eq!(state.instance("desktop").unwrap().palette(), "fire");
+        assert!(matches!(
+            state.handle(Request::SetPalette { instance: None, palette: "nope".into() }, &mut host),
+            Response::Error { kind: ErrorKind::NotFound, .. }
+        ));
+        assert!(matches!(
+            state.handle(Request::SetOpacity { instance: None, opacity: 2.0 }, &mut host),
+            Response::Error { kind: ErrorKind::InvalidArgument, .. }
+        ));
+        state.handle(Request::SetOpacity { instance: None, opacity: 0.5 }, &mut host);
+        assert_eq!(state.instance("desktop").unwrap().effective_opacity(), 0.5);
+        state.handle(Request::TogglePause { instance: None }, &mut host);
+        assert!(state.instance("desktop").unwrap().paused);
+        state.handle(Request::TogglePause { instance: None }, &mut host);
+        assert!(!state.instance("desktop").unwrap().paused);
+        state.handle(Request::Pause { instance: Some("desktop".into()) }, &mut host);
+        assert!(state.status().instances[0].paused);
+    }
+
+    #[test]
+    fn instances_start_and_stop() {
+        let (mut state, mut host) = daemon();
+        let r =
+            state.handle(Request::OpenFullscreen { output: None, preset: Some("tunnel".into()) }, &mut host);
+        assert_eq!(r, Response::Ok);
+        let fs = state.instance("fullscreen").unwrap();
+        assert_eq!(fs.preset(), "tunnel");
+        assert_eq!(fs.cfg.output, "primary");
+        // Opaque presets are allowed outside desktop mode.
+        assert!(fs.rotation().contains(&"tunnel".to_owned()));
+        state.handle(Request::OpenFullscreen { output: None, preset: None }, &mut host);
+        assert!(state.instance("fullscreen-2").is_some());
+        let dup = state.handle(Request::StartInstance { instance: InstanceConfig::default() }, &mut host);
+        assert!(matches!(dup, Response::Error { kind: ErrorKind::InvalidArgument, .. }));
+        assert_eq!(
+            state.handle(Request::StopInstance { name: "fullscreen".into() }, &mut host),
+            Response::Ok
+        );
+        assert_eq!(host.closed, vec!["fullscreen"]);
+        assert!(matches!(
+            state.handle(Request::StopInstance { name: "fullscreen".into() }, &mut host),
+            Response::Error { kind: ErrorKind::NotFound, .. }
+        ));
+        // Daemons survive with zero instances.
+        state.handle(Request::StopInstance { name: "desktop".into() }, &mut host);
+        state.handle(Request::StopInstance { name: "fullscreen-2".into() }, &mut host);
+        assert!(!host.quit);
+        assert!(matches!(state.handle(Request::Next { instance: None }, &mut host), Response::Error { .. }));
+    }
+
+    #[test]
+    fn run_mode_quits_with_its_last_instance() {
+        let mut state = state_with(config(), false);
+        let mut host = FakeHost::default();
+        state
+            .start(InstanceConfig { name: "run".into(), mode: Mode::Window, ..Default::default() }, &mut host)
+            .unwrap();
+        state.surfaces_closed("run", &mut host);
+        assert!(host.quit);
+        assert!(state.quit_requested());
+    }
+
+    #[test]
+    fn host_failures_are_reported() {
+        let mut state = state_with(config(), true);
+        let mut host = FakeHost { fail_open: true, ..Default::default() };
+        state.start_configured(&mut host); // logged, not fatal
+        assert_eq!(state.instances().count(), 0);
+        let r = state.handle(Request::OpenFullscreen { output: None, preset: None }, &mut host);
+        assert!(matches!(r, Response::Error { kind: ErrorKind::Unsupported, .. }));
+    }
+
+    #[test]
+    fn playlist_advances_on_schedule_and_idles_in_silence() {
+        let (mut state, _host) = daemon();
+        let mut frame = AudioFrame::silent();
+        frame.features.silence = 0.0;
+        let t0 = Instant::now();
+        let dt = 1.0 / 30.0;
+        let mut seen = vec![preset_of(&state, "desktop")];
+        for i in 0..(30 * 25) {
+            assert!(state.tick(&frame, dt, t0 + Duration::from_secs_f32(i as f32 * dt)));
+            let p = preset_of(&state, "desktop");
+            if seen.last() != Some(&p) {
+                seen.push(p);
+            }
+        }
+        assert_eq!(seen, ["bars", "radial", "wave"]);
+
+        // Silence: fade out and idle after the timeout; the playlist stops.
+        frame.features.silence = 1.0;
+        let mut active = true;
+        for _ in 0..(30 * 12) {
+            active = state.tick(&frame, dt, t0);
+        }
+        assert!(!active);
+        assert!(state.status().instances[0].idle);
+        let resting = preset_of(&state, "desktop");
+        for _ in 0..(30 * 60) {
+            assert!(!state.tick(&frame, dt, t0));
+        }
+        assert_eq!(preset_of(&state, "desktop"), resting);
+        frame.features.silence = 0.0;
+        assert!(state.tick(&frame, dt, t0));
+    }
+
+    #[test]
+    fn paused_instances_do_not_advance() {
+        let (mut state, mut host) = daemon();
+        state.handle(Request::Pause { instance: None }, &mut host);
+        let mut frame = AudioFrame::silent();
+        frame.features.silence = 0.0;
+        for _ in 0..(30 * 30) {
+            assert!(!state.tick(&frame, 1.0 / 30.0, Instant::now()));
+        }
+        assert_eq!(preset_of(&state, "desktop"), "bars");
+    }
+
+    #[test]
+    fn levels_are_published_only_when_asked() {
+        let (mut state, _host) = daemon();
+        let (tx, rx) = std::sync::mpsc::sync_channel(64);
+        state.bus().subscribe(1, tx, true);
+        let frame = AudioFrame::silent();
+        let t0 = Instant::now();
+        for i in 0..30 {
+            state.tick(&frame, 1.0 / 30.0, t0 + Duration::from_millis(i * 33));
+        }
+        let n = rx.try_iter().count();
+        assert!((14..=16).contains(&n), "{n} level events in 1 s");
+    }
+
+    #[test]
+    fn failed_presets_are_skipped() {
+        let (mut state, _host) = daemon();
+        state.preset_failed("desktop", "bars", "syntax error");
+        assert_eq!(preset_of(&state, "desktop"), "radial");
+        assert!(!state.instance("desktop").unwrap().rotation().contains(&"bars".to_owned()));
+        // A stale failure report for a preset no longer shown is ignored.
+        state.preset_failed("desktop", "wave", "late");
+        assert_eq!(preset_of(&state, "desktop"), "radial");
+    }
+
+    #[test]
+    fn keys_change_state() {
+        let (mut state, _host) = daemon();
+        let before = state.instance("desktop").unwrap().serials();
+        state.key_action("desktop", KeyAction::Next);
+        assert_eq!(preset_of(&state, "desktop"), "radial");
+        state.key_action("desktop", KeyAction::TogglePause);
+        assert!(state.instance("desktop").unwrap().paused);
+        state.key_action("desktop", KeyAction::SensitivityUp);
+        assert!(state.sensitivity().0 > 1.0);
+        state.key_action("desktop", KeyAction::Help);
+        let after = state.instance("desktop").unwrap().serials();
+        assert!(after.osd > before.osd);
+        assert_eq!(state.instance("desktop").unwrap().osd_text(), KEY_HELP);
+    }
+
+    #[test]
+    fn status_and_listings() {
+        let (mut state, mut host) = daemon();
+        let Response::Status(st) = state.handle(Request::Status, &mut host) else { panic!() };
+        assert_eq!(st.instances.len(), 1);
+        assert_eq!(st.platform, "test");
+        let Response::Presets(p) = state.handle(Request::ListPresets, &mut host) else { panic!() };
+        assert_eq!(p.len(), 4);
+        let Response::Palettes(p) = state.handle(Request::ListPalettes, &mut host) else { panic!() };
+        assert_eq!(p[0].swatch.len(), 8);
+        let Response::Outputs(o) = state.handle(Request::ListOutputs, &mut host) else { panic!() };
+        assert_eq!(o[0].name, "TEST-1");
+        assert_eq!(state.handle(Request::Quit, &mut host), Response::Ok);
+        assert!(host.quit);
+    }
+}

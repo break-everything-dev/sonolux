@@ -1,0 +1,228 @@
+//! `sonolux run` and `sonolux daemon`.
+
+use std::fs::OpenOptions;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use anyhow::{anyhow, Context, Result};
+use sonolux_core::config::{Config, InstanceConfig, Mode};
+
+use super::{config_path, pretty_path, socket_path, ExitError, EXIT_ALREADY_RUNNING};
+use crate::app::ipc_server::{probe, AlreadyRunning, SocketState};
+use crate::app::state::ConfigOverrides;
+use crate::app::{launch, LaunchOptions};
+use crate::cli::{DaemonArgs, GlobalArgs, RunArgs};
+
+/// Build the instance `sonolux run` shows: the named (or first) configured
+/// instance, with command-line flags on top.
+pub fn run_instance(config: &Config, args: &RunArgs) -> InstanceConfig {
+    let configured = config.effective_instances();
+    let base = match &args.instance {
+        Some(name) => configured
+            .iter()
+            .find(|i| &i.name == name)
+            .cloned()
+            .unwrap_or_else(|| InstanceConfig { name: name.clone(), ..InstanceConfig::default() }),
+        None => configured.first().cloned().unwrap_or_default(),
+    };
+    let mut inst = base;
+    if let Some(mode) = args.mode {
+        let mode: Mode = mode.into();
+        if mode != inst.mode && mode != Mode::Desktop && inst.output == "all" {
+            // "all" makes sense for desktop bars, not for one window.
+            inst.output = "primary".into();
+        }
+        inst.mode = mode;
+    }
+    if let Some(output) = &args.output {
+        inst.output.clone_from(output);
+    }
+    if let Some(preset) = &args.preset {
+        inst.preset = Some(preset.clone());
+    }
+    inst
+}
+
+fn overrides(args: &RunArgs) -> ConfigOverrides {
+    ConfigOverrides { audio_backend: args.audio_backend.map(Into::into), audio_file: args.audio_file.clone() }
+}
+
+fn already_running(path: &std::path::Path) -> ExitError {
+    ExitError::new(
+        EXIT_ALREADY_RUNNING,
+        format!(
+            "Sonolux is already running (socket {}).\nUse `sonolux status` to see it or `sonolux quit` to stop it.",
+            pretty_path(path)
+        ),
+    )
+}
+
+fn map_already_running(e: anyhow::Error) -> anyhow::Error {
+    match e.downcast::<AlreadyRunning>() {
+        Ok(AlreadyRunning(path)) => already_running(&path).into(),
+        Err(e) => e,
+    }
+}
+
+/// `sonolux run`.
+pub fn run(global: &GlobalArgs, args: &RunArgs) -> Result<()> {
+    let path = config_path(global);
+    let config =
+        Config::load(&path).with_context(|| format!("fix {} or move it away", pretty_path(&path)))?;
+    let instance = run_instance(&config, args);
+    let socket = socket_path(global);
+    let serve_ipc = probe(&socket) != SocketState::Live;
+    if !serve_ipc {
+        tracing::info!(
+            "a daemon owns {}; this visualizer will not answer control commands",
+            socket.display()
+        );
+    }
+    if let Some(preset) = &instance.preset {
+        let lib = sonolux_core::preset::PresetLibrary::load(&crate::app::user_preset_dirs());
+        if lib.get(preset).is_none() {
+            return Err(anyhow!(
+                "unknown preset {preset:?}; see `sonolux list presets` or `sonolux render --help`"
+            ));
+        }
+    }
+    launch(LaunchOptions {
+        config,
+        config_path: path,
+        daemon: false,
+        headless: false,
+        watch: args.watch,
+        socket,
+        serve_ipc,
+        instance: Some(instance),
+        overrides: overrides(args),
+        window_size: args.size,
+    })
+    .map_err(map_already_running)
+}
+
+/// `sonolux daemon`.
+pub fn daemon(global: &GlobalArgs, args: &DaemonArgs) -> Result<()> {
+    let socket = socket_path(global);
+    if probe(&socket) == SocketState::Live {
+        return Err(already_running(&socket).into());
+    }
+    if args.detach {
+        return detach(global, args);
+    }
+    let path = config_path(global);
+    // A daemon started at login should come up even with a broken config;
+    // `sonolux doctor` and `sonolux config check` explain the problem.
+    let config = Config::load(&path).unwrap_or_else(|e| {
+        tracing::error!("{e}; using the default configuration");
+        Config::default()
+    });
+    launch(LaunchOptions {
+        config,
+        config_path: path,
+        daemon: true,
+        headless: args.headless,
+        watch: args.watch,
+        socket,
+        serve_ipc: true,
+        instance: None,
+        overrides: ConfigOverrides::default(),
+        window_size: None,
+    })
+    .map_err(map_already_running)
+}
+
+/// Re-run ourselves in the background and wait until the socket answers.
+fn detach(global: &GlobalArgs, args: &DaemonArgs) -> Result<()> {
+    let log_path = sonolux_core::paths::cache_dir().join("daemon.log");
+    if let Some(dir) = log_path.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    }
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .with_context(|| format!("cannot open {}", log_path.display()))?;
+    let exe = std::env::current_exe().context("cannot find the sonolux binary")?;
+    let mut cmd = Command::new(exe);
+    cmd.arg("daemon");
+    if args.headless {
+        cmd.arg("--headless");
+    }
+    if args.watch {
+        cmd.arg("--watch");
+    }
+    if let Some(c) = &global.config {
+        cmd.arg("--config").arg(c);
+    }
+    let socket = socket_path(global);
+    cmd.arg("--socket").arg(&socket);
+    for _ in 0..global.verbose {
+        cmd.arg("-v");
+    }
+    // Own process group: Ctrl+C in this terminal must not reach the daemon.
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).process_group(0);
+    let mut child = cmd.spawn().context("cannot start the daemon")?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if probe(&socket) == SocketState::Live {
+            if !global.quiet {
+                println!("Sonolux daemon started (pid {}). Log: {}", child.id(), pretty_path(&log_path));
+            }
+            return Ok(());
+        }
+        if let Some(status) = child.try_wait()? {
+            return Err(anyhow!(
+                "the daemon exited during start-up ({status}); see {}",
+                pretty_path(&log_path)
+            ));
+        }
+        if Instant::now() >= deadline {
+            return Err(anyhow!(
+                "the daemon did not answer within 10 seconds; see {}",
+                pretty_path(&log_path)
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::ModeArg;
+
+    #[test]
+    fn run_uses_the_first_instance_with_overrides() {
+        let config = Config::from_toml(
+            "[[instance]]\nname = \"bar\"\nheight = 200\n[[instance]]\nname = \"big\"\nmode = \"fullscreen\"\n",
+        )
+        .unwrap();
+        let inst = run_instance(&config, &RunArgs::default());
+        assert_eq!(inst.name, "bar");
+        assert_eq!(inst.mode, Mode::Desktop);
+
+        let args = RunArgs { mode: Some(ModeArg::Window), preset: Some("bars".into()), ..RunArgs::default() };
+        let inst = run_instance(&config, &args);
+        assert_eq!((inst.name.as_str(), inst.mode, inst.output.as_str()), ("bar", Mode::Window, "primary"));
+        assert_eq!(inst.preset.as_deref(), Some("bars"));
+
+        let args = RunArgs { instance: Some("big".into()), ..RunArgs::default() };
+        assert_eq!(run_instance(&config, &args).mode, Mode::Fullscreen);
+
+        let args =
+            RunArgs { instance: Some("new".into()), output: Some("DP-2".into()), ..RunArgs::default() };
+        let inst = run_instance(&config, &args);
+        assert_eq!((inst.name.as_str(), inst.output.as_str()), ("new", "DP-2"));
+    }
+
+    #[test]
+    fn audio_file_implies_file_backend() {
+        let args = RunArgs { audio_file: Some("x.wav".into()), ..RunArgs::default() };
+        let mut cfg = Config::default();
+        overrides(&args).apply(&mut cfg);
+        assert_eq!(cfg.audio.backend, sonolux_core::config::AudioBackendKind::File);
+        assert_eq!(cfg.audio.file.as_deref(), Some(std::path::Path::new("x.wav")));
+    }
+}

@@ -164,14 +164,7 @@ fn dispatch(cli: &Cli) -> Result<()> {
         Command::Status(t) => control::status(g, t.instance.as_deref()),
         Command::List { what, target } => control::list(g, *what, target.instance.as_deref()),
         Command::Subscribe(args) => control::subscribe(g, args),
-        Command::Reload { presets_only, .. } => {
-            let req = if *presets_only { Request::ReloadPresets } else { Request::ReloadConfig };
-            control::simple(g, req, None, Report::Nothing)?;
-            if !g.quiet && !g.json {
-                println!("Reloaded.");
-            }
-            Ok(())
-        }
+        Command::Reload { presets_only, .. } => control::reload(g, *presets_only),
         Command::Quit(_) => control::quit(g),
         Command::Ping(_) => control::ping(g),
         Command::Render(args) => commands::render::run(g, args),

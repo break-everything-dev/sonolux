@@ -93,7 +93,7 @@ pub fn handle_event(state: &mut AppState, host: &mut dyn Host, event: AppEvent) 
             state.shutdown(host);
         }
         AppEvent::ReloadConfig => match state.reload_config(host) {
-            Ok(()) => tracing::info!("config reloaded"),
+            Ok(_) => tracing::info!("config reloaded"),
             Err(e) => tracing::error!("config not reloaded: {e}"),
         },
         AppEvent::PresetsChanged => state.reload_presets(),

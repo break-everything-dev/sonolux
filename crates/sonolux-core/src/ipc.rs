@@ -352,6 +352,13 @@ pub enum Response {
     Instances(Vec<InstanceStatus>),
     /// Reply to [`Request::ListOutputs`].
     Outputs(Vec<OutputInfo>),
+    /// Reply to [`Request::ReloadConfig`]: the new config is in effect,
+    /// except for the listed keys, which need a restart of the daemon
+    /// (for example `render.vsync`).
+    Reloaded {
+        /// Config keys whose new value only applies after a restart.
+        restart_needed: Vec<String>,
+    },
     /// The request failed.
     Error {
         /// Category.

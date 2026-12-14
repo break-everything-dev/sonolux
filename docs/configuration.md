@@ -19,6 +19,8 @@ $ sonolux reload            # apply the file to the running daemon
 
 `config check` reports unknown keys and unknown visualization parameters as **warnings** (they are ignored) and bad values as **errors**, all of them at once. Numbers must be finite (`nan` and `inf` are refused) and within the ranges below. The daemon, `sonolux run` and `sonolux reload` apply the same checks: a file with errors is refused with the same messages (the daemon does not start, exit status 5) instead of being replaced by the defaults. The control panel's Settings page edits this same file and preserves your comments.
 
+`sonolux reload` applies everything at once, except `fps`, `vsync`, `idle_poll_hz` and switching `pause_on_fullscreen_app` on: the running visualizer sets up its frame pacing and full-screen watcher once, so `reload` names those keys and they apply at the next start (`systemctl --user restart sonolux`, or `sonolux quit` and start it again). A file with errors is refused by `reload`, and the running configuration is kept.
+
 The file has these parts: `[audio]`, `[analysis]`, `[render]` (with `[render.post]`), `[playlist]`, any number of `[[instance]]` tables, and `[presets.<id>]` tables. A complete annotated example is at the {ref}`end of this page <full-example>`.
 
 ## `[audio]`: where the sound comes from

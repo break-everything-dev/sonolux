@@ -145,6 +145,7 @@ impl AppState {
             WorkerMsg::Failed { label, message } => {
                 self.toast(format!("Couldn't {label}. {message}"), ToastKind::Error, now);
             }
+            WorkerMsg::Notice(text) => self.toast(text, ToastKind::Info, now),
             WorkerMsg::Done { .. } => {}
         }
         reaction

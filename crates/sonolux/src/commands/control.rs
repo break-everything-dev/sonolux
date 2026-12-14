@@ -15,7 +15,7 @@ use sonolux_core::palette::Rgb;
 
 use super::{config_path, socket_path, ExitError, EXIT_NOT_RUNNING};
 use crate::cli::{FullscreenArgs, GlobalArgs, ListKind, StartArgs, SubscribeArgs};
-use crate::table::{terminal_width, Table};
+use crate::table::{printable, terminal_width, Table};
 
 /// Message shown when no daemon answers.
 pub fn not_running_message(path: &Path) -> String {
@@ -402,6 +402,34 @@ pub fn quit(global: &GlobalArgs) -> Result<()> {
         print_json(&Response::Ok)?;
     } else if !global.quiet {
         println!("Sonolux daemon stopped.");
+    }
+    Ok(())
+}
+
+/// `sonolux reload`: re-read the config (or only the presets) and say what
+/// still needs a restart.
+pub fn reload(global: &GlobalArgs, presets_only: bool) -> Result<()> {
+    let mut client = connect(global)?;
+    let req = if presets_only { Request::ReloadPresets } else { Request::ReloadConfig };
+    let response = request(&mut client, req)?;
+    if global.json {
+        return print_json(&response);
+    }
+    let restart_needed = match &response {
+        Response::Reloaded { restart_needed } => restart_needed.as_slice(),
+        _ => &[],
+    };
+    if restart_needed.is_empty() {
+        if !global.quiet {
+            println!("Reloaded.");
+        }
+    } else {
+        // Also shown with --quiet: the user would otherwise think it applied.
+        println!(
+            "Reloaded, but {} only take effect after a restart:\n  \
+             systemctl --user restart sonolux   (or `sonolux quit` and start it again)",
+            restart_needed.iter().map(|k| printable(k)).collect::<Vec<_>>().join(", ")
+        );
     }
     Ok(())
 }

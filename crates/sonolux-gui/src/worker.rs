@@ -116,6 +116,8 @@ pub enum WorkerMsg {
         /// The action.
         label: String,
     },
+    /// Something the user should know (for humans, shown as a notice).
+    Notice(String),
 }
 
 /// Handle to the worker threads.
@@ -364,7 +366,14 @@ impl ControlLoop {
             Response::Presets(p) => WorkerMsg::Presets(p),
             Response::Palettes(p) => WorkerMsg::Palettes(p),
             Response::Outputs(o) => WorkerMsg::Outputs(o),
-            Response::Instances(_) | Response::Ok | Response::Pong { .. } | Response::Error { .. } => return,
+            Response::Reloaded { restart_needed } if !restart_needed.is_empty() => WorkerMsg::Notice(
+                format!("Saved. {} will change after Sonolux restarts.", restart_needed.join(", ")),
+            ),
+            Response::Instances(_)
+            | Response::Ok
+            | Response::Reloaded { .. }
+            | Response::Pong { .. }
+            | Response::Error { .. } => return,
         };
         self.out.send(msg);
     }

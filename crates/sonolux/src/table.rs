@@ -26,6 +26,13 @@ pub fn display_width(s: &str) -> usize {
     width
 }
 
+/// `s` with control characters (terminal escape sequences, newlines, ...)
+/// replaced by U+FFFD, for printing text that came from the daemon or from
+/// files: a crafted instance or preset name must not drive the terminal.
+pub fn printable(s: &str) -> String {
+    s.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect()
+}
+
 /// Shorten `s` to `max` display columns with an ellipsis (plain text only).
 pub fn truncate(s: &str, max: usize) -> String {
     if display_width(s) <= max || max == 0 {

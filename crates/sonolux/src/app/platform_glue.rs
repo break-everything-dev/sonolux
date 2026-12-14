@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
-use sonolux_core::config::{Config, InstanceConfig, Mode};
+use sonolux_core::config::{Config, InstanceConfig, Mode, RenderConfig};
 use sonolux_core::ipc::ErrorKind;
 use sonolux_core::output::OutputInfo;
 use sonolux_core::palette::Rgb;
@@ -40,6 +40,8 @@ struct PlatformHost {
     /// Surfaces per instance, with the output each one is on.
     surfaces: HashMap<String, Vec<(SurfaceId, Option<String>)>>,
     window_size: Option<(u32, u32)>,
+    /// The `[render]` settings the event loop was started with.
+    started_render: Option<RenderConfig>,
 }
 
 impl PlatformHost {
@@ -123,6 +125,28 @@ impl Host for PlatformHost {
         if let Some(proxy) = &self.proxy {
             let _ = proxy.quit();
         }
+    }
+
+    fn restart_needed(&self, _old: &RenderConfig, new: &RenderConfig) -> Vec<String> {
+        // The platform's frame pacing, vsync, idle polling and X11
+        // full-screen watcher are set up once, from the config the event
+        // loop started with.
+        let Some(started) = &self.started_render else { return Vec::new() };
+        let mut keys = Vec::new();
+        if new.fps != started.fps {
+            keys.push("render.fps".to_owned());
+        }
+        if new.vsync != started.vsync {
+            keys.push("render.vsync".to_owned());
+        }
+        if new.idle_poll_hz != started.idle_poll_hz {
+            keys.push("render.idle_poll_hz".to_owned());
+        }
+        // Turning it off applies at once; turning it on needs the watcher.
+        if new.pause_on_fullscreen_app && !started.pause_on_fullscreen_app {
+            keys.push("render.pause_on_fullscreen_app".to_owned());
+        }
+        keys
     }
 }
 
@@ -628,6 +652,7 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) ->
         }),
         surfaces: HashMap::new(),
         window_size: opts.window_size,
+        started_render: Some(opts.config.render.clone()),
     };
     let audio = AudioInput::start(state.config());
     let mut state = state;

@@ -4,6 +4,46 @@
 // core and a soft halo.
 #include "spiral.glsl"
 
+// The ambient layer: a faint spiralling haze with drifting embers, always
+// there (dimmer in silence), so quiet passages are never black. In
+// log-polar space the smoke's spiral flow is a plain translation, so a grid
+// of cells there streams outwards along spiral arms.
+vec3 ambient(vec2 p) {
+    float r = max(length(p), 1e-3);
+    float a = atan(p.y, p.x);
+    float t = uMusicTime;
+    float lr = log(r);
+    float px = uResolution.y / 540.0;
+
+    // Haze: slow swirling noise, brightest in a broad ring.
+    vec2 hp = rot(0.04 * t + 1.2 * p_twist * lr) * p * 1.8 + vec2(0.0, -0.03 * t);
+    float h = smoothstep(-0.1, 0.6, fbm(hp, 3));
+    vec3 haze = palette(0.3);
+    haze *= 0.14 / max(luma(haze), 0.01);
+    vec3 col = haze * h * smoothstep(0.05, 0.4, r) * (1.0 - smoothstep(0.6, 1.8, r));
+
+    // Embers in two layers of spiral cells.
+    for (int i = 0; i < 2; i++) {
+        float fi = float(i);
+        float n = 14.0 + 6.0 * fi;
+        vec2 g = vec2(lr * 6.0 - t * (0.22 + 0.08 * fi),
+                      a / TAU * n + lr * 1.5 * p_twist + 0.04 * t);
+        vec2 c = floor(g);
+        c.y = mod(c.y, n);
+        vec2 hc = hash22(c + 17.0 * fi);
+        if (hc.x > 0.4) {
+            continue;
+        }
+        vec2 f = fract(g) - 0.5 - 0.5 * (hash22(c + 3.0 + fi) - 0.5);
+        vec2 dpx = vec2(f.x * r / 6.0, f.y * r * TAU / n) * 0.5 * uResolution.y;
+        float rad = (1.0 + 1.6 * hc.y) * px + 0.5;
+        float flick = 0.6 + 0.4 * sin(uTime * (1.5 + 3.0 * hc.y) + hc.x * 40.0);
+        float glow = exp(-dot(dpx, dpx) / (rad * rad)) + 0.15 * exp(-dot(dpx, dpx) / (9.0 * rad * rad));
+        col += palette(0.55 + 0.35 * hc.y) * glow * flick * 0.9;
+    }
+    return col * smoothstep(0.04, 0.2, r) * mix(1.0, 0.55, uSilence);
+}
+
 void main() {
     vec2 p = centered(vUv);
     vec2 s = texture(smoke, vUv).rg;
@@ -19,6 +59,7 @@ void main() {
     vec3 deep = palette(0.12);
     deep *= 0.02 / max(luma(deep), 0.01);
     col += deep * (1.3 - 0.7 * length(p));
+    col += ambient(p) * (1.0 - smoothstep(0.05, 0.5, luma(col)));
 
     // The ribbons, crisp at full resolution.
     float level2 = (0.35 + 0.65 * uEnergy) * mix(0.3, 1.0, 1.0 - uSilence);

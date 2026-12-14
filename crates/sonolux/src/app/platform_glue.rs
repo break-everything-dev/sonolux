@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use sonolux_core::config::{Config, InstanceConfig, Mode, RenderConfig};
-use sonolux_core::ipc::ErrorKind;
+use sonolux_core::ipc::{ErrorKind, Request, Response};
 use sonolux_core::output::OutputInfo;
 use sonolux_core::palette::Rgb;
 use sonolux_platform::{
@@ -26,6 +26,7 @@ use sonolux_render::{ErrorThrottle, FrameInfo, RenderSettings, Renderer, Transit
 use super::audio::AudioInput;
 use super::events::EventBus;
 use super::instance::{Serials, TransitionKind};
+use super::ipc_server::error;
 use super::state::{load_library, AppState, Host, HostError, KeyAction, StateOptions};
 use super::{
     handle_event, palette_selector, signals, user_preset_dirs, watch, AppEvent, EventSink, LaunchOptions,
@@ -161,8 +162,6 @@ struct Surface {
     applied: Serials,
     library_serial: u64,
     config_serial: u64,
-    /// Preset whose failure was already reported (avoid log spam).
-    failed_preset: Option<String>,
     last_draw: Option<Instant>,
     /// Rate limit for render errors that repeat every frame.
     render_errors: ErrorThrottle,
@@ -185,6 +184,25 @@ struct Glue {
     sensitivity_serial: u64,
     /// Why the requested instance could not start (`sonolux run`).
     start_error: Rc<RefCell<Option<String>>>,
+    /// `set` requests waiting until the renderers tried the new preset.
+    pending: Vec<PendingSwitch>,
+    /// Per instance: the last preset serial a renderer applied, and the
+    /// error if loading that preset failed.
+    applied_presets: HashMap<String, (u64, Option<String>)>,
+}
+
+/// How long a `set` reply waits for a renderer to try the new preset (it
+/// may be hidden and not drawing); after that the switch is reported as done.
+const SWITCH_REPLY_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// A `set` request whose reply waits for the renderers: a preset that fails
+/// to compile must be reported to the user, not swallowed.
+struct PendingSwitch {
+    reply: std::sync::mpsc::Sender<Response>,
+    preset: String,
+    /// (instance, preset serial to wait for).
+    waits: Vec<(String, u64)>,
+    deadline: Instant,
 }
 
 /// Log a render failure once, then at most once a minute with a repeat
@@ -288,10 +306,14 @@ impl Glue {
             surface.applied.preset = serials.preset;
             surface.applied.params = 0;
             let preset = inst.preset();
-            if !preset.is_empty() {
-                match r.set_preset(preset, render_transition(inst.transition)) {
-                    Ok(()) => surface.failed_preset = None,
-                    Err(e) => failure = Some((preset.to_owned(), e.to_string())),
+            // After a fall-back the renderer already shows this preset.
+            let already = inst.reverted_serial() == Some(serials.preset) && r.current_preset() == preset;
+            if !preset.is_empty() && !already {
+                let result = r.set_preset(preset, render_transition(inst.transition));
+                let error = result.err().map(|e| e.to_string());
+                self.applied_presets.insert(surface.instance.clone(), (serials.preset, error));
+                if let Some(e) = self.applied_presets.get(&surface.instance).and_then(|(_, e)| e.clone()) {
+                    failure = Some((preset.to_owned(), e, r.current_preset().to_owned()));
                 }
             }
         }
@@ -315,13 +337,89 @@ impl Glue {
                 r.show_osd(&osd.title, &osd.subtitle, Duration::from_secs_f32(osd.secs));
             }
         }
-        if let Some((preset, message)) = failure {
-            if surface.failed_preset.as_deref() != Some(preset.as_str()) {
-                surface.failed_preset = Some(preset.clone());
-                let name = surface.instance.clone();
-                self.state.preset_failed(&name, &preset, &message);
-            }
+        // Each preset change is tried once per surface, so this cannot spam.
+        if let Some((preset, message, showing)) = failure {
+            let name = surface.instance.clone();
+            self.state.preset_failed(&name, &preset, &message, &showing);
         }
+    }
+
+    /// Handle a `set` request: switch, then answer once every renderer of the
+    /// targeted instances tried the preset (or after a timeout).
+    fn set_preset_request(&mut self, request: Request, reply: std::sync::mpsc::Sender<Response>) {
+        let Request::SetPreset { instance, preset } = &request else { return };
+        let (instance, preset) = (instance.clone(), preset.clone());
+        let response = self.state.handle(request, &mut self.host);
+        if response != Response::Ok {
+            let _ = reply.send(response);
+            return;
+        }
+        let rendered: Vec<&str> = self.surfaces.values().map(|s| s.instance.as_str()).collect();
+        let waits: Vec<(String, u64)> = self
+            .state
+            .instances()
+            .filter(|i| instance.as_deref().is_none_or(|n| i.name() == n))
+            .filter(|i| rendered.contains(&i.name()))
+            .map(|i| (i.name().to_owned(), i.serials().preset))
+            .collect();
+        if waits.is_empty() {
+            let _ = reply.send(Response::Ok);
+            return;
+        }
+        self.pending.push(PendingSwitch {
+            reply,
+            preset,
+            waits,
+            deadline: Instant::now() + SWITCH_REPLY_TIMEOUT,
+        });
+    }
+
+    /// Answer the `set` requests whose renderers have tried the new preset.
+    fn resolve_pending(&mut self, now: Instant) {
+        if self.pending.is_empty() {
+            return;
+        }
+        let state = &self.state;
+        let applied = &self.applied_presets;
+        self.pending.retain(|p| {
+            let done = p.waits.iter().all(|(name, serial)| {
+                state.instance(name).is_none() || applied.get(name).is_some_and(|(s, _)| s >= serial)
+            });
+            if !done && now < p.deadline {
+                return true;
+            }
+            let errors: Vec<String> = p
+                .waits
+                .iter()
+                .filter_map(|(name, serial)| match applied.get(name) {
+                    Some((s, Some(e))) if s == serial => Some(e.clone()),
+                    _ => None,
+                })
+                .collect();
+            let response = match errors.first() {
+                None => Response::Ok,
+                Some(e) => {
+                    let showing: Vec<String> = p
+                        .waits
+                        .iter()
+                        .filter_map(|(n, _)| state.instance(n))
+                        .map(|i| {
+                            format!(
+                                "{} keeps {}",
+                                i.name(),
+                                if i.preset().is_empty() { "nothing" } else { i.preset() }
+                            )
+                        })
+                        .collect();
+                    error(
+                        ErrorKind::InvalidArgument,
+                        format!("preset {:?} could not be loaded ({}): {e}", p.preset, showing.join(", ")),
+                    )
+                }
+            };
+            let _ = p.reply.send(response);
+            false
+        });
     }
 
     fn start_instances(&mut self) {
@@ -404,7 +502,6 @@ impl AppHandler<AppEvent> for Glue {
                         applied: Serials::default(),
                         library_serial: self.state.library_serial(),
                         config_serial: self.state.config_serial(),
-                        failed_preset: None,
                         last_draw: None,
                         render_errors: ErrorThrottle::default(),
                     },
@@ -469,9 +566,13 @@ impl AppHandler<AppEvent> for Glue {
         // render one frame for a new on-screen message, e.g. "Paused"). The
         // platform only asks while idle when it must present (configure,
         // resize, expose, a new surface...), so re-present the frozen frame.
-        let osd_pending = self.state.instance(&name).map(|i| i.serials().osd)
-            != self.surfaces.get(&id).map(|s| s.applied.osd);
-        if paused && !osd_pending {
+        let serials = self.state.instance(&name).map(|i| i.serials());
+        let applied = self.surfaces.get(&id).map(|s| s.applied);
+        let osd_pending = serials.map(|s| s.osd) != applied.map(|s| s.osd);
+        // A preset chosen while paused is loaded (and shown) right away, so
+        // a broken one is reported to whoever asked for it.
+        let preset_pending = serials.map(|s| s.preset) != applied.map(|s| s.preset);
+        if paused && !osd_pending && !preset_pending {
             if let Some(surface) = self.surfaces.get_mut(&id) {
                 let size = ctx.size();
                 let info = FrameInfo {
@@ -491,6 +592,7 @@ impl AppHandler<AppEvent> for Glue {
             return DrawResult::Idle;
         }
         self.reconcile(id);
+        self.resolve_pending(now);
         let first = self.host.is_first_surface(&name, id);
         let Some(inst) = self.state.instance_mut(&name) else { return DrawResult::Idle };
         if first {
@@ -558,12 +660,22 @@ impl AppHandler<AppEvent> for Glue {
     }
 
     fn user_event(&mut self, event: AppEvent, proxy: &PlatformProxy<AppEvent>) {
-        handle_event(&mut self.state, &mut self.host, event);
+        match event {
+            AppEvent::Request(request @ Request::SetPreset { .. }, reply) => {
+                self.set_preset_request(request, reply);
+            }
+            event => handle_event(&mut self.state, &mut self.host, event),
+        }
         self.ensure_accent_watcher();
         let _ = proxy.wake();
     }
 
     fn idle_tick(&mut self, now: Instant) -> DrawResult {
+        self.resolve_pending(now);
+        if !self.pending.is_empty() {
+            // Renderers still have to try a preset someone asked for.
+            return DrawResult::Continue;
+        }
         if self.analyse(now) {
             DrawResult::Continue
         } else {
@@ -674,6 +786,8 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) ->
         last_analysis: None,
         min_analysis_interval: 0.5 / fps as f32,
         start_error: start_error.clone(),
+        pending: Vec::new(),
+        applied_presets: HashMap::new(),
     };
     sonolux_platform::run(Vec::new(), platform_opts, glue).map_err(|e| anyhow!("{e}"))?;
     match start_error.take() {

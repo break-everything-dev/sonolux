@@ -57,6 +57,15 @@ fn window_renders_and_obeys_ipc() {
     std::fs::create_dir_all(root.join("config")).unwrap();
     std::fs::write(root.join("config/config.toml"), "[audio]\nbackend = \"synthetic\"\n[render]\nfps = 30\n")
         .unwrap();
+    // A user preset whose shader does not compile.
+    let broken = root.join("data/sonolux/presets/broken");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(
+        broken.join("preset.toml"),
+        "id = \"broken\"\nname = \"Broken\"\ndescription = \"test\"\n[[pass]]\nfragment = \"main.frag\"\n",
+    )
+    .unwrap();
+    std::fs::write(broken.join("main.frag"), "void main() { fragColor = vec4(1.0) garbage !!! }\n").unwrap();
     // `-displayfd 1`: Xvfb picks a free display and prints its number once
     // it accepts connections, so there is no clash and no readiness race.
     let mut xvfb = Proc(
@@ -110,6 +119,20 @@ fn window_renders_and_obeys_ipc() {
     let mut client = Client::connect(&socket).unwrap();
     client.request(Request::SetPreset { instance: None, preset: "wave".into() }).unwrap();
     wait_until("preset switch", 20, || status(&socket).filter(|s| s.instances[0].preset == "wave"));
+
+    // A preset that fails to compile is reported to whoever asked, and the
+    // window keeps showing what it showed (QA M1).
+    match client.request(Request::SetPreset { instance: None, preset: "broken".into() }) {
+        Err(sonolux_core::ipc::IpcError::Remote { message, .. }) => {
+            assert!(message.contains("could not be loaded") && message.contains("keeps wave"), "{message}");
+        }
+        other => panic!("expected an error, got {other:?}"),
+    }
+    assert_eq!(status(&socket).unwrap().instances[0].preset, "wave");
+    let out = Command::new(BIN).args(["set", "broken"]).env("SONOLUX_SOCKET", &socket).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("could not be loaded"));
+    assert_eq!(status(&socket).unwrap().instances[0].preset, "wave");
 
     // Quit: the process exits and removes its socket.
     client.request(Request::Quit).unwrap();

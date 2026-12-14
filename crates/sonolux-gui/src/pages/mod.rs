@@ -97,6 +97,7 @@ impl SonoluxApp {
             (None, false) => self.state.focus().map(|i| i.name.clone()).unwrap_or_default(),
         };
         egui::ComboBox::from_id_salt("instance-picker")
+            .height(360.0)
             .selected_text(RichText::new(current).font(font::label()).color(tokens.text))
             .width(180.0)
             .show_ui(ui, |ui| {

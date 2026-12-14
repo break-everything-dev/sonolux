@@ -595,6 +595,8 @@ impl SonoluxApp {
         // Re-check the desktop theme and the config file when the window regains focus.
         if focused && !self.was_focused {
             self.detect_theme(ctx);
+            // Thumbnails may have been rendered meanwhile (`sonolux render --thumbnails`).
+            self.thumbs.invalidate_placeholders();
             self.autostart = system::autostart_enabled();
             if self.config_dirty_at.is_none() {
                 if let Ok(editor) = &mut self.config {

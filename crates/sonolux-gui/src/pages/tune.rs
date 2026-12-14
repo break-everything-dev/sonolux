@@ -193,26 +193,30 @@ impl SonoluxApp {
                 reset =
                     widgets::small_icon_button(&mut child, tokens, Icon::Reset, "Back to default").clicked();
             }
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| match spec.kind {
+            // The control area runs right to left: switches and colours hug the
+            // right edge like everywhere else; sliders take the full width.
+            match spec.kind {
                 ParamKind::Float | ParamKind::Int => {
-                    let (lo, hi) = param_range(spec);
-                    let step = param_step(spec);
-                    let mut v = value.as_f32().unwrap_or(lo);
-                    let response =
-                        widgets::slider_row(ui, tokens, &mut v, lo..=hi, step, |x| format_value(x, step));
-                    if response.changed() {
-                        let new = if spec.kind == ParamKind::Int {
-                            ParamValue::Int(v.round() as i64)
-                        } else {
-                            ParamValue::Float(v)
-                        };
-                        let dragging = response.dragged();
-                        self.set_param(instance, &spec.id, new, !dragging);
-                    } else if response.drag_stopped() {
-                        if let Some(v) = self.tune.overrides.get(&spec.id).cloned() {
-                            self.set_param(instance, &spec.id, v, true);
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        let (lo, hi) = param_range(spec);
+                        let step = param_step(spec);
+                        let mut v = value.as_f32().unwrap_or(lo);
+                        let response =
+                            widgets::slider_row(ui, tokens, &mut v, lo..=hi, step, |x| format_value(x, step));
+                        if response.changed() {
+                            let new = if spec.kind == ParamKind::Int {
+                                ParamValue::Int(v.round() as i64)
+                            } else {
+                                ParamValue::Float(v)
+                            };
+                            let dragging = response.dragged();
+                            self.set_param(instance, &spec.id, new, !dragging);
+                        } else if response.drag_stopped() {
+                            if let Some(v) = self.tune.overrides.get(&spec.id).cloned() {
+                                self.set_param(instance, &spec.id, v, true);
+                            }
                         }
-                    }
+                    });
                 }
                 ParamKind::Bool => {
                     let mut on = matches!(value, ParamValue::Bool(true));
@@ -226,14 +230,14 @@ impl SonoluxApp {
                         _ => "#ffffff".to_owned(),
                     };
                     let mut rgb = widgets::hex_color(&hex).map_or([255, 255, 255], |c| [c.r(), c.g(), c.b()]);
-                    let response = ui.color_edit_button_srgb(&mut rgb);
                     ui.label(RichText::new(&hex).font(font::label_small()).color(tokens.text_dim));
+                    let response = ui.color_edit_button_srgb(&mut rgb);
                     if response.changed() {
                         let new = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
                         self.set_param(instance, &spec.id, ParamValue::Text(new), false);
                     }
                 }
-            });
+            }
         });
         if reset {
             self.set_param(instance, &spec.id, spec.default.clone(), true);

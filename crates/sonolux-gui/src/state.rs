@@ -116,7 +116,14 @@ impl AppState {
                 self.status = None;
                 self.levels = Levels::default();
             }
-            WorkerMsg::Status(status) => {
+            WorkerMsg::Status(mut status) => {
+                // Keep instances in the order first seen: the daemon's listing
+                // order is not guaranteed, and the UI must not jump around.
+                if let Some(prev) = &self.status {
+                    let rank =
+                        |name: &str| prev.instances.iter().position(|i| i.name == name).unwrap_or(usize::MAX);
+                    status.instances.sort_by_key(|i| rank(&i.name));
+                }
                 if let Some(sel) = &self.selected {
                     if !status.instances.iter().any(|i| &i.name == sel) {
                         self.selected = None;
@@ -325,6 +332,17 @@ mod tests {
         // The selected instance stops: selection falls back to automatic.
         s.apply(WorkerMsg::Status(status(vec![inst("desktop", "bars")])), now);
         assert_eq!(s.selected, None);
+    }
+
+    #[test]
+    fn instance_order_is_stable() {
+        let now = Instant::now();
+        let mut s = AppState::default();
+        s.apply(WorkerMsg::Status(status(vec![inst("b", "x"), inst("a", "y")])), now);
+        s.apply(WorkerMsg::Status(status(vec![inst("a", "y"), inst("c", "z"), inst("b", "x")])), now);
+        let names: Vec<&str> = s.instances().iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["b", "a", "c"]);
+        assert_eq!(s.focus().unwrap().name, "b");
     }
 
     #[test]

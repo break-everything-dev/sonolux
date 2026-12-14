@@ -382,7 +382,7 @@ impl SonoluxApp {
                         "primary" => "Primary screen".to_owned(),
                         o => o.to_owned(),
                     };
-                    egui::ComboBox::from_id_salt("new-output").selected_text(label).width(ui.available_width() - 4.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("new-output").height(360.0).selected_text(label).width(ui.available_width() - 4.0).show_ui(ui, |ui| {
                         ui.selectable_value(&mut form.output, "all".into(), "All screens");
                         ui.selectable_value(&mut form.output, "primary".into(), "Primary screen");
                         for o in &outputs {
@@ -415,7 +415,7 @@ impl SonoluxApp {
                     }
                 }
                 widgets::setting_row(ui, tokens, "Layer", layer_help(form.layer), |ui| {
-                    egui::ComboBox::from_id_salt("new-layer").selected_text(layer_label(form.layer)).width(ui.available_width() - 4.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("new-layer").height(360.0).selected_text(layer_label(form.layer)).width(ui.available_width() - 4.0).show_ui(ui, |ui| {
                         for layer in [Layer::Background, Layer::Bottom, Layer::Top, Layer::Overlay] {
                             ui.selectable_value(&mut form.layer, layer, layer_label(layer));
                         }

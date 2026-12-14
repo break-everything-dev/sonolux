@@ -110,7 +110,8 @@ impl SonoluxApp {
             widgets::section(ui, tokens, "Startup", "");
             let mut on = self.autostart;
             let help = if on {
-                "Sonolux starts in the background when you log in."
+                // `sonolux service disable` also stops the running daemon.
+                "Sonolux starts in the background when you log in. Turning this off also stops it now."
             } else {
                 "Start Sonolux in the background when you log in."
             };
@@ -152,6 +153,7 @@ impl SonoluxApp {
                     };
                     let before = cfg.render.palette.clone();
                     egui::ComboBox::from_id_salt("palette")
+                        .height(360.0)
                         .selected_text(label(&before))
                         .width(ui.available_width() - 4.0)
                         .show_ui(ui, |ui| {
@@ -260,6 +262,7 @@ fn audio_card(ui: &mut Ui, tokens: &Tokens, cfg: &mut Config) -> bool {
             |ui| {
                 let before = cfg.audio.backend;
                 egui::ComboBox::from_id_salt("backend")
+                    .height(360.0)
                     .selected_text(backend_label(before))
                     .width(ui.available_width() - 4.0)
                     .show_ui(ui, |ui| {

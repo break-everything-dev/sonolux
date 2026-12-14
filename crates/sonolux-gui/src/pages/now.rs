@@ -81,11 +81,13 @@ impl SonoluxApp {
                 let tex = preset.as_ref().and_then(|p| self.thumbs.get(p, &self.state.palettes));
                 widgets::thumbnail(ui.painter(), rect, tex, CornerRadius::same(radius::THUMB), tokens);
                 if inst.paused {
-                    let pill = Rect::from_min_size(rect.left_top() + vec2(10.0, 10.0), vec2(70.0, 24.0));
-                    ui.painter().rect_filled(pill, 12.0, egui::Color32::from_black_alpha(160));
-                    ui.painter().text(
-                        pill.center(),
-                        Align2::CENTER_CENTER,
+                    let pill = Rect::from_min_size(rect.left_top() + vec2(10.0, 10.0), vec2(74.0, 24.0));
+                    let p = ui.painter();
+                    p.rect_filled(pill, 12.0, egui::Color32::from_black_alpha(180));
+                    p.circle_filled(egui::pos2(pill.left() + 13.0, pill.center().y), 3.5, tokens.warn);
+                    p.text(
+                        egui::pos2(pill.left() + 23.0, pill.center().y),
+                        Align2::LEFT_CENTER,
                         "Paused",
                         font::label_small(),
                         egui::Color32::WHITE,
@@ -215,7 +217,26 @@ impl SonoluxApp {
                 }
                 None => (String::new(), tokens.text_dim),
             };
-            ui.add(egui::Label::new(RichText::new(line).font(font::caption()).color(color)).truncate());
+            let label = egui::Label::new(RichText::new(line).font(font::caption()).color(color));
+            // Errors need to be read in full; device names can be cut short.
+            if color == tokens.warn {
+                ui.add(label.wrap());
+                if ui
+                    .add(
+                        egui::Label::new(
+                            RichText::new("Choose another source in Settings")
+                                .font(font::label_small())
+                                .color(tokens.violet),
+                        )
+                        .sense(Sense::click()),
+                    )
+                    .clicked()
+                {
+                    self.page = Page::Settings;
+                }
+            } else {
+                ui.add(label.truncate());
+            }
             ui.add_space(space::M);
             self.meter.ui(ui, tokens, 150.0, live);
         });

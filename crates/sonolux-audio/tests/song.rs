@@ -35,12 +35,20 @@ fn song_path() -> PathBuf {
 
 /// Run the song through the analyzer at `fps` ticks per second.
 fn analyse(fps: f64) -> Option<Vec<Tick>> {
+    analyse_with_lead_in(fps, 0.0)
+}
+
+/// Like [`analyse`], with `lead_in` seconds of digital silence before the
+/// song (capture running before the music starts). Tick times are song times.
+fn analyse_with_lead_in(fps: f64, lead_in: f64) -> Option<Vec<Tick>> {
     let path = song_path();
     if !path.exists() {
         eprintln!("SKIPPED: {} missing; run `python3 tools/gen_test_song.py`", path.display());
         return None;
     }
-    let audio = decode_file(&path).expect("decode test song");
+    let mut audio = decode_file(&path).expect("decode test song");
+    let silence = (lead_in * f64::from(audio.sample_rate)) as usize * audio.channels as usize;
+    audio.samples.splice(0..0, std::iter::repeat_n(0.0, silence));
     let ch = audio.channels as usize;
     let rate = audio.sample_rate as f64;
     let mut analyzer = Analyzer::new(&AnalysisConfig::default(), audio.sample_rate);
@@ -56,7 +64,7 @@ fn analyse(fps: f64) -> Option<Vec<Tick>> {
         pushed = target;
         let f = analyzer.update((1.0 / fps) as f32).features;
         ticks.push(Tick {
-            t,
+            t: t - lead_in,
             energy: f.energy,
             bass: f.bass,
             low_mid: f.low_mid,
@@ -229,6 +237,26 @@ fn test_song_analysis() {
         );
         assert!(r1 >= 0.9 && r2 >= 0.9, "{fps} fps recall {r1} {r2}");
     }
+
+    // Capture started before the music: no tempo from the intro pads, and
+    // the same beats and tempo once the groove starts.
+    let late = analyse_with_lead_in(60.0, 5.0).expect("song present");
+    let intro_bpm = in_range(&late, 0.0, 6.0).map(|t| t.bpm).fold(0.0, f32::max);
+    let late_bad = in_range(&late, 12.0, 22.0)
+        .chain(in_range(&late, 30.0, 42.0))
+        .filter(|t| !(118.0..=122.0).contains(&t.bpm))
+        .count();
+    let lb = beat_times(&late);
+    let (lr1, _) = recall(&lb, &groove_kicks, tol);
+    let (lr2, _) = recall(&lb, &drop_kicks, tol);
+    eprintln!(
+        "with 5 s lead-in: intro bpm max {intro_bpm:.1}, {late_bad} bad bpm ticks, recall {:.0}% / {:.0}%",
+        lr1 * 100.0,
+        lr2 * 100.0
+    );
+    assert_eq!(intro_bpm, 0.0, "tempo during the beatless intro");
+    assert_eq!(late_bad, 0, "bpm outside 118..122 with lead-in");
+    assert!(lr1 >= 0.9 && lr2 >= 0.9, "recall with lead-in {lr1} {lr2}");
 
     // Treble is visible in the drop.
     let treble_max = in_range(&ticks, 30.0, 42.0).map(|t| t.treble).fold(0.0, f32::max);

@@ -27,6 +27,10 @@ pub fn run(global: &GlobalArgs, action: &ConfigAction) -> Result<()> {
             Ok(())
         }
         ConfigAction::Init { force } => init(&path, *force, global.quiet),
+        ConfigAction::Example => {
+            print!("{TEMPLATE}");
+            Ok(())
+        }
         ConfigAction::Show { default } => {
             let cfg = if *default {
                 Config { instances: vec![InstanceConfig::default()], ..Config::default() }
@@ -69,7 +73,14 @@ pub fn run(global: &GlobalArgs, action: &ConfigAction) -> Result<()> {
 
 fn init(path: &Path, force: bool, quiet: bool) -> Result<()> {
     if path.exists() && !force {
-        bail!("{} already exists (use --force to overwrite it)", pretty_path(path));
+        bail!(
+            "{} already exists, so it was left alone (the control panel and `sonolux` write a short \
+             version of it as soon as you change a setting).\n\
+             To read the commented template without touching the file: `sonolux config example` \
+             (print it, or add a section from it with `sonolux config edit`).\n\
+             To replace your file with the template: `sonolux config init --force` (your settings are lost).",
+            pretty_path(path)
+        );
     }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
@@ -281,6 +292,18 @@ mod tests {
             || line.split_once(" = ").is_some_and(|(k, _)| {
                 !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
             })
+    }
+
+    #[test]
+    fn init_on_an_existing_file_points_to_the_example() {
+        let dir = std::env::temp_dir().join(format!("sonolux-init-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "[render]\nfps = 30\n").unwrap();
+        let err = init(&path, false, true).unwrap_err().to_string();
+        assert!(err.contains("sonolux config example") && err.contains("--force"), "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[render]\nfps = 30\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

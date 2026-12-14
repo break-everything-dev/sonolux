@@ -11,7 +11,7 @@ mod table;
 
 use std::process::ExitCode;
 
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
@@ -20,7 +20,22 @@ use crate::commands::control::{self, Report};
 use crate::commands::ExitError;
 use sonolux_core::ipc::Request;
 
+/// Set each variable that the user has not set. Must run before any thread
+/// exists (changing the environment is not thread-safe).
+fn set_env_defaults(defaults: &[(&str, &str)]) {
+    for (key, value) in defaults {
+        if std::env::var_os(key).is_none() {
+            std::env::set_var(key, value);
+        }
+    }
+}
+
 fn main() -> ExitCode {
+    // Mesa's EGL prints "libEGL warning: DRI3 error ..." while probing for a
+    // GPU, even when it then falls back to software rendering and works. It
+    // is noise for users; `sonolux doctor` reports the real graphics state.
+    // Export EGL_LOG_LEVEL=warning to see the messages again.
+    set_env_defaults(&[("EGL_LOG_LEVEL", "fatal")]);
     let cli = Cli::parse();
     let long_running = matches!(cli.command, Command::Run(_) | Command::Daemon(_));
     // The visualizer writes to sockets and `render` to an ffmpeg pipe: there a
@@ -142,12 +157,18 @@ fn dispatch(cli: &Cli) -> Result<()> {
             target.instance.as_deref(),
             Report::Preset,
         ),
-        Command::Param { name, value, target } => control::simple(
+        Command::Param { name: Some(name), value: Some(value), target, .. } => control::simple(
             g,
             Request::SetParam { instance: target.instance.clone(), name: name.clone(), value: value.clone() },
             target.instance.as_deref(),
             Report::Params,
         ),
+        Command::Param { name: Some(name), target, .. } => Err(anyhow!(
+            "`param {name}` needs a value, e.g. `sonolux param {name} 1.5`.\n\
+             `sonolux param --list{}` shows the parameters and their ranges.",
+            target.instance.as_deref().map(|i| format!(" -i {i}")).unwrap_or_default()
+        )),
+        Command::Param { target, .. } => control::param_list(g, target.instance.as_deref()),
         Command::Palette { palette, target } => control::simple(
             g,
             Request::SetPalette { instance: target.instance.clone(), palette: palette.clone() },
@@ -222,5 +243,19 @@ fn dispatch(cli: &Cli) -> Result<()> {
             }
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn env_defaults_do_not_override_the_user() {
+        std::env::set_var("SONOLUX_TEST_SET_BY_USER", "mine");
+        std::env::remove_var("SONOLUX_TEST_UNSET");
+        set_env_defaults(&[("SONOLUX_TEST_SET_BY_USER", "ours"), ("SONOLUX_TEST_UNSET", "ours")]);
+        assert_eq!(std::env::var("SONOLUX_TEST_SET_BY_USER").unwrap(), "mine");
+        assert_eq!(std::env::var("SONOLUX_TEST_UNSET").unwrap(), "ours");
     }
 }

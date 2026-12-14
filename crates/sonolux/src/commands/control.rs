@@ -5,13 +5,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
-use sonolux_core::config::{Config, InstanceConfig, Mode};
+use sonolux_core::config::{Anchor, Config, InstanceConfig, Mode};
 use sonolux_core::ipc::{
     AudioState, Client, ErrorKind, Event, InstanceStatus, IpcError, PaletteInfo, PresetInfo, Request,
     Response, StatusInfo,
 };
 use sonolux_core::output::OutputInfo;
 use sonolux_core::palette::Rgb;
+use sonolux_core::preset::ParamKind;
 
 use super::{config_path, socket_path, ExitError, EXIT_NOT_RUNNING};
 use crate::cli::{FullscreenArgs, GlobalArgs, ListKind, StartArgs, SubscribeArgs};
@@ -100,6 +101,7 @@ pub fn simple(global: &GlobalArgs, req: Request, instance: Option<&str>, report:
         return print_json(&affected);
     }
     let presets = if report == Report::Preset { preset_names(&mut client) } else { Vec::new() };
+    let note = targeting_note(instance, &affected);
     for inst in affected {
         let line = match report {
             Report::Preset => {
@@ -117,7 +119,85 @@ pub fn simple(global: &GlobalArgs, req: Request, instance: Option<&str>, report:
         };
         println!("{line}");
     }
+    if let Some(note) = note {
+        eprintln!("{note}");
+    }
     Ok(())
+}
+
+/// The reminder printed when a command without `-i` changed several instances.
+pub fn targeting_note(instance: Option<&str>, affected: &[&InstanceStatus]) -> Option<String> {
+    if instance.is_some() || affected.len() < 2 {
+        return None;
+    }
+    let names: Vec<&str> = affected.iter().map(|i| i.name.as_str()).collect();
+    Some(format!("applied to {} instances ({}); use -i NAME to pick one", affected.len(), names.join(", ")))
+}
+
+/// `sonolux param --list`: the parameters of each instance's current
+/// visualization, with ranges and current values.
+pub fn param_list(global: &GlobalArgs, instance: Option<&str>) -> Result<()> {
+    let mut client = connect(global)?;
+    let Response::Instances(mut all) = request(&mut client, Request::ListInstances)? else {
+        return Err(anyhow!("unexpected reply from the daemon"));
+    };
+    if let Some(name) = instance {
+        all.retain(|i| i.name == name);
+        if all.is_empty() {
+            return Err(anyhow!("no instance named {name:?} (see `sonolux list instances`)"));
+        }
+    }
+    let Response::Presets(presets) = request(&mut client, Request::ListPresets)? else {
+        return Err(anyhow!("unexpected reply from the daemon"));
+    };
+    if global.json {
+        let out: Vec<_> = all
+            .iter()
+            .map(|i| {
+                let specs = presets.iter().find(|p| p.id == i.preset).map(|p| p.params.clone());
+                serde_json::json!({ "instance": i.name, "preset": i.preset, "specs": specs, "values": i.params })
+            })
+            .collect();
+        return print_json(&out);
+    }
+    if all.is_empty() {
+        println!("No visualizer is running.");
+        return Ok(());
+    }
+    for (n, inst) in all.iter().enumerate() {
+        if n > 0 {
+            println!();
+        }
+        print!("{}", format_params(inst, presets.iter().find(|p| p.id == inst.preset)));
+    }
+    Ok(())
+}
+
+/// One instance's parameter table.
+pub fn format_params(inst: &InstanceStatus, preset: Option<&PresetInfo>) -> String {
+    let heading =
+        format!("{}: {}\n", inst.name, if inst.preset.is_empty() { "(no preset)" } else { &inst.preset });
+    let Some(preset) = preset.filter(|p| !p.params.is_empty()) else {
+        return format!("{heading}  no adjustable parameters\n");
+    };
+    let mut t = Table::new(["PARAM", "RANGE", "DEFAULT", "NOW", "DESCRIPTION"]).max_width(terminal_width());
+    for spec in &preset.params {
+        let range = match (spec.kind, spec.min, spec.max) {
+            (ParamKind::Bool, ..) => "true/false".to_owned(),
+            (ParamKind::Color, ..) => "#rrggbb".to_owned(),
+            (_, Some(lo), Some(hi)) => format!("{lo}..{hi}"),
+            _ => String::new(),
+        };
+        let now = inst.params.iter().find(|(k, _)| *k == spec.id).map_or(&spec.default, |(_, v)| v);
+        t.row([
+            spec.id.clone(),
+            range,
+            spec.default.to_string(),
+            now.to_string(),
+            spec.description.clone().unwrap_or_else(|| spec.label.clone()),
+        ]);
+    }
+    format!("{heading}{}", t.render())
 }
 
 /// What to print after a successful simple command.
@@ -371,6 +451,19 @@ fn outputs_table(outputs: &[OutputInfo]) -> Table {
     t
 }
 
+/// The first anchor no running or configured desktop instance uses, so a new
+/// one does not stack exactly on top of another.
+fn free_anchor(global: &GlobalArgs, config: &Config) -> Anchor {
+    let mut taken: Vec<Anchor> =
+        config.effective_instances().iter().filter(|i| i.mode == Mode::Desktop).map(|i| i.anchor).collect();
+    if let Ok(mut client) = connect(global) {
+        if let Ok(Response::Instances(running)) = request(&mut client, Request::ListInstances) {
+            taken.extend(running.iter().filter(|i| i.mode == Mode::Desktop).filter_map(|i| i.anchor));
+        }
+    }
+    Anchor::first_free(taken)
+}
+
 /// `sonolux start`.
 pub fn start(global: &GlobalArgs, args: &StartArgs) -> Result<()> {
     let name = args.name.clone().or_else(|| args.target.instance.clone());
@@ -389,6 +482,11 @@ pub fn start(global: &GlobalArgs, args: &StartArgs) -> Result<()> {
                 name: name.clone().unwrap_or_else(|| mode_name(mode).to_owned()),
                 mode,
                 output: if mode == Mode::Desktop { "all".into() } else { "primary".into() },
+                anchor: if mode == Mode::Desktop {
+                    free_anchor(global, &config)
+                } else {
+                    InstanceConfig::default().anchor
+                },
                 autostart: false,
                 ..InstanceConfig::default()
             }
@@ -489,9 +587,9 @@ pub fn reload(global: &GlobalArgs, presets_only: bool) -> Result<()> {
     } else {
         // Also shown with --quiet: the user would otherwise think it applied.
         println!(
-            "Reloaded, but {} only take effect after a restart:\n  \
-             systemctl --user restart sonolux   (or `sonolux quit` and start it again)",
-            restart_needed.iter().map(|k| printable(k)).collect::<Vec<_>>().join(", ")
+            "Reloaded, but {} only take effect after a restart:\n  {}",
+            restart_needed.iter().map(|k| printable(k)).collect::<Vec<_>>().join(", "),
+            super::service::restart_command(super::service::runs_under_systemd())
         );
     }
     Ok(())
@@ -617,6 +715,7 @@ mod tests {
                 fps: 0.0,
                 opacity: 1.0,
                 allow_opaque_presets: false,
+                anchor: None,
             }],
         };
         let text = format_status(&st);
@@ -649,6 +748,7 @@ mod tests {
             fps: 1.0,
             opacity: 1.0,
             allow_opaque_presets: false,
+            anchor: None,
         };
         let clean = sanitize(Response::Instances(vec![st]));
         let Response::Instances(clean_list) = &clean else { unreachable!() };
@@ -657,6 +757,47 @@ mod tests {
         assert!(text.contains("\u{fffd}[31mred"));
         let Response::Instances(i) = clean else { unreachable!() };
         assert_eq!(i[0].params[0].1, sonolux_core::preset::ParamValue::Text("\u{fffd}".into()));
+    }
+
+    fn status(name: &str) -> InstanceStatus {
+        InstanceStatus {
+            name: name.into(),
+            mode: Mode::Desktop,
+            outputs: vec![],
+            preset: "bars".into(),
+            params: vec![("count".into(), sonolux_core::preset::ParamValue::Int(48))],
+            palette: "preset".into(),
+            paused: false,
+            idle: false,
+            fps: 0.0,
+            opacity: 1.0,
+            allow_opaque_presets: false,
+            anchor: None,
+        }
+    }
+
+    #[test]
+    fn several_instances_without_a_target_get_a_note() {
+        let (a, b) = (status("desktop"), status("fullscreen"));
+        let note = targeting_note(None, &[&a, &b]).unwrap();
+        assert_eq!(note, "applied to 2 instances (desktop, fullscreen); use -i NAME to pick one");
+        assert!(targeting_note(None, &[&a]).is_none());
+        assert!(targeting_note(Some("desktop"), &[&a, &b]).is_none());
+    }
+
+    #[test]
+    fn param_table_shows_ranges_and_values() {
+        let spec: sonolux_core::preset::ParamSpec = serde_json::from_value(serde_json::json!({
+            "id": "count", "label": "Bars", "kind": "int", "default": 64, "min": 8.0, "max": 128.0
+        }))
+        .unwrap();
+        let mut info =
+            PresetInfo::from_preset(sonolux_core::preset::PresetLibrary::load(&[]).iter().next().unwrap());
+        info.id = "bars".into();
+        info.params = vec![spec];
+        let text = format_params(&status("desktop"), Some(&info));
+        assert!(text.contains("desktop: bars") && text.contains("8..128"), "{text}");
+        assert!(text.contains("64") && text.contains("48"), "{text}");
     }
 
     #[test]

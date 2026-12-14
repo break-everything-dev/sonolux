@@ -49,6 +49,10 @@ $ sonolux pause           # take a break (uses no CPU or GPU while paused)
 $ sonolux status          # what is it doing?
 ```
 
+```{note}
+**Commands without `-i` act on every running instance.** If you also have a full-screen view open, `sonolux next` changes both. Add `-i NAME` to pick one (`sonolux next -i desktop`; names are in `sonolux list instances`). When a command changed more than one instance, it tells you. See {doc}`cli`.
+```
+
 Visualizations marked *desktop-ready* in the {doc}`gallery <visualizations/index>` are the ones that stay transparent. The others show up in window and full-screen modes.
 
 To stop it for good:
@@ -76,9 +80,9 @@ If the service is not running, the panel offers a "Start Sonolux" button. See {d
 ## Make it yours
 
 * Pick colours: `sonolux palette ocean` (see them all with `sonolux list palettes`).
-* Tweak a visualization: `sonolux list presets --json` shows each one's parameters; `sonolux param speed 1.5` changes one live.
+* Tweak a visualization: `sonolux param --list` shows what you can change, with ranges; `sonolux param speed 1.5` changes one live.
 * Move or resize the desktop layer, change the opacity, add a second instance on another monitor: {doc}`desktop-mode`.
-* Everything lives in one TOML file; `sonolux config init` writes a commented starting point and `sonolux config edit` opens it. {doc}`configuration` documents every key.
+* Everything lives in one TOML file; `sonolux config init` writes a commented starting point (or `sonolux config example` prints it if you already have a file) and `sonolux config edit` opens it. {doc}`configuration` documents every key.
 
 ## What next
 

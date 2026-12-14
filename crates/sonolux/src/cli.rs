@@ -69,10 +69,19 @@ pub struct GlobalArgs {
     pub json: bool,
 }
 
+/// Help text appended to every control verb (see `docs/cli.md`, "Which instance?").
+macro_rules! targeting {
+    () => {
+        "Which instance?\n  Without -i/--instance NAME this applies to EVERY running instance\n  \
+         (see `sonolux list instances`). Use -i NAME to change just one."
+    };
+}
+
 /// Which instance a control command affects.
 #[derive(Debug, Clone, Default, Args)]
 pub struct Target {
-    /// Only affect this instance (default: every running instance).
+    /// Only affect this instance. Without it the command applies to every
+    /// running instance.
     #[arg(short, long, value_name = "NAME")]
     pub instance: Option<String>,
 }
@@ -99,16 +108,19 @@ pub enum Command {
     Daemon(DaemonArgs),
 
     /// Switch to the next visualization in the playlist.
+    #[command(after_help = targeting!())]
     Next(Target),
     /// Switch back to the previous visualization.
-    #[command(visible_alias = "previous")]
+    #[command(visible_alias = "previous", after_help = targeting!())]
     Prev(Target),
     /// Switch to a random visualization.
+    #[command(after_help = targeting!())]
     Random(Target),
     /// Switch to a specific visualization.
-    #[command(
-        after_help = "Example:\n  sonolux set aurora --instance desktop\n\nSee `sonolux list presets` for ids."
-    )]
+    #[command(after_help = concat!(
+        "Example:\n  sonolux set aurora --instance desktop\n\nSee `sonolux list presets` for ids.\n\n",
+        targeting!()
+    ))]
     Set {
         /// Preset id (see `sonolux list presets`).
         preset: String,
@@ -116,14 +128,21 @@ pub enum Command {
         target: Target,
     },
     /// Change a parameter of the current visualization.
-    #[command(after_help = "Examples:\n  sonolux param speed 1.5\n  sonolux param mirror true\n  \
-                            sonolux param tint '#ff8800'\n\n`sonolux list presets --json` shows each preset's parameters.")]
+    #[command(after_help = concat!(
+        "Examples:\n  sonolux param --list\n  sonolux param speed 1.5\n  sonolux param mirror true\n  \
+         sonolux param tint '#ff8800'\n\n`sonolux param --list` shows the current preset's parameters.\n\n",
+        targeting!()
+    ))]
     Param {
-        /// Parameter id.
-        name: String,
+        /// Parameter id (leave out, or pass --list, to see them).
+        name: Option<String>,
         /// New value: a number, true/false, or a colour like "#ff8800".
-        #[arg(value_parser = parse_param_value, allow_hyphen_values = true)]
-        value: ParamValue,
+        #[arg(value_parser = parse_param_value, allow_hyphen_values = true, requires = "name")]
+        value: Option<ParamValue>,
+        /// List the parameters of each instance's current visualization, with
+        /// their ranges and current values.
+        #[arg(long, conflicts_with_all = ["name", "value"])]
+        list: bool,
         #[command(flatten)]
         target: Target,
     },
@@ -139,10 +158,13 @@ pub enum Command {
         target: Target,
     },
     /// Pause rendering (uses no CPU or GPU while paused).
+    #[command(after_help = targeting!())]
     Pause(Target),
     /// Resume rendering.
+    #[command(after_help = targeting!())]
     Resume(Target),
     /// Pause if running, resume if paused.
+    #[command(after_help = targeting!())]
     Toggle(Target),
     /// Set the opacity of desktop visualizers.
     Opacity {
@@ -386,6 +408,7 @@ pub enum ListKind {
     /// Colour palettes.
     Palettes,
     /// Monitors.
+    #[value(alias = "monitors", alias = "monitor", alias = "output")]
     Outputs,
     /// Running instances.
     Instances,
@@ -456,12 +479,14 @@ pub struct RenderArgs {
 /// `sonolux config ...`.
 #[derive(Debug, Clone, Subcommand)]
 pub enum ConfigAction {
-    /// Write a commented default config file.
+    /// Write a commented default config file (if none exists yet).
     Init {
         /// Overwrite an existing file.
         #[arg(long)]
         force: bool,
     },
+    /// Print the commented default config to stdout (never touches your file).
+    Example,
     /// Print the config file's path.
     Path,
     /// Print the effective configuration (file merged with defaults).
@@ -598,18 +623,36 @@ mod tests {
     }
 
     #[test]
+    fn list_monitors_is_outputs() {
+        assert!(matches!(
+            parse(&["list", "monitors"]).command,
+            Command::List { what: ListKind::Outputs, .. }
+        ));
+        assert!(matches!(parse(&["list", "outputs"]).command, Command::List { what: ListKind::Outputs, .. }));
+    }
+
+    #[test]
+    fn param_list_needs_no_arguments() {
+        assert!(matches!(parse(&["param", "--list"]).command, Command::Param { list: true, name: None, .. }));
+        assert!(matches!(parse(&["param"]).command, Command::Param { name: None, value: None, .. }));
+        assert!(fails(&["param", "--list", "speed"]));
+        assert!(fails(&["param", "--list", "speed", "2"]));
+    }
+
+    #[test]
     fn param_values_are_typed() {
         let cli = parse(&["param", "speed", "1.5"]);
-        assert!(matches!(cli.command, Command::Param { value: ParamValue::Float(v), .. } if v == 1.5));
+        assert!(matches!(cli.command, Command::Param { value: Some(ParamValue::Float(v)), .. } if v == 1.5));
         let cli = parse(&["param", "count", "-3"]);
-        assert!(matches!(cli.command, Command::Param { value: ParamValue::Int(-3), .. }));
+        assert!(matches!(cli.command, Command::Param { value: Some(ParamValue::Int(-3)), .. }));
         let cli = parse(&["param", "mirror", "true"]);
-        assert!(matches!(cli.command, Command::Param { value: ParamValue::Bool(true), .. }));
+        assert!(matches!(cli.command, Command::Param { value: Some(ParamValue::Bool(true)), .. }));
         let cli = parse(&["param", "tint", "#ff8800"]);
         assert!(
-            matches!(cli.command, Command::Param { value: ParamValue::Text(ref t), .. } if t == "#ff8800")
+            matches!(cli.command, Command::Param { value: Some(ParamValue::Text(ref t)), .. } if t == "#ff8800")
         );
-        assert!(fails(&["param", "speed"]));
+        // A name without a value parses; the command explains what is missing.
+        assert!(matches!(parse(&["param", "speed"]).command, Command::Param { value: None, .. }));
     }
 
     #[test]

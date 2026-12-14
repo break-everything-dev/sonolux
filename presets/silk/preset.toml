@@ -1,0 +1,74 @@
+id = "silk"
+name = "Silk"
+description = "Ribbons of silk twisting around each other like a double helix, softly lit. The waveform ripples through them; the bass makes the helix breathe."
+category = "modern"
+tags = ["calm", "elegant", "flowing", "desktop"]
+transparent = true
+cost = "low"
+
+[defaults]
+palette = "pastel"
+bloom = 0.45
+vignette = 0.3
+grain = 0.015
+
+[[param]]
+id = "speed"
+label = "Speed"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+step = 0.05
+description = "How fast the ribbons flow"
+
+[[param]]
+id = "ribbons"
+label = "Ribbons"
+kind = "int"
+default = 4
+min = 2
+max = 6
+step = 1
+description = "Number of ribbons in the helix"
+
+[[param]]
+id = "width"
+label = "Width"
+kind = "float"
+default = 1.0
+min = 0.4
+max = 2.0
+step = 0.05
+description = "Ribbon width"
+
+[[param]]
+id = "twist"
+label = "Twist"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.5
+step = 0.05
+description = "How often each ribbon turns over"
+
+# The waveform, smoothed over time so the ribbons ripple instead of jitter.
+# x = position along the ribbons; r = left, g = right, b = slow bass.
+[[buffer]]
+id = "flow"
+size = [256, 1]
+format = "rgba16f"
+filter = "linear"
+wrap = "clamp"
+persistent = true
+
+[[pass]]
+name = "flow"
+fragment = "flow.frag"
+target = "flow"
+inputs = ["flow"]
+
+[[pass]]
+name = "silk"
+fragment = "main.frag"
+inputs = ["flow"]

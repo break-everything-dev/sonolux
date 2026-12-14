@@ -38,6 +38,7 @@ use onset::OnsetDetector;
 use smooth::{blend, factor_to_tau, AttackDecay, GravityPeaks};
 use spectrum::Spectrum;
 pub use spectrum::{TILT_DB_PER_OCTAVE, TILT_PIVOT_HZ};
+pub(crate) use waveform::downmix as downmix_frame;
 use waveform::{downmix, sanitize, trigger_offset, MAX_CHANNELS};
 
 /// dB span of the display: material this far below the AGC reference maps to 0.

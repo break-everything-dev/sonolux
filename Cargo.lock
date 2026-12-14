@@ -3000,6 +3000,7 @@ dependencies = [
 name = "sonolux-audio"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "libpulse-binding",
  "libpulse-simple-binding",
  "pipewire",

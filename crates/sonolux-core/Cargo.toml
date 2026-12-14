@@ -17,9 +17,12 @@ builtin-presets = ["dep:include_dir"]
 directories.workspace = true
 include_dir = { workspace = true, optional = true }
 serde.workspace = true
+libc = "0.2"
 serde_json.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+# Comment-preserving config edits (`config_edit`, `Config::save`).
+toml_edit = "0.25"
 tracing.workspace = true
 
 [lints]

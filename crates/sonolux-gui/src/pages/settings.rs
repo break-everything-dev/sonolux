@@ -75,9 +75,10 @@ impl SonoluxApp {
                     if widgets::button(ui, tokens, Kind::Secondary, Some(Icon::Reset), "Check again")
                         .clicked()
                     {
-                        self.config =
-                            crate::config_edit::ConfigEditor::load(&sonolux_core::paths::config_file())
-                                .map_err(|e| e.to_string());
+                        self.config = sonolux_core::config_edit::ConfigEditor::load(
+                            &sonolux_core::paths::config_file(),
+                        )
+                        .map_err(|e| e.to_string());
                     }
                 });
                 ui.add_space(space::L);

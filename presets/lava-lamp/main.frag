@@ -77,13 +77,16 @@ vec4 shadeWax(vec2 p, float px) {
     float spec = pow(max(dot(reflect(vec3(0.0, 0.0, -1.0), n), Lk), 0.0), 28.0);
     float rim = pow(1.0 - n.z, 2.0);
 
-    float bulb = 1.0 + 0.25 * uBeat * uBeat;
+    vec4 env = texelFetch(wax, ivec2(ENV_TEXEL, 0), 0);
+    float bulb = 1.0 + 0.25 * beatSwell();
     float key = max(dot(n, Lk), 0.0);
     // Deep red in shadow, orange where lit, near-yellow where the bulb
     // shines through the thin underside.
     vec3 col = mix(palette(0.4) * 0.6, palette(0.58), clamp(0.35 * key + 0.8 * diff * bulb, 0.0, 1.0));
     col += palette(0.74) * 0.5 * sss * h;
     col += palette(0.82) * rim * 0.4 * (0.3 + lowness);
+    // The bass makes the wax glow hotter (about +30 %).
+    col *= 0.9 + 0.4 * env.x;
     col += vec3(1.0, 0.95, 0.88) * spec * 0.75;
     return vec4(col, cover);
 }
@@ -107,7 +110,8 @@ vec3 chrome(float u, float y, float warm) {
 vec4 lamp(vec2 p, float px) {
     float y = p.y;
     float ax = abs(p.x);
-    float warm = 0.5 + 0.5 * clamp(uBass + 0.5 * uEnergy, 0.0, 1.0);
+    vec4 env = texelFetch(wax, ivec2(ENV_TEXEL, 0), 0);
+    float warm = 0.5 + 0.5 * clamp(env.x + 0.5 * env.y, 0.0, 1.0);
 
     // Base.
     if (y >= TABLE_Y && y < BASE_TOP) {
@@ -143,8 +147,9 @@ vec4 lamp(vec2 p, float px) {
         float u = clamp(p.x / wo, -1.0, 1.0);
         // Liquid: lit by the bulb from below.
         float lowness = exp(-(y - GLASS_Y0) * 2.2);
-        float lit = 0.25 + 0.5 * clamp(uEnergy + 0.5 * uBass, 0.0, 1.0) * (1.0 - uSilence);
-        vec3 c = palette(0.22) * 0.35 + palette(0.7) * lit * lowness * (1.0 + 0.2 * uBeat * uBeat);
+        vec4 env = texelFetch(wax, ivec2(ENV_TEXEL, 0), 0);
+        float lit = 0.2 + 0.6 * clamp(env.y + 0.5 * env.x, 0.0, 1.0);
+        vec3 c = palette(0.22) * 0.35 + palette(0.7) * lit * lowness * (1.0 + 0.25 * beatSwell());
         c *= 0.8 + 0.2 * (1.0 - u * u);
         // Glitter catching the light (treble).
         if (p_glitter > 0.0) {
@@ -190,7 +195,12 @@ void main() {
     // Warm glow around the glass.
     vec2 gc = vec2(0.0, -0.05);
     float gd = length((p - gc) * vec2(1.0, 0.55));
-    float glowAmt = (0.22 + 0.6 * clamp(0.6 * uBass + uEnergy, 0.0, 1.0) + 0.18 * uBeat * uBeat) * rest;
+    vec4 env = texelFetch(wax, ivec2(ENV_TEXEL, 0), 0);
+    // Busy mids (drops) push the light further than a groove does.
+    float drive = clamp(0.5 * env.x + 0.7 * env.y + 0.9 * env.z, 0.0, 1.3);
+    // Halo: dim in quiet passages, warm and wide when loud; beats pulse it
+    // (eased, about +30 %).
+    float glowAmt = (0.16 + 0.75 * drive) * (1.0 + 0.3 * beatSwell()) * rest;
     // The glow ends at a finite distance, so a transparent layer leaves the
     // rest of the desktop untouched (alpha exactly 0).
     vec3 glow = palette(0.62) * glowAmt * (0.45 * exp(-gd * 3.2) + 0.12 * exp(-gd * 1.1)) * smoothstep(1.25, 0.55, gd);
@@ -202,14 +212,18 @@ void main() {
         return;
     }
 
-    // Room: dark wall washed by the lamp, a glossy table that reflects it.
-    vec3 wall = palette(0.05) * 0.35 + glow;
+    // Room: a dark plaster wall washed by the lamp's light (wider and
+    // warmer when the music is loud), a glossy table that reflects it.
+    float plaster = 1.0 + 0.05 * noise(p * 24.0) + 0.03 * noise(p * 80.0);
+    float wd = length((p - vec2(0.0, 0.05)) * vec2(0.55, 0.8));
+    vec3 wash = palette(0.6) * glowAmt * (0.15 * exp(-wd * 1.4) + 0.05) * plaster;
+    vec3 wall = (palette(0.05) * 0.35 + wash) * plaster + glow;
     vec3 col = wall;
     if (p.y < TABLE_Y) {
         float depth = (TABLE_Y - p.y) / (1.0 + TABLE_Y);
         vec2 mp = vec2(p.x, 2.0 * TABLE_Y - p.y);
         vec4 R = lamp(mp, px * 1.5);
-        vec3 table = palette(0.1) * 0.3 * (1.0 - 0.5 * depth) + glow * 0.4;
+        vec3 table = palette(0.1) * 0.3 * (1.0 - 0.5 * depth) + glow * 0.4 + wash * 0.6;
         col = table + R.rgb * 0.35 * (1.0 - depth);
         // Soft contact shadow under the base.
         col *= 1.0 - 0.5 * exp(-pow(p.x / 0.4, 2.0)) * exp(-(TABLE_Y - p.y) / 0.03);

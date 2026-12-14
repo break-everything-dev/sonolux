@@ -10,10 +10,10 @@ use eframe::egui::{
     self, pos2, vec2, Align, Align2, Area, Color32, CornerRadius, Frame, Id, Key, Layout, Margin, Modifiers,
     Order, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Theme, Ui,
 };
+use sonolux_core::config_edit::ConfigEditor;
 use sonolux_core::ipc::Request;
 use sonolux_core::paths;
 
-use crate::config_edit::ConfigEditor;
 use crate::meter::{self, Meter};
 use crate::pages::{GalleryUi, InstancesUi, TuneUi};
 use crate::paint::{self, Icon};

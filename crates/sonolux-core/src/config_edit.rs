@@ -1,8 +1,8 @@
 //! Editing `config.toml` without losing anything the user wrote.
 //!
-//! The GUI edits a typed [`Config`], but saving it with [`Config::save`] would
-//! drop comments, formatting and keys this version doesn't know (from newer
-//! versions or typos the user wants to keep). So saving is a three-way merge:
+//! Tools edit a typed [`Config`], but serialising it would drop comments,
+//! formatting and keys this version doesn't know (from newer versions or
+//! typos the user wants to keep). So saving is a three-way merge:
 //!
 //! 1. diff the config as loaded (`baseline`) against the edited one, as TOML
 //!    values, giving a list of changed keys;
@@ -13,12 +13,17 @@
 //! Untouched keys, comments and unknown settings survive byte for byte.
 //! `[[instance]]` tables are matched by `name`, so unknown keys inside an
 //! instance survive edits to that instance too.
+//!
+//! This is the only config writer: [`Config::save`] and the control panel
+//! both use it.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use sonolux_core::config::{Config, InstanceConfig};
-use sonolux_core::preset::ParamValue;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, Value};
+
+use crate::config::{Config, InstanceConfig};
+use crate::preset::ParamValue;
 
 /// A step in a key path.
 #[derive(Debug, Clone, PartialEq)]
@@ -149,18 +154,36 @@ impl ConfigEditor {
     }
 }
 
-fn write_atomically(path: &Path, text: &str) -> Result<(), EditError> {
-    let io = |e: std::io::Error| EditError::Io(format!("Can't write {}: {e}", path.display()));
-    if let Some(parent) = path.parent() {
+/// Replace the file at `path` with `text` atomically: write a temporary file
+/// next to it, flush it to disk, then rename it over the original.
+///
+/// A symlinked config (dotfile managers) is followed, so the link survives
+/// and its target is updated; the original file's permissions are kept.
+pub fn write_atomically(path: &Path, text: &str) -> Result<(), EditError> {
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let io = |e: std::io::Error| EditError::Io(format!("Can't write {}: {e}", target.display()));
+    if let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(io)?;
     }
-    let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, text).map_err(io)?;
-    std::fs::rename(&tmp, path).map_err(io)
+    let tmp = target.with_extension("toml.tmp");
+    let result = (|| {
+        let mut file = std::fs::File::create(&tmp)?;
+        if let Ok(meta) = std::fs::metadata(&target) {
+            file.set_permissions(meta.permissions())?;
+        }
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&tmp, &target)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result.map_err(io)
 }
 
-/// Apply the differences between `before` and `after` to the TOML `text`.
-fn merge_into(text: &str, before: &Config, after: &Config) -> Result<String, EditError> {
+/// Apply the differences between `before` and `after` to the TOML `text`
+/// (which must be a valid config), keeping everything else in it.
+pub fn merge_into(text: &str, before: &Config, after: &Config) -> Result<String, EditError> {
     Config::from_toml(text).map_err(|e| {
         EditError::Invalid(format!("The config file has an error, so it was left untouched: {e}"))
     })?;
@@ -387,7 +410,7 @@ fn to_item(v: &toml::Value) -> Item {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sonolux_core::config::{Anchor, AudioBackendKind, Dimension};
+    use crate::config::{Anchor, AudioBackendKind, Dimension};
 
     const USER_FILE: &str = r#"# My Sonolux setup
 future_option = "keep me"   # unknown to this version

@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Sonolux
+GenericName=Music Visualizer
+Comment=Turn the music you play into light on your desktop
+Exec=sonolux-gui
+Icon=io.github.break_everything_dev.Sonolux
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=visualizer;visualiser;music;audio;spectrum;equalizer;glava;wallpaper;
+StartupNotify=true
+StartupWMClass=io.github.break_everything_dev.Sonolux
+SingleMainWindow=true
+Actions=fullscreen;next;
+
+[Desktop Action fullscreen]
+Name=Open Full Screen
+Exec=sonolux fullscreen --fallback-run
+
+[Desktop Action next]
+Name=Next Visualization
+Exec=sonolux next

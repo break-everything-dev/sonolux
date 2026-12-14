@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sonolux app icon: a sound wave that swells and turns into a bloom of light.
+     SPDX-License-Identifier: MIT
+     Gradients only (no filters), so librsvg and QtSvg render it the same. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="tile" x1="20" y1="8" x2="108" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#232a5c"/>
+      <stop offset="0.55" stop-color="#141736"/>
+      <stop offset="1" stop-color="#0d0f24"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="8" x2="0" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.02"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="80" cy="62" r="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff7cc3" stop-opacity="0.9"/>
+      <stop offset="0.3" stop-color="#a06cff" stop-opacity="0.5"/>
+      <stop offset="0.65" stop-color="#4656e0" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#232a5c" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="core" cx="80" cy="62" r="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.4" stop-color="#fff0f8"/>
+      <stop offset="1" stop-color="#ff8acb" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glint" cx="80" cy="62" r="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.5" stop-color="#ffd6ee" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#ffb3dd" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wave" x1="18" y1="0" x2="80" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2de2c5" stop-opacity="0.6"/>
+      <stop offset="0.3" stop-color="#2de2c5"/>
+      <stop offset="0.68" stop-color="#8b6cff"/>
+      <stop offset="1" stop-color="#ff6fbc"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#tile)"/>
+  <rect x="8.75" y="8.75" width="110.5" height="110.5" rx="27.25" fill="none" stroke="url(#rim)" stroke-width="1.5"/>
+  <circle cx="80" cy="62" r="48" fill="url(#halo)"/>
+  <!-- the sound: a wave whose swing grows as it travels into the light -->
+  <path d="M20 64 C 24 64 26 60 29 60 C 32 60 33 68 37 68 C 41 68 42 54 47 54 C 52 54 53 76 59 76 C 65 76 66 48 72 48 C 76 48 77 62 80 62"
+        fill="none" stroke="url(#wave)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- the light: a bright core with a four-point glint -->
+  <path d="M80 30 Q 82 60 110 62 Q 82 64 80 94 Q 78 64 64 62 Q 78 60 80 30 Z" fill="url(#glint)"/>
+  <circle cx="80" cy="62" r="16" fill="url(#core)"/>
+</svg>

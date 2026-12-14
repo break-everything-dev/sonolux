@@ -1,0 +1,80 @@
+id = "hyperspace"
+name = "Hyperspace"
+description = "A starfield rushing towards you: speed follows the music, strong beats stretch the stars into light-speed streaks."
+category = "modern"
+tags = ["space", "particles", "energetic", "desktop"]
+transparent = true
+cost = "low"
+
+[defaults]
+palette = "ice"
+bloom = 0.6
+vignette = 0.25
+
+[[param]]
+id = "stars"
+label = "Stars"
+kind = "int"
+default = 2500
+min = 300
+max = 8000
+step = 100
+description = "Number of stars"
+
+[[param]]
+id = "speed"
+label = "Speed"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+step = 0.05
+description = "Cruising speed"
+
+[[param]]
+id = "warp"
+label = "Warp"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How far strong beats stretch the stars"
+
+[[param]]
+id = "backdrop"
+label = "Backdrop"
+kind = "bool"
+default = true
+description = "Deep-space glow behind the stars (window and full-screen modes only)"
+
+# Flight state: r = distance travelled (wrapped), g = speed, b = warp
+# envelope, a = last uBeat (to detect new beats).
+[[buffer]]
+id = "flight"
+size = [1, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "flight"
+fragment = "flight.frag"
+target = "flight"
+inputs = ["flight"]
+
+[[pass]]
+name = "backdrop"
+fragment = "backdrop.frag"
+inputs = ["flight"]
+blend = "premultiplied"
+
+[[pass]]
+name = "stars"
+vertex = "stars.vert"
+fragment = "stars.frag"
+inputs = ["flight"]
+primitive = "triangle-strip"
+vertices = 4
+instances_param = "stars"
+blend = "premultiplied"

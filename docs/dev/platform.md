@@ -228,6 +228,20 @@ polling) and reports:
 
 It stops on a client message to its control window.
 
+### X servers that reset (bare Xvfb)
+
+An X server resets itself when its last client disconnects (Xvfb, Xephyr
+and a bare Xorg do, unless started with `-noreset`), and for a moment it
+then accepts connections only to drop them during setup. On a server with
+no window manager, the short-lived connections of `list_outputs()` and
+backend detection were enough to trigger this, and window mode failed at
+random ("no display server found", or winit's "Failed to open connection
+to X server"; about one run in three in the sandbox, whatever
+`XDG_RUNTIME_DIR` was). Two defences: connections dropped during setup
+are retried for up to 1 s, and the detection connection stays open and
+becomes the backend's helper connection, so the server always has a
+client while winit opens its own.
+
 ### OpenGL version (both backends)
 
 Every surface gets its own **desktop OpenGL 3.3 core** context; nothing

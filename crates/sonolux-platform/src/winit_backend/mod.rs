@@ -151,6 +151,7 @@ pub(crate) fn run<E, H>(
     opts: PlatformOptions,
     handler: H,
     flavor: Flavor,
+    x11: Option<X11Helper>,
 ) -> Result<(), PlatformError>
 where
     E: Send + 'static,
@@ -176,7 +177,8 @@ where
         opaque_config: None,
         surfaces: BTreeMap::new(),
         by_window: HashMap::new(),
-        x11: None,
+        // The probe connection from backend selection, reused by `init`.
+        x11,
         watcher: None,
         monitors: Vec::new(),
         wm_name: None,

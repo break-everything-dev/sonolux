@@ -52,7 +52,7 @@ pub(crate) fn spawn(
     watch_fullscreen: bool,
     send: impl Fn(Internal) -> bool + Send + 'static,
 ) -> Result<Watcher, PlatformError> {
-    let (conn, screen) = x11rb::connect(display.as_deref()).map_err(PlatformError::x11)?;
+    let (conn, screen) = super::connect_display(display.as_deref()).map_err(PlatformError::x11)?;
     let root =
         conn.setup().roots.get(screen).map(|s| s.root).ok_or_else(|| PlatformError::x11("no screen"))?;
     let atoms = Atoms::new(&conn).map_err(PlatformError::x11)?.reply().map_err(PlatformError::x11)?;

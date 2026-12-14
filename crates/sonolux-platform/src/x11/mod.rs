@@ -24,6 +24,11 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
+use std::io::ErrorKind;
+use std::time::{Duration, Instant};
+
+use x11rb::errors::ConnectError;
+
 use crate::error::PlatformError;
 
 x11rb::atom_manager! {
@@ -119,10 +124,47 @@ impl std::fmt::Debug for X11Helper {
     }
 }
 
+/// How long a connection that the X server drops during setup is retried.
+const CONNECT_RETRY: Duration = Duration::from_secs(1);
+
+/// Connect to `$DISPLAY` (or `display`), riding out a server reset.
+///
+/// An X server resets itself when its last client disconnects (Xvfb,
+/// Xephyr and a bare Xorg do, unless started with `-noreset`), and for a
+/// moment afterwards it accepts connections only to drop them during setup.
+/// Our own short-lived probe connections (`list_outputs`, backend
+/// detection) can cause exactly that on a server with no window manager,
+/// which made window mode fail at random under a bare Xvfb. A dropped setup
+/// is therefore retried for up to [`CONNECT_RETRY`]; a missing server or a
+/// malformed `DISPLAY` fails at once.
+pub(crate) fn connect_display(display: Option<&str>) -> Result<(RustConnection, usize), ConnectError> {
+    let deadline = Instant::now() + CONNECT_RETRY;
+    loop {
+        match x11rb::connect(display) {
+            Err(ConnectError::IoError(e)) if is_reset(e.kind()) && Instant::now() < deadline => {
+                tracing::debug!("X connection dropped during setup ({e}); retrying");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Errors seen while a resetting X server drops new connections.
+fn is_reset(kind: ErrorKind) -> bool {
+    matches!(
+        kind,
+        ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::UnexpectedEof
+            | ErrorKind::BrokenPipe
+    )
+}
+
 impl X11Helper {
     /// Connect to `$DISPLAY` (or `display`).
     pub(crate) fn connect(display: Option<&str>) -> Result<Self, PlatformError> {
-        let (conn, screen) = x11rb::connect(display).map_err(PlatformError::x11)?;
+        let (conn, screen) = connect_display(display).map_err(PlatformError::x11)?;
         let root =
             conn.setup().roots.get(screen).map(|s| s.root).ok_or_else(|| PlatformError::x11("no screen"))?;
         let atoms = Atoms::new(&conn).map_err(PlatformError::x11)?.reply().map_err(PlatformError::x11)?;
@@ -336,6 +378,17 @@ fn get_window_prop(conn: &impl Connection, win: Window, prop: u32) -> Option<Win
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_dropped_setups_are_retried() {
+        assert!(is_reset(ErrorKind::ConnectionReset));
+        assert!(is_reset(ErrorKind::UnexpectedEof));
+        assert!(!is_reset(ErrorKind::NotFound), "no server: fail at once");
+        assert!(!is_reset(ErrorKind::PermissionDenied));
+        let start = Instant::now();
+        assert!(connect_display(Some("not a display")).is_err());
+        assert!(start.elapsed() < CONNECT_RETRY, "a malformed DISPLAY is not retried");
+    }
 
     #[test]
     fn auto_window_type_per_wm() {

@@ -1,0 +1,86 @@
+id = "cymatics"
+name = "Cymatics"
+description = "Glowing sand on a vibrating Chladni plate: the loudest note picks the plate's resonant mode and the grains dance onto its nodal lines."
+category = "modern"
+tags = ["particles", "physics", "geometric", "fullscreen"]
+transparent = false
+cost = "medium"
+
+[defaults]
+palette = "gold"
+bloom = 0.6
+vignette = 0.4
+
+[[param]]
+id = "grains"
+label = "Grains"
+kind = "int"
+default = 24000
+min = 4000
+max = 32768
+step = 1000
+description = "Number of sand grains"
+
+[[param]]
+id = "vibration"
+label = "Vibration"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 2.5
+step = 0.05
+description = "How hard the plate shakes the sand"
+
+[[param]]
+id = "complexity"
+label = "Complexity"
+kind = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+step = 0.05
+description = "Shifts the plate's tuning: higher favours intricate, high-order figures"
+
+# Plate state. Texel 0: current mode, previous mode, morph 0..1, seconds held.
+# Texel 1: candidate mode, seconds it has been dominant, smoothed drive, -.
+[[buffer]]
+id = "plate"
+size = [2, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+# Sand grains: xy = position on the plate (-1..1), z = bounce, w = unused.
+[[buffer]]
+id = "sand"
+size = [256, 128]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "plate"
+fragment = "plate.frag"
+target = "plate"
+inputs = ["plate"]
+
+[[pass]]
+name = "sand"
+fragment = "sand.frag"
+target = "sand"
+inputs = ["sand", "plate"]
+
+[[pass]]
+name = "backdrop"
+fragment = "backdrop.frag"
+inputs = ["plate"]
+
+[[pass]]
+name = "grains"
+vertex = "grains.vert"
+fragment = "grains.frag"
+inputs = ["sand", "plate"]
+primitive = "points"
+vertices = 1
+instances_param = "grains"
+blend = "add"

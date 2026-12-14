@@ -96,9 +96,9 @@ The full table is on the [compatibility page](https://sonolux.readthedocs.io/en/
 ## Credits
 
 - Sonolux is inspired by **[GLava](https://github.com/jarcode-foss/glava)** and its authors. Sonolux is a **clean-room** project: no GLava code or shaders were used, only its publicly described feature set was an inspiration. GLava is GPL-3.0; Sonolux is MIT.
-- Fonts: **Inter** (on-screen display) and **Manrope** (control panel), both under the [SIL Open Font License 1.1](https://openfontlicense.org). Details in [`THIRD_PARTY.md`](THIRD_PARTY.md).
+- Fonts: **Inter** (on-screen display) and **Manrope** (control panel), both under the [SIL Open Font License 1.1](https://openfontlicense.org), plus egui's built-in fallback fonts in the control panel (**Ubuntu Light**, **Hack**, **Noto Emoji**, **emoji-icon-font**). Details and licences in [`THIRD_PARTY.md`](THIRD_PARTY.md).
 - Built with a lot of wonderful open-source Rust crates; their licences are checked against [`deny.toml`](deny.toml).
 
 ## Licence
 
-[MIT](LICENSE). Use it, change it, share it. Fonts keep their own (OFL) licence, see [`THIRD_PARTY.md`](THIRD_PARTY.md).
+[MIT](LICENSE). Use it, change it, share it. Fonts keep their own licences, see [`THIRD_PARTY.md`](THIRD_PARTY.md).

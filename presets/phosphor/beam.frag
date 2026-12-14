@@ -13,7 +13,7 @@ void main() {
     float d = length(vLocal - vec2(along, 0.0));
     float core = exp(-d * d / 1.3);
     float halo = glowFalloff(d, 1.8) * smoothstep(vRadius, 0.0, d) * 0.14;
-    float e = beamEnergy() * dwell(vLen) * 1.3;
+    float e = beamEnergy() * dwell(vLen) * 0.9;
     vec3 col = mix(palette(0.78), vec3(1.0), 0.45);
     float k = (core + halo) * e;
     fragColor = vec4(col * k, k);

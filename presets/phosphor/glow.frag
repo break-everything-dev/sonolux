@@ -7,8 +7,10 @@ void main() {
     float e = texture(screen, vUv).r;
     float m = 1.0 - exp(-e * 0.9);
     vec3 col = palette(0.42 + 0.5 * m + 0.05 * uMid);
-    float a = m * 0.9;
-    vec3 rgb = col * a;
+    vec3 rgb = col * m * 0.9;
+    // Alpha follows the light itself: faint teal glow tints the wallpaper
+    // instead of covering it.
+    float a = max(rgb.r, max(rgb.g, rgb.b));
 
     if (uTransparent < 0.5) {
         // Window / full-screen: dark glass with a faint graticule.

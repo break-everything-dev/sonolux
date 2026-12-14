@@ -30,6 +30,13 @@ float deflection(float x, bool left) {
 }
 
 void main() {
-    float x = float(int(gl_FragCoord.x)) / 1023.0;
-    fragColor = vec4(deflection(x, true), deflection(x, false), 0.0, 1.0);
+    int k = int(gl_FragCoord.x);
+    float x = float(k) / 1023.0;
+    vec2 now = vec2(deflection(x, true), deflection(x, false));
+    // Ease towards the new trace (~50 ms) so it moves instead of jumping to
+    // a completely new shape every frame (a whole-trace jitter that reads
+    // as flicker).
+    vec2 prev = texelFetch(deflect, ivec2(k, 0), 0).rg;
+    float ease = uFrame < 0.5 ? 1.0 : 1.0 - exp(-clamp(uDelta, 0.0, 0.1) / 0.05);
+    fragColor = vec4(mix(prev, now, ease), 0.0, 1.0);
 }

@@ -15,9 +15,13 @@ void main() {
         return;
     }
     int points = max(uVertexCount / 2, 2);
-    float x = float(gl_VertexID / 2) / float(points - 1);
+    int k = gl_VertexID / 2;
+    float x = float(k) / float(points - 1);
+    int i = clamp(int(x * float(CURVE_POINTS - 1) + 0.5), 0, CURVE_POINTS - 1);
+    vec2 v = texelFetch(curve, ivec2(i, 0), 0).rg;
+    float shapeY = clamp(channel == 0 ? v.x : v.y, -2.4, 2.4);
     bool onCurve = gl_VertexID % 2 == 0;
-    float y = onCurve ? max(curveY(x, channel), 0.0) : 0.0;
+    float y = onCurve ? max(p_position * uResolution.y + shapeY * curveAmp(), 0.0) : 0.0;
     vT = onCurve ? 1.0 : 0.0;
     vX = x;
     gl_Position = vec4(vec2(x * uResolution.x, y) / uResolution * 2.0 - 1.0, 0.0, 1.0);

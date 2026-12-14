@@ -14,11 +14,11 @@ bloom = 0.6
 id = "thickness"
 label = "Thickness"
 kind = "float"
-default = 3.0
+default = 3.5
 min = 1.0
 max = 12.0
 step = 0.5
-description = "Line thickness in pixels"
+description = "Line thickness (pixels on a 1080p screen; scales with the output)"
 
 [[param]]
 id = "amplitude"
@@ -74,25 +74,52 @@ max = 0.9
 step = 0.01
 description = "Height of the resting line (0 = bottom, 1 = top)"
 
+# The line's shape, one texel per point (r = left or the mix, g = right):
+# smoothed, tapered and eased in time so the trace moves instead of jumping.
+[[buffer]]
+id = "curve"
+size = [1024, 1]
+format = "rgba16f"
+filter = "nearest"
+wrap = "clamp"
+persistent = true
+
+[[pass]]
+name = "shape"
+fragment = "shape.frag"
+target = "curve"
+inputs = ["curve"]
+
+# Lowest and highest curve value near each point: lets the line pass skip
+# pixels the line can't reach.
+[[buffer]]
+id = "range"
+size = [1024, 1]
+format = "rgba16f"
+filter = "nearest"
+wrap = "clamp"
+
+[[pass]]
+name = "range"
+fragment = "range.frag"
+target = "range"
+inputs = ["curve"]
+
 # Soft gradient under the line (optional).
 [[pass]]
 name = "fill"
 vertex = "fill.vert"
 fragment = "fill.frag"
+inputs = ["curve"]
 primitive = "triangle-strip"
 vertices = 1024
 instances = 2
 blend = "premultiplied"
 enabled_param = "fill"
 
-# The line itself: a ribbon of 512 points per channel. Instance 1 (right
-# channel) only appears in stereo mode. Max blending keeps folds of the
-# ribbon from double-brightening.
+# The line itself, drawn per pixel from its distance to the curve.
 [[pass]]
 name = "line"
-vertex = "line.vert"
 fragment = "line.frag"
-primitive = "triangle-strip"
-vertices = 1024
-instances = 2
-blend = "max"
+inputs = ["curve", "range"]
+blend = "premultiplied"

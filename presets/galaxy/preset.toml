@@ -1,0 +1,109 @@
+id = "galaxy"
+name = "Galaxy"
+description = "A tilted spiral galaxy of tens of thousands of stars: the arms wind with the music, the core flares on the beat."
+category = "modern"
+tags = ["space", "particles", "calm", "fullscreen"]
+transparent = false
+cost = "medium"
+
+[defaults]
+palette = "nebula"
+bloom = 0.7
+vignette = 0.35
+
+[[param]]
+id = "stars"
+label = "Stars"
+kind = "int"
+default = 30000
+min = 5000
+max = 120000
+step = 1000
+description = "Number of stars"
+
+[[param]]
+id = "speed"
+label = "Speed"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+step = 0.05
+description = "How fast the galaxy turns"
+
+[[param]]
+id = "tilt"
+label = "Tilt"
+kind = "float"
+default = 62.0
+min = 0.0
+max = 80.0
+step = 1.0
+description = "Viewing angle in degrees (0 = face-on)"
+
+[[param]]
+id = "core"
+label = "Core flare"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How strongly the core glows with the bass and flares on beats"
+
+# Beat tracker: r = seconds since the last beat, g = previous uBeat,
+# b = strength of the last beat.
+[[buffer]]
+id = "state"
+size = [1, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "state"
+fragment = "state.frag"
+target = "state"
+inputs = ["state"]
+
+# Gas and dust clouds as large soft sprites at half resolution:
+# rgb = glowing gas (H II regions), a = dust density.
+[[buffer]]
+id = "gas"
+scale = 0.5
+format = "rgba16f"
+filter = "linear"
+
+[[pass]]
+name = "gas"
+vertex = "gas.vert"
+inputs = ["state"]
+fragment = "gas.frag"
+target = "gas"
+primitive = "points"
+vertices = 1
+instances = 4500
+blend = "add"
+
+# Deep space, the unresolved disk light and the bulge.
+[[pass]]
+name = "sky"
+fragment = "sky.frag"
+inputs = ["gas", "state"]
+
+[[pass]]
+name = "stars"
+vertex = "stars.vert"
+fragment = "stars.frag"
+inputs = ["state"]
+primitive = "points"
+vertices = 1
+instances_param = "stars"
+blend = "add"
+
+# Dust lanes darken what lies behind them (premultiplied black).
+[[pass]]
+name = "dust"
+fragment = "dust.frag"
+inputs = ["gas"]
+blend = "premultiplied"

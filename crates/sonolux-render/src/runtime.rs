@@ -17,6 +17,7 @@
 use std::sync::Arc;
 
 use glow::HasContext;
+use sonolux_core::preset::limits::{self, MAX_BUFFER_BYTES, MAX_DRAW_VERTICES, MAX_INSTANCES};
 use sonolux_core::preset::{
     Blend, BufferFormat, BufferSpec, Filter, ParamKind, ParamSpec, ParamValue, Preset, PresetLibrary,
     Primitive, Wrap,
@@ -34,8 +35,10 @@ use crate::RenderError;
 /// Output format of every preset (HDR, premultiplied alpha).
 pub(crate) const SCENE_FORMAT: TexFormat = TexFormat::RGBA16F;
 
-/// Upper bound for instance counts taken from parameters.
-const MAX_INSTANCES: i64 = 1 << 20;
+/// Buffer memory allowed at the real output size. The loader budgets
+/// presets at 4K and `render_scale` 1 ([`MAX_BUFFER_BYTES`]); this leaves
+/// room for an 8K output or `render_scale` 2, and stops anything beyond.
+const MAX_RUNTIME_BUFFER_BYTES: u64 = 4 * MAX_BUFFER_BYTES;
 
 /// Texture units available to a pass (GL 3.3 guarantees 16 per stage).
 const MAX_UNITS: usize = 16;
@@ -221,6 +224,7 @@ impl PresetRuntime {
         size: (u32, u32),
         seed: f32,
     ) -> Result<Self, RenderError> {
+        check_buffer_memory(&preset, size)?;
         let assembled = shader::assemble_preset(library, &preset)?;
         let mut params: Vec<Param> = preset.manifest.params.iter().cloned().map(Param::new).collect();
         if let Some(overrides) = settings.param_overrides.get(preset.id()) {
@@ -361,10 +365,12 @@ impl PresetRuntime {
                 Primitive::Lines => glow::LINES,
                 Primitive::LineStrip => glow::LINE_STRIP,
             },
-            vertices: spec.vertices.unwrap_or(3).min(i32::MAX as u32) as i32,
+            // The loader enforces these limits; clamp anyway so a preset
+            // built in code cannot stall the GPU either.
+            vertices: spec.vertices.unwrap_or(3).min(limits::MAX_VERTICES) as i32,
             instances: match (&spec.instances_param, spec.instances) {
                 (Some(p), _) => param_index(p).map_or(Instances::Fixed(1), Instances::Param),
-                (None, n) => Instances::Fixed(n.unwrap_or(1).min(MAX_INSTANCES as u32) as i32),
+                (None, n) => Instances::Fixed(n.unwrap_or(1).min(MAX_INSTANCES) as i32),
             },
             blend: spec.blend,
             clear: spec.clear,
@@ -423,6 +429,7 @@ impl PresetRuntime {
         if size == self.size {
             return Ok(());
         }
+        check_buffer_memory(&self.preset, size)?;
         let output = RenderTarget::new(gl, size.0, size.1, SCENE_FORMAT, Sampling::LINEAR_CLAMP)?;
         self.output.delete(gl);
         self.output = output;
@@ -515,7 +522,7 @@ impl PresetRuntime {
             let instances = match pass.instances {
                 Instances::Fixed(n) => n,
                 Instances::Param(i) => match self.params[i].uniform {
-                    UniformValue::Int(n) => i64::from(n).clamp(0, MAX_INSTANCES) as i32,
+                    UniformValue::Int(n) => n.clamp(0, max_instances(pass.vertices)),
                     _ => 1,
                 },
             };
@@ -586,6 +593,31 @@ impl PresetRuntime {
     }
 }
 
+/// Largest instance count for a draw of `vertices` vertices per instance
+/// (instance counts from parameters are clamped to it).
+fn max_instances(vertices: i32) -> i32 {
+    let per_draw = MAX_DRAW_VERTICES / u64::try_from(vertices.max(1)).unwrap_or(1);
+    per_draw.min(u64::from(MAX_INSTANCES)) as i32
+}
+
+/// Refuse buffer sizes that would exhaust video memory at this output size.
+fn check_buffer_memory(preset: &Preset, size: (u32, u32)) -> Result<(), RenderError> {
+    let bytes = limits::buffer_bytes(preset, size);
+    if bytes > MAX_RUNTIME_BUFFER_BYTES {
+        return Err(RenderError::Preset {
+            preset: preset.id().to_owned(),
+            message: format!(
+                "buffers need {} MiB at {}x{} (max {} MiB); lower render_scale",
+                bytes >> 20,
+                size.0,
+                size.1,
+                MAX_RUNTIME_BUFFER_BYTES >> 20
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Copy `src` into `dst` with linear filtering (sizes may differ).
 fn blit(gl: &glow::Context, src: &RenderTarget, dst: &RenderTarget) {
     // SAFETY: crate-wide GL contract (see gl_util).
@@ -629,5 +661,18 @@ pub(crate) fn apply_blend(gl: &glow::Context, blend: Blend) {
             Blend::Add | Blend::Max | Blend::None => (glow::ONE, glow::ONE, glow::ONE, glow::ONE),
         };
         gl.blend_func_separate(src_rgb, dst_rgb, src_a, dst_a);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parameter_instance_counts_respect_the_draw_budget() {
+        assert_eq!(max_instances(3), MAX_INSTANCES as i32);
+        assert_eq!(max_instances(4096), 4096);
+        assert_eq!(max_instances(0), MAX_INSTANCES as i32);
+        assert!(i64::from(max_instances(1000)) * 1000 <= MAX_DRAW_VERTICES as i64);
     }
 }

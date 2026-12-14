@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 use sonolux_core::ipc::{Client, Event, Request, Response};
 
 const BIN: &str = env!("CARGO_BIN_EXE_sonolux");
+/// Never touch a real sound server from tests.
+const AUDIO: &str = "[audio]\nbackend = \"synthetic\"\n";
 
 struct Sandbox {
     root: PathBuf,
@@ -43,7 +45,7 @@ impl Sandbox {
         // Only our test presets rotate, in a fixed order.
         std::fs::write(
             root.join("config/sonolux/config.toml"),
-            "[playlist]\npresets = [\"alpha\", \"beta\", \"gamma\"]\nshuffle = false\n",
+            format!("{AUDIO}[playlist]\npresets = [\"alpha\", \"beta\", \"gamma\"]\nshuffle = false\n"),
         )
         .unwrap();
         let socket = root.join("runtime/sonolux/sonolux.sock");
@@ -87,15 +89,55 @@ impl Sandbox {
         serde_json::from_str(&self.ok(&all)).unwrap()
     }
 
-    fn start_daemon(&self) -> Child {
-        let child = self.command().args(["daemon", "--headless"]).stderr(Stdio::piped()).spawn().unwrap();
+    fn start_daemon(&self) -> Daemon {
+        // Output goes to a file: an inherited or unread pipe would keep the
+        // test harness waiting (or block the daemon) if a test fails.
+        let log = std::fs::File::create(self.root.join("daemon.log")).unwrap();
+        let child = self
+            .command()
+            .args(["daemon", "--headless"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .unwrap();
+        let daemon = Daemon(child);
         wait_for(|| Client::connect(&self.socket).is_ok(), "daemon socket");
-        child
+        daemon
+    }
+}
+
+/// A daemon process that is killed if a test fails before stopping it.
+struct Daemon(Child);
+
+impl std::ops::Deref for Daemon {
+    type Target = Child;
+    fn deref(&self) -> &Child {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Daemon {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.0
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        if self.0.try_wait().ok().flatten().is_none() {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
     }
 }
 
 impl Drop for Sandbox {
     fn drop(&mut self) {
+        // Stop a daemon a failed test left behind (e.g. a detached one).
+        if let Ok(mut client) = Client::connect(&self.socket) {
+            let _ = client.request(Request::Quit);
+        }
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
@@ -148,6 +190,7 @@ fn control_commands_against_a_headless_daemon() {
     // Status and listings.
     let st = sb.json(&["status"]);
     assert_eq!(st["platform"], "headless");
+    assert_eq!(st["audio_backend"], "synthetic");
     assert_eq!(st["instances"][0]["name"], "desktop");
     assert_eq!(st["instances"][0]["preset"], "alpha");
     let human = sb.ok(&["status"]);
@@ -198,7 +241,7 @@ fn control_commands_against_a_headless_daemon() {
     // Reload picks up config changes.
     std::fs::write(
         sb.root.join("config/sonolux/config.toml"),
-        "[playlist]\npresets = [\"beta\"]\nshuffle = false\n[render]\npalette = \"auto\"\n",
+        format!("{AUDIO}[playlist]\npresets = [\"beta\"]\nshuffle = false\n[render]\npalette = \"auto\"\n"),
     )
     .unwrap();
     sb.ok(&["reload"]);
@@ -208,12 +251,13 @@ fn control_commands_against_a_headless_daemon() {
     assert_eq!(sb.run(&["reload"]).status.code(), Some(1));
 
     // Events: the CLI's `subscribe` prints the next preset change.
-    let mut sub = sb
-        .command()
-        .args(["subscribe", "--json", "--count", "1", "--timeout", "20"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut sub = Daemon(
+        sb.command()
+            .args(["subscribe", "--json", "--count", "1", "--timeout", "20"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     let deadline = Instant::now() + Duration::from_secs(20);
     while sub.try_wait().unwrap().is_none() {
         assert!(Instant::now() < deadline, "subscribe never saw an event");

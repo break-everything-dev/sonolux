@@ -25,7 +25,7 @@ vec3 magPole(int k, float T) {
     vec3 w = vec3(0.21, 0.17, 0.13) * (1.0 + 0.23 * fk);
     vec3 ph = vec3(1.7, 4.1, 2.9) * (fk + 1.0) + uSeed * 6.0;
     vec3 p = vec3(sin(T * w.x + ph.x), sin(T * w.y + ph.y) * 0.75, sin(T * w.z + ph.z));
-    return p * (0.55 + 0.08 * fk);
+    return p * (0.5 + 0.07 * fk);
 }
 
 // Spin axis of a pole (turns slowly so the swirl planes change).
@@ -41,11 +41,36 @@ float magStrength(int k) {
     return (0.35 + 1.4 * magBand(k)) * mix(1.0, 0.5, uSilence);
 }
 
-// Field-line shell scale of a pole: bass and band level make it bigger,
-// beats inflate it briefly.
+// Eased beat swell: 0 on the beat frame, peaks ~90 ms later, gone by 250 ms
+// (uBeat = (1 - age / 0.25 s)^2), so beat bursts never flash.
+float magSwell() {
+    if (uBeat <= 0.0) {
+        return 0.0;
+    }
+    float a = 1.0 - sqrt(clamp(uBeat, 0.0, 1.0));
+    return sin(PI * a) * (1.0 - a) * 1.55;
+}
+
+// Field-line shell scale of a pole: band level and energy open the loops,
+// the bass pulls every cage a little tighter (its strength goes up), beats
+// inflate them briefly.
 float magShell(int k) {
     float b = magBand(k);
-    return (0.7 + 0.5 * b + 0.45 * uEnergy + (k == 0 ? 0.3 * uBass : 0.0)) * (1.0 + 0.5 * uBeat * uBeat * p_burst);
+    return (1.15 + 0.6 * b + 0.5 * uEnergy) * (1.0 - 0.22 * uBass) * (1.0 + 0.35 * magSwell() * p_burst);
+}
+
+// The loudest band's pole: beats push particles away from it.
+int magStrongest() {
+    int best = 0;
+    float bv = -1.0;
+    for (int k = 0; k < MAG_POLES; k++) {
+        float b = magBand(k);
+        if (b > bv) {
+            bv = b;
+            best = k;
+        }
+    }
+    return best;
 }
 
 ivec2 magTexel(int i) {
@@ -73,7 +98,7 @@ vec3 magProject(vec3 p, float T) {
     float pitch = 0.35 + 0.15 * sin(T * 0.045);
     p.xz = rot(yaw) * p.xz;
     p.yz = rot(pitch) * p.yz;
-    float dist = 3.1;
+    float dist = 3.5;
     float depth = dist - p.z;
     float f = 3.0 / max(depth, 0.2);
     vec2 s = p.xy * f;

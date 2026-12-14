@@ -34,10 +34,11 @@ void main() {
     col = mix(col, vec3(1.0), smoothstep(1.0, 3.0, speed) * 0.5);
     // Fade in after respawn and out at the end of life; nearer = brighter.
     float life = smoothstep(0.0, 0.15, p.w) * smoothstep(1.4, 1.1, p.w);
-    float depthK = clamp(3.1 / s.z, 0.6, 1.6);
+    float depthK = clamp(3.5 / s.z, 0.6, 1.6);
     // Slow particles and the crowded dipole core would pile up light: dim them.
     float core = smoothstep(0.02, 0.1, length(p.xyz - magPole(band, T)));
     float k = 0.028 * smoothstep(0.05, 0.6, speed) * core * life * depthK;
     k *= 24576.0 / float(max(uInstanceCount, 1024)) * 0.7 + 0.3;
-    vColor = col * k * (0.8 + 0.5 * magBand(band));
+    // Beats: an eased brightness burst (about +30 %).
+    vColor = col * k * (0.8 + 0.5 * magBand(band)) * (1.0 + 0.3 * magSwell());
 }

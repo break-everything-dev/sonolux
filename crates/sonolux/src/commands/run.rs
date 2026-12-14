@@ -178,6 +178,10 @@ fn detach(global: &GlobalArgs, args: &DaemonArgs) -> Result<()> {
     if let Some(dir) = log_path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     }
+    // Keep the log from growing forever: start a new one past 1 MiB.
+    if std::fs::metadata(&log_path).is_ok_and(|m| m.len() > 1 << 20) {
+        let _ = std::fs::rename(&log_path, log_path.with_extension("log.old"));
+    }
     let log = OpenOptions::new()
         .create(true)
         .append(true)
@@ -200,8 +204,19 @@ fn detach(global: &GlobalArgs, args: &DaemonArgs) -> Result<()> {
     for _ in 0..global.verbose {
         cmd.arg("-v");
     }
-    // Own process group: Ctrl+C in this terminal must not reach the daemon.
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).process_group(0);
+    // Own session (and so process group, without a controlling terminal):
+    // Ctrl+C or closing this terminal must not reach the daemon.
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log);
+    // SAFETY: setsid is async-signal-safe and touches no memory of the
+    // parent; it runs in the forked child just before exec.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
     let mut child = cmd.spawn().context("cannot start the daemon")?;
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {

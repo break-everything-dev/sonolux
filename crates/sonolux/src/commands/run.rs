@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use sonolux_core::config::{Config, InstanceConfig, Mode};
 
-use super::{config_path, pretty_path, socket_path, ExitError, EXIT_ALREADY_RUNNING};
+use super::{config_path, pretty_path, socket_path, ExitError, EXIT_ALREADY_RUNNING, EXIT_BAD_CONFIG};
 use crate::app::ipc_server::{probe, AlreadyRunning, SocketState};
 use crate::app::state::ConfigOverrides;
 use crate::app::{launch, LaunchOptions};
@@ -79,11 +79,28 @@ fn map_already_running(e: anyhow::Error) -> anyhow::Error {
     }
 }
 
+/// Load and validate the config for `run` and `daemon`. A broken file is
+/// refused (exit status [`EXIT_BAD_CONFIG`]) rather than silently replaced by
+/// the defaults: the user's instances, layout and audio settings would
+/// otherwise vanish without a word.
+pub fn load_config(path: &std::path::Path) -> Result<Config> {
+    Config::load(path).map_err(|e| {
+        tracing::error!("{e}");
+        ExitError::new(
+            EXIT_BAD_CONFIG,
+            format!(
+                "{e}\nFix {} (`sonolux config check` lists every problem) or move it away to use the defaults.",
+                pretty_path(path)
+            ),
+        )
+        .into()
+    })
+}
+
 /// `sonolux run`.
 pub fn run(global: &GlobalArgs, args: &RunArgs) -> Result<()> {
     let path = config_path(global);
-    let config =
-        Config::load(&path).with_context(|| format!("fix {} or move it away", pretty_path(&path)))?;
+    let config = load_config(&path)?;
     let instance = run_instance(&config, args);
     let socket = socket_path(global);
     let serve_ipc = probe(&socket) != SocketState::Live;
@@ -122,16 +139,14 @@ pub fn daemon(global: &GlobalArgs, args: &DaemonArgs) -> Result<()> {
     if probe(&socket) == SocketState::Live {
         return Err(already_running(&socket).into());
     }
+    let path = config_path(global);
+    // Refuse a broken config, like `run` and `reload` do. The systemd unit
+    // does not restart on this exit status; the error is in the journal and
+    // `sonolux doctor` / `sonolux config check` explain it.
+    let config = load_config(&path)?;
     if args.detach {
         return detach(global, args);
     }
-    let path = config_path(global);
-    // A daemon started at login should come up even with a broken config;
-    // `sonolux doctor` and `sonolux config check` explain the problem.
-    let config = Config::load(&path).unwrap_or_else(|e| {
-        tracing::error!("{e}; using the default configuration");
-        Config::default()
-    });
     launch(LaunchOptions {
         config,
         config_path: path,

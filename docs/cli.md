@@ -18,7 +18,7 @@ Commands fall into three groups:
 | `-i, --instance NAME` | Only affect this instance (control commands). By default they affect every running instance. |
 | `-v` / `-vv` / `-vvv`, `-q` | More or less log output. `RUST_LOG` overrides. |
 
-**Exit codes:** `0` success, `1` the command failed (the message says why), `2` a usage error, `3` there is no daemon to talk to, `4` a daemon is already running.
+**Exit codes:** `0` success, `1` the command failed (the message says why), `2` a usage error, `3` there is no daemon to talk to, `4` a daemon is already running, `5` the config file is invalid (`run` and `daemon` refuse to start; `sonolux config check` lists every problem).
 
 ## Control commands
 

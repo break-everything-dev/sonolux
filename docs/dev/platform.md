@@ -41,7 +41,8 @@ SurfaceId` (the id is allocated immediately; `surface_ready` follows, or
 
 `SurfaceContext` accessors: `id`, `gl` (`&Arc<glow::Context>`), `gl_api`
 (always `Gl`: desktop OpenGL 3.3 core), `size` (physical px), `scale`,
-`mode`, `transparent`, `output`, `instance`.
+`mode`, `transparent`, `output`, `instance`; plus `clear()` (fill with
+transparent black, opaque black on opaque surfaces).
 
 Additions to the architecture sketch, all non-breaking: `started` (so the
 app can hand a proxy to its IPC thread), `fullscreen_changed`, `GlApi`,
@@ -63,6 +64,15 @@ helpers `desktop_rect` and `resolve_x11_window_type`.
   While at least one surface is idle, `idle_tick` runs at `idle_poll_hz`;
   returning `Continue` (or `proxy.wake()`) resumes every idle surface. A
   configure/resize/occlusion change also produces one frame.
+* **Every `draw` must leave a complete frame.** Both backends swap after
+  every `draw` call, whatever it returns, and the back buffer is undefined
+  after a swap (`EGL_BUFFER_DESTROYED`; GLX likewise). Idle surfaces are
+  still asked to draw when the platform must present: the first configure
+  of a new surface (on Wayland the first buffer maps it), resizes, X11
+  `Expose`, occlusion changes and wake-ups. A paused visualizer therefore
+  re-presents its frozen picture (the renderer's `Renderer::present`
+  re-runs only the final composite of the last frame, so nothing advances),
+  and a surface with nothing to show calls `SurfaceContext::clear`.
 * **`SurfaceSpec::for_instance`**: desktop = one surface per selected output
   (none if the named output is missing, one compositor-placed surface if the
   output list is unavailable); fullscreen = one per selected output (`"all"`

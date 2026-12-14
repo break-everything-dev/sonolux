@@ -39,6 +39,13 @@ impl Host for HeadlessHost {
     }
 }
 
+/// Poll interval while idle. The config is validated, but a NaN must never
+/// reach `Duration` (it panics), so clamp defensively here too.
+fn idle_interval(hz: f32) -> Duration {
+    let hz = if hz.is_finite() { hz.clamp(0.1, 60.0) } else { 4.0 };
+    Duration::from_secs_f32(1.0 / hz)
+}
+
 /// Run headless until quit.
 pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &signals::Relay) -> Result<()> {
     let user_dirs = user_preset_dirs();
@@ -82,7 +89,7 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &signals::Relay) -> Resu
         let interval = if active {
             Duration::from_secs_f32(1.0 / ACTIVE_HZ)
         } else {
-            Duration::from_secs_f32(1.0 / state.config().render.idle_poll_hz.clamp(0.1, 60.0))
+            idle_interval(state.config().render.idle_poll_hz)
         };
         let wait = interval.saturating_sub(last_tick.elapsed());
         match rx.recv_timeout(wait) {
@@ -114,4 +121,18 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &signals::Relay) -> Resu
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idle_interval_survives_any_value() {
+        assert_eq!(idle_interval(4.0), Duration::from_millis(250));
+        for hz in [f32::NAN, f32::INFINITY, -1.0, 0.0, 1e30] {
+            let d = idle_interval(hz);
+            assert!(d >= Duration::from_millis(16) && d <= Duration::from_secs(10), "{hz}: {d:?}");
+        }
+    }
 }

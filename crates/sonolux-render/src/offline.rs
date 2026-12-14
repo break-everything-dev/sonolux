@@ -302,6 +302,15 @@ impl OfflineRenderer {
         self.renderer.render(audio, &info, Some(target.fbo))
     }
 
+    /// Show the last frame again without advancing anything (see
+    /// [`Renderer::present`]); read it with [`OfflineRenderer::read_image`].
+    pub fn present(&mut self, audio: &AudioFrame, info: &FrameInfo) -> Result<(), RenderError> {
+        self.context.make_current()?;
+        let target = self.target.as_ref().ok_or(RenderError::Destroyed)?;
+        let info = FrameInfo { width: self.width, height: self.height, ..*info };
+        self.renderer.present(audio, &info, Some(target.fbo))
+    }
+
     /// Read the last rendered frame (premultiplied RGBA8, top row first).
     pub fn read_image(&mut self, image: &mut RgbaImage) -> Result<(), RenderError> {
         self.context.make_current()?;

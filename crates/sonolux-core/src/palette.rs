@@ -140,6 +140,84 @@ impl Palette {
     }
 }
 
+/// A palette selector as written in `render.palette`, `sonolux palette`,
+/// `--palette` and the IPC `set_palette` request. This is the single parser
+/// for those strings; on the wire and in the config it stays a plain string
+/// (see [`PaletteChoice::to_string`]).
+///
+/// * `"preset"` (or empty): each visualization's own palette;
+/// * `"auto"`: slowly cycle through the library;
+/// * `"accent"`: the desktop accent colour;
+/// * `"#rrggbb"`: a palette generated from that colour;
+/// * anything else: a palette id from the library.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PaletteChoice {
+    /// The visualization's suggested palette.
+    Preset,
+    /// Cycle through all palettes.
+    Auto,
+    /// The desktop accent colour.
+    Accent,
+    /// A palette generated from one colour.
+    Color(Rgb),
+    /// A palette from the library, by id.
+    Named(String),
+}
+
+impl PaletteChoice {
+    /// Check that a [`PaletteChoice::Named`] palette exists, with a helpful message.
+    pub fn check(&self, library: &crate::preset::PresetLibrary) -> Result<(), String> {
+        match self {
+            Self::Named(id) if library.palette(id).is_none() => Err(format!(
+                "unknown palette {id:?}; use preset, auto, accent, a colour like \"#ff8800\" \
+                 or an id from `sonolux list palettes`"
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl std::str::FromStr for PaletteChoice {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let s = s.trim();
+        Ok(match s {
+            "" | "preset" => Self::Preset,
+            "auto" => Self::Auto,
+            "accent" => Self::Accent,
+            hex if hex.starts_with('#') => Self::Color(
+                Rgb::from_hex(hex)
+                    .ok_or_else(|| format!("{hex:?} is not a colour; write it as \"#rrggbb\""))?,
+            ),
+            id if id.len() <= 64
+                && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) =>
+            {
+                Self::Named(id.to_owned())
+            }
+            other => {
+                let shown: String = other.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect();
+                return Err(format!(
+                    "{shown:?} is not a palette; use preset, auto, accent, a colour like \"#ff8800\" \
+                     or a palette id"
+                ));
+            }
+        })
+    }
+}
+
+impl std::fmt::Display for PaletteChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Preset => f.write_str("preset"),
+            Self::Auto => f.write_str("auto"),
+            Self::Accent => f.write_str("accent"),
+            Self::Color(rgb) => f.write_str(&rgb.to_hex()),
+            Self::Named(id) => f.write_str(id),
+        }
+    }
+}
+
 /// Parser for `_palettes.toml`.
 #[derive(Debug, Deserialize)]
 pub struct PaletteFile {
@@ -219,6 +297,33 @@ mod tests {
         assert_eq!(p.sample(0.0).to_hex(), "#000000");
         assert_eq!(p.sample(1.0).to_hex(), "#ffffff");
         assert_eq!(p.lut(256).len(), 256);
+    }
+
+    #[test]
+    fn palette_choices_parse_and_print() {
+        use std::str::FromStr;
+        let cases = [
+            ("preset", PaletteChoice::Preset),
+            ("", PaletteChoice::Preset),
+            ("auto", PaletteChoice::Auto),
+            (" accent ", PaletteChoice::Accent),
+            ("#ff8800", PaletteChoice::Color(Rgb::from_hex("#ff8800").unwrap())),
+            ("ocean", PaletteChoice::Named("ocean".into())),
+        ];
+        for (text, want) in cases {
+            assert_eq!(PaletteChoice::from_str(text).unwrap(), want, "{text:?}");
+        }
+        assert_eq!(PaletteChoice::from_str("#FF8800").unwrap().to_string(), "#ff8800");
+        assert_eq!(PaletteChoice::Named("ocean".into()).to_string(), "ocean");
+        assert!(PaletteChoice::from_str("#12").is_err());
+        assert!(PaletteChoice::from_str("two words").is_err());
+        assert!(!PaletteChoice::from_str("\u{1b}[31m").unwrap_err().contains('\u{1b}'));
+
+        let mut lib = crate::preset::PresetLibrary::empty();
+        lib.insert_palette(Palette::even("ocean", "Ocean", &[Rgb([0.0; 3]), Rgb([1.0; 3])]));
+        assert!(PaletteChoice::Named("ocean".into()).check(&lib).is_ok());
+        assert!(PaletteChoice::Named("nope".into()).check(&lib).is_err());
+        assert!(PaletteChoice::Color(Rgb([0.5; 3])).check(&lib).is_ok());
     }
 
     #[test]

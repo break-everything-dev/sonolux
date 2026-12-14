@@ -369,6 +369,11 @@ impl Post {
         Ok(SceneRef::of(target))
     }
 
+    /// The last transition mix, while a transition is running.
+    pub fn mix_scene(&self) -> Option<SceneRef> {
+        self.mix_target.as_ref().map(SceneRef::of)
+    }
+
     /// Release the transition target (when no transition is running).
     pub fn release_mix_target(&mut self, gl: &glow::Context) {
         if let Some(t) = self.mix_target.take() {
@@ -376,7 +381,8 @@ impl Post {
         }
     }
 
-    /// Bloom + composite `scene` into `out` (None = default framebuffer).
+    /// Bloom + composite `scene` into `out` (None = default framebuffer),
+    /// with a new grain/dither pattern.
     pub fn composite(
         &mut self,
         gl: &glow::Context,
@@ -386,6 +392,19 @@ impl Post {
         out_size: (u32, u32),
     ) -> Result<(), RenderError> {
         self.frame = self.frame.wrapping_add(1);
+        self.recomposite(gl, scene, params, out, out_size)
+    }
+
+    /// Like [`Post::composite`], keeping the previous grain/dither pattern
+    /// (re-presenting a frozen frame gives the same pixels).
+    pub fn recomposite(
+        &mut self,
+        gl: &glow::Context,
+        scene: SceneRef,
+        params: &CompositeParams,
+        out: Option<glow::Framebuffer>,
+        out_size: (u32, u32),
+    ) -> Result<(), RenderError> {
         let bloom = params.post.bloom > 0.0;
         if bloom {
             self.ensure_levels(gl, scene.size)?;

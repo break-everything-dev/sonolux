@@ -40,6 +40,7 @@ mod renderer;
 mod runtime;
 mod settings;
 pub mod shader;
+mod throttle;
 mod transition;
 mod ubo;
 
@@ -52,6 +53,7 @@ pub use renderer::{FrameInfo, Renderer};
 pub use settings::RenderSettings;
 pub use sonolux_core::palette::Rgb;
 pub use sonolux_core::preset::ParamValue;
+pub use throttle::{ErrorThrottle, DEFAULT_ERROR_INTERVAL};
 pub use transition::Transition;
 
 /// Re-export of the GL binding crate used in the public API.

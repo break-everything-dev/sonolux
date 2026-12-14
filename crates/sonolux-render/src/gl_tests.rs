@@ -295,6 +295,53 @@ fn ping_pong_accumulates_and_clears_follow_the_contract() {
 }
 
 #[test]
+fn present_shows_the_last_frame_without_advancing() {
+    let mut lib = builtin();
+    lib.insert(feedback_library().get("feedback").unwrap().as_ref().clone());
+    let Some(mut off) = offline(lib) else { return };
+    off.resize(48, 24).unwrap();
+    // A fresh renderer has no frame yet: present renders one instead of
+    // leaving the target undefined.
+    off.renderer().set_preset("bars", Transition::Cut).unwrap();
+    off.present(&synth_frame(0), &info(0, true)).unwrap();
+    let mut img = RgbaImage::new(1, 1);
+    off.read_image(&mut img).unwrap();
+    assert!(img.data.chunks_exact(4).any(|p| p[3] > 0), "first present draws a frame");
+
+    // Grain changes every frame, so an identical re-present proves the
+    // frozen pattern; the feedback buffer proves no pass ran.
+    let mut s = off.renderer().settings().clone();
+    s.post.grain = Some(0.8);
+    off.renderer().set_settings(s);
+    off.renderer().set_preset("feedback", Transition::Cut).unwrap();
+    let last = run(&mut off, 1, 4, false);
+    for _ in 0..3 {
+        off.present(&synth_frame(99), &info(99, false)).unwrap();
+        off.read_image(&mut img).unwrap();
+        assert_eq!(img.data, last.data, "present repeats the last frame exactly");
+    }
+    assert_eq!(off.renderer().read_scene()[0], 0.125 * 3.0, "no preset pass ran");
+    run(&mut off, 4, 5, false);
+    assert_eq!(off.renderer().read_scene()[0], 0.125 * 4.0, "rendering resumes where it was");
+
+    // A resize while paused scales the frozen frame to the new size.
+    off.resize(96, 40).unwrap();
+    off.present(&synth_frame(99), &info(99, false)).unwrap();
+    off.read_image(&mut img).unwrap();
+    assert_eq!((img.width, img.height), (96, 40));
+    assert!(img.data.chunks_exact(4).all(|p| p[3] == 255), "opaque output");
+    assert!(img.pixel(48, 20)[0] > 100, "frozen picture shown: {:?}", img.pixel(48, 20));
+
+    // In the middle of a transition the frozen frame is the mix.
+    off.renderer().set_preset("bars", Transition::Crossfade(Duration::from_secs(1))).unwrap();
+    let mid = run(&mut off, 5, 15, true);
+    off.present(&synth_frame(99), &info(99, true)).unwrap();
+    off.read_image(&mut img).unwrap();
+    assert_eq!(img.data, mid.data);
+    assert!(off.renderer().in_transition());
+}
+
+#[test]
 fn render_scale_and_resize() {
     let mut lib = builtin();
     lib.insert(feedback_library().get("feedback").unwrap().as_ref().clone());

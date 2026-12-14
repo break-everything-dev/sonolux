@@ -325,17 +325,10 @@ impl AppState {
                 message: format!("an instance named {:?} is already running", cfg.name),
             });
         }
-        if cfg.name.trim().is_empty() {
-            return Err(HostError {
-                kind: ErrorKind::InvalidArgument,
-                message: "instance name is empty".into(),
-            });
-        }
-        if !(0.0..=1.0).contains(&cfg.opacity) {
-            return Err(HostError {
-                kind: ErrorKind::InvalidArgument,
-                message: "opacity must be 0..=1".into(),
-            });
+        // The same checks as for instances in the config file.
+        let problems = cfg.problems();
+        if !problems.is_empty() {
+            return Err(HostError { kind: ErrorKind::InvalidArgument, message: problems.join("; ") });
         }
         let seed = self.next_seed();
         let mut inst = Instance::new(cfg, &self.config, &self.library, seed);
@@ -1121,6 +1114,21 @@ pub(crate) mod tests {
         state.handle(Request::StopInstance { name: "fullscreen-2".into() }, &mut host);
         assert!(!host.quit);
         assert!(matches!(state.handle(Request::Next { instance: None }, &mut host), Response::Error { .. }));
+    }
+
+    #[test]
+    fn started_instances_are_validated_like_config_ones() {
+        let (mut state, mut host) = daemon();
+        for bad in [
+            InstanceConfig { name: "\u{1b}[31mred".into(), ..InstanceConfig::default() },
+            InstanceConfig { name: "two words".into(), ..InstanceConfig::default() },
+            InstanceConfig { name: "x".into(), opacity: f32::NAN, ..InstanceConfig::default() },
+            InstanceConfig { name: "y".into(), margin: [0, 0, i32::MAX, 0], ..InstanceConfig::default() },
+        ] {
+            let r = state.handle(Request::StartInstance { instance: bad }, &mut host);
+            assert!(matches!(r, Response::Error { kind: ErrorKind::InvalidArgument, .. }), "{r:?}");
+        }
+        assert_eq!(host.opened, vec!["desktop"], "nothing else was opened");
     }
 
     #[test]

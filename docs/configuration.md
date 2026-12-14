@@ -17,7 +17,7 @@ $ sonolux config show       # the effective settings (file + defaults)
 $ sonolux reload            # apply the file to the running daemon
 ```
 
-`config check` reports unknown keys and unknown visualization parameters as **warnings** (they are ignored) and bad values as **errors**. The control panel's Settings page edits this same file and preserves your comments.
+`config check` reports unknown keys and unknown visualization parameters as **warnings** (they are ignored) and bad values as **errors**, all of them at once. Numbers must be finite (`nan` and `inf` are refused) and within the ranges below. The daemon, `sonolux run` and `sonolux reload` apply the same checks: a file with errors is refused with the same messages (the daemon does not start, exit status 5) instead of being replaced by the defaults. The control panel's Settings page edits this same file and preserves your comments.
 
 The file has these parts: `[audio]`, `[analysis]`, `[render]` (with `[render.post]`), `[playlist]`, any number of `[[instance]]` tables, and `[presets.<id>]` tables. A complete annotated example is at the {ref}`end of this page <full-example>`.
 
@@ -28,10 +28,10 @@ The file has these parts: `[audio]`, `[analysis]`, `[render]` (with `[render.pos
 | `backend` | string | `"auto"` | `"auto"` (native PipeWire if it answers, else PulseAudio), `"pulse"` (PulseAudio or pipewire-pulse), `"pipewire"`, `"fifo"` (raw PCM from a named pipe), `"file"` (an audio file), or `"synthetic"` (built-in test song). |
 | `device` | string | unset | The source to capture. Unset means *the monitor of the default output*, i.e. whatever plays on your speakers. `sonolux doctor` shows what it found. |
 | `fifo_path` | path | `"/tmp/mpd.fifo"` | The named pipe for `backend = "fifo"`. |
-| `fifo_sample_rate` | integer | `44100` | Sample rate of the FIFO data (the pipe carries no header). It must be 16-bit stereo. |
+| `fifo_sample_rate` | integer | `44100` | Sample rate of the FIFO data (the pipe carries no header), 8000 to 192000. It must be 16-bit stereo. |
 | `file` | path | unset | The audio file for `backend = "file"`. |
-| `sample_rate` | integer | `48000` | Requested capture sample rate, Hz. |
-| `latency_ms` | integer | `15` | Requested capture latency. Lower is snappier but wakes the CPU more often. |
+| `sample_rate` | integer | `48000` | Requested capture sample rate, 8000 to 192000 Hz. |
+| `latency_ms` | integer | `15` | Requested capture latency, 1 to 1000. Lower is snappier but wakes the CPU more often. |
 
 Details and troubleshooting are in {doc}`audio`.
 
@@ -40,15 +40,15 @@ Details and troubleshooting are in {doc}`audio`.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `fft_size` | integer | `4096` | FFT window in samples. Must be a power of two from 256 to 16384. Larger gives finer bass and a slightly slower response. |
-| `min_freq` | float | `30.0` | Lowest frequency shown, Hz. Must be above 0 and below `max_freq`. |
-| `max_freq` | float | `16000.0` | Highest frequency shown, Hz. |
-| `sensitivity` | float | `1.0` | Gain applied after automatic gain control. Raise it for quiet music. |
+| `min_freq` | float | `30.0` | Lowest frequency shown, 1 to 96000 Hz. Must be below `max_freq`. |
+| `max_freq` | float | `16000.0` | Highest frequency shown, 1 to 96000 Hz. |
+| `sensitivity` | float | `1.0` | Gain applied after automatic gain control, 0.01 to 100. Raise it for quiet music. |
 | `auto_gain` | boolean | `true` | Keep visuals lively at any volume. |
 | `attack` | float | `0.35` | Rise smoothing, 0 to 1 (0 = instant). |
 | `decay` | float | `0.82` | Fall smoothing, 0 to 1 (higher = slower fall). |
-| `beat_sensitivity` | float | `1.0` | Beat detector multiplier. Higher finds more beats. |
-| `music_time_reactivity` | float | `1.0` | How strongly loud music speeds up motion. `0` is a plain clock. |
-| `silence_threshold_secs` | float | `2.0` | Seconds below the noise floor before the music counts as stopped. |
+| `beat_sensitivity` | float | `1.0` | Beat detector multiplier, 0.05 to 20. Higher finds more beats. |
+| `music_time_reactivity` | float | `1.0` | How strongly loud music speeds up motion, 0 to 4. `0` is a plain clock. |
+| `silence_threshold_secs` | float | `2.0` | Seconds below the noise floor before the music counts as stopped, 0 to 3600. |
 
 ## `[render]`: efficiency and look
 
@@ -57,11 +57,11 @@ Details and troubleshooting are in {doc}`audio`.
 | `fps` | integer | `60` | Frame-rate cap, 1 to 360. |
 | `vsync` | boolean | `true` | Wait for the display's vertical sync. |
 | `render_scale` | float | `1.0` | Render resolution relative to the surface, 0.1 to 2.0. Lower is cheaper; the result is scaled up. |
-| `silence_timeout` | float | `10.0` | Seconds of silence before fading out and idling. `0` disables idling. |
-| `idle_poll_hz` | float | `4.0` | How often to check for sound while idle. |
+| `silence_timeout` | float | `10.0` | Seconds of silence before fading out and idling, up to 86400. `0` disables idling. |
+| `idle_poll_hz` | float | `4.0` | How often to check for sound while idle, 0.1 to 60 per second. |
 | `pause_on_fullscreen_app` | boolean | `true` | Pause desktop layers while a full-screen application is focused (X11). |
-| `palette` | string | `"preset"` | `"preset"` (each visualization's own), `"auto"` (slowly cycling), `"accent"` (desktop accent colour), or a palette id such as `"ocean"`. See {doc}`visualizations/palettes`. |
-| `transition_secs` | float | `2.0` | Cross-fade length between visualizations. `0` is a cut. |
+| `palette` | string | `"preset"` | `"preset"` (each visualization's own), `"auto"` (slowly cycling), `"accent"` (desktop accent colour), a colour such as `"#ff8800"` (a palette generated from it), or a palette id such as `"ocean"`. See {doc}`visualizations/palettes`. |
+| `transition_secs` | float | `2.0` | Cross-fade length between visualizations, up to 60 seconds. `0` is a cut. |
 | `osd` | boolean | `true` | Briefly show the visualization's name when it changes (window and full-screen modes). |
 
 ### `[render.post]`: post-processing
@@ -70,11 +70,11 @@ Unset values use each visualization's own suggestion. Setting one overrides it f
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `bloom` | float | unset | Glow strength. `0` turns it off; 0.5 to 1 is typical. |
+| `bloom` | float | unset | Glow strength, 0 to 4. `0` turns it off; 0.5 to 1 is typical. |
 | `vignette` | float | unset | Darkened corners, 0 to 1. Opaque modes only. |
 | `grain` | float | unset | Film grain, 0 to 1. |
 | `chromatic_aberration` | float | unset | Colour fringing, 0 to 1. |
-| `saturation` | float | `1.0` | Saturation multiplier. `1` is unchanged, `0` is greyscale. |
+| `saturation` | float | `1.0` | Saturation multiplier, 0 to 3. `1` is unchanged, `0` is greyscale. |
 
 ## `[playlist]`: how visualizations take turns
 
@@ -83,12 +83,12 @@ Unset values use each visualization's own suggestion. Setting one overrides it f
 | `presets` | list of strings | `[]` | Visualizations to rotate through. Empty means every one that suits the instance. |
 | `exclude` | list of strings | `[]` | Visualizations never to use. |
 | `shuffle` | boolean | `true` | Random order instead of list order. |
-| `duration_secs` | float | `60.0` | Seconds per visualization. `0` means only change on request. |
+| `duration_secs` | float | `60.0` | Seconds per visualization, up to 86400. `0` means only change on request. |
 | `switch_on_beat` | boolean | `true` | When the time is up, wait (a few seconds at most) for a beat so the change lands on the music. |
 
 ## `[[instance]]`: what is shown, and where
 
-Write one `[[instance]]` table per visualizer. With none, Sonolux runs a single instance named `desktop` with the defaults below. Names must be unique.
+Write one `[[instance]]` table per visualizer. With none, Sonolux runs a single instance named `desktop` with the defaults below. Names must be unique, 1 to 64 characters from letters, digits, `_`, `.` and `-`, starting with a letter or digit.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -98,9 +98,9 @@ Write one `[[instance]]` table per visualizer. With none, Sonolux runs a single 
 | `preset` | string | unset | Pin one visualization. Unset follows the playlist. |
 | `layer` | string | `"bottom"` | Desktop mode: `"background"`, `"bottom"` (recommended), `"top"` or `"overlay"`. |
 | `anchor` | string | `"bottom"` | Desktop mode placement: `"fill"`, `"top"`, `"bottom"`, `"left"`, `"right"`, `"center"`, `"top-left"`, `"top-right"`, `"bottom-left"`, `"bottom-right"`. |
-| `width` | size | `"full"` | Desktop mode. Pixels (`300` or `"300px"`), a percentage (`"35%"`) or `"full"`. Ignored for `top` and `bottom` anchors. |
+| `width` | size | `"full"` | Desktop mode. Pixels (`300` or `"300px"`, at most 16384), a percentage (`"35%"`) or `"full"`. Ignored for `top` and `bottom` anchors. |
 | `height` | size | `"35%"` | Desktop mode. Same forms as `width`. Ignored for `left` and `right` anchors. |
-| `margin` | four integers | `[0, 0, 0, 0]` | Desktop mode margins in pixels, `[top, right, bottom, left]`. Applies to anchored edges only. |
+| `margin` | four integers | `[0, 0, 0, 0]` | Desktop mode margins in pixels, `[top, right, bottom, left]`, each within -10000 to 10000. Applies to anchored edges only. |
 | `opacity` | float | `1.0` | Overall opacity, 0 to 1 (desktop mode). |
 | `click_through` | boolean | `true` | Let clicks pass through to whatever is behind (desktop mode). |
 | `allow_opaque_presets` | boolean | `false` | Also rotate through visualizations that are not desktop-ready (they paint an opaque rectangle). |

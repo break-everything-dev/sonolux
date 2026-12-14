@@ -6,6 +6,7 @@ use std::process::Command;
 use anyhow::{anyhow, bail, Context, Result};
 use sonolux_core::config::{Config, InstanceConfig};
 use sonolux_core::ipc::{Client, Request};
+use sonolux_core::palette::PaletteChoice;
 use sonolux_core::preset::PresetLibrary;
 
 use super::{config_path, pretty_path, socket_path};
@@ -86,13 +87,13 @@ impl CheckReport {
     }
 }
 
-/// Parse `text` collecting unknown keys.
+/// Parse `text` collecting unknown keys. Values are not range-checked here:
+/// see [`Config::problems`].
 pub fn parse_with_unknown_keys(text: &str) -> Result<(Config, Vec<String>), String> {
     let de = toml::Deserializer::parse(text).map_err(|e| e.to_string())?;
     let mut unknown = Vec::new();
     let cfg: Config = serde_ignored::deserialize(de, |path| unknown.push(path.to_string()))
         .map_err(|e: toml::de::Error| e.to_string())?;
-    cfg.validate().map_err(|e| e.to_string())?;
     Ok((cfg, unknown))
 }
 
@@ -114,6 +115,8 @@ pub fn check(path: &Path) -> Result<CheckReport> {
         }
     };
     report.warnings.extend(unknown.into_iter().map(|k| format!("unknown key `{k}` (ignored)")));
+    // The same validation the daemon, `run` and `reload` apply, all problems at once.
+    report.errors.extend(cfg.problems());
     let library = PresetLibrary::load(&[sonolux_core::paths::user_presets_dir()]);
     report.warnings.extend(reference_warnings(&cfg, &library));
     Ok(report)
@@ -148,9 +151,10 @@ pub fn reference_warnings(cfg: &Config, library: &PresetLibrary) -> Vec<String> 
             }
         }
     }
-    let palette = &cfg.render.palette;
-    if !matches!(palette.as_str(), "preset" | "auto" | "accent") && library.palette(palette).is_none() {
-        w.push(format!("render.palette: unknown palette `{palette}`"));
+    if let Ok(choice) = cfg.render.palette.parse::<PaletteChoice>() {
+        if let Err(e) = choice.check(library) {
+            w.push(format!("render.palette: {e}"));
+        }
     }
     w
 }
@@ -233,8 +237,26 @@ mod tests {
                 .unwrap();
         unknown.sort();
         assert_eq!(unknown, vec!["instance.0.mood".to_owned(), "render.fsp".to_owned()]);
-        assert!(parse_with_unknown_keys("[render]\nfps = 0").is_err());
         assert!(parse_with_unknown_keys("[render").is_err());
+    }
+
+    #[test]
+    fn check_reports_every_bad_value() {
+        let dir = std::env::temp_dir().join(format!("sonolux-cfgall-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(
+            &path,
+            "[render]\nfps = 0\nrender_scale = 99\ntransition_secs = nan\n\
+             [analysis]\nfft_size = 1000\nmin_freq = 900.0\nmax_freq = 100.0\n",
+        )
+        .unwrap();
+        let r = check(&path).unwrap();
+        assert_eq!(r.errors.len(), 5, "{:#?}", r.errors);
+        for key in ["render.fps", "render.render_scale", "transition_secs", "fft_size", "max_freq"] {
+            assert!(r.errors.iter().any(|e| e.contains(key)), "{key} missing from {:#?}", r.errors);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

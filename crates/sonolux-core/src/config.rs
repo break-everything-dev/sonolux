@@ -107,41 +107,189 @@ impl Config {
         }
     }
 
-    /// Check ranges and consistency.
+    /// Check ranges and consistency: the one gate every entry point uses
+    /// (`config check`, `run`, `daemon`, `reload`, the GUI). Reports every
+    /// problem at once.
     pub fn validate(&self) -> Result<(), ConfigError> {
-        let r = &self.render;
-        if !(1..=360).contains(&r.fps) {
-            return Err(ConfigError::Invalid(format!("render.fps must be 1..=360, got {}", r.fps)));
+        let problems = self.problems();
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(ConfigError::Invalid(problems.join("; ")))
         }
-        if !(0.1..=2.0).contains(&r.render_scale) {
-            return Err(ConfigError::Invalid(format!(
-                "render.render_scale must be 0.1..=2.0, got {}",
-                r.render_scale
-            )));
-        }
+    }
+
+    /// Every out-of-range or inconsistent value, one message per problem
+    /// (`"render.fps must be 1..=360, got 0"`). Empty when the config is valid.
+    ///
+    /// Floats must be finite: TOML accepts `nan` and `inf`, which would
+    /// otherwise reach timers and GPU code.
+    pub fn problems(&self) -> Vec<String> {
+        let mut p = Problems::default();
+        let au = &self.audio;
+        p.int("audio.sample_rate", au.sample_rate, SAMPLE_RATES);
+        p.int("audio.fifo_sample_rate", au.fifo_sample_rate, SAMPLE_RATES);
+        p.int("audio.latency_ms", au.latency_ms, LATENCY_MS);
+
         let a = &self.analysis;
-        if !a.fft_size.is_power_of_two() || !(256..=16_384).contains(&a.fft_size) {
-            return Err(ConfigError::Invalid(format!(
-                "analysis.fft_size must be a power of two in 256..=16384, got {}",
-                a.fft_size
-            )));
+        if !a.fft_size.is_power_of_two() || !FFT_SIZES.contains(&a.fft_size) {
+            p.push(format!("analysis.fft_size must be a power of two in 256..=16384, got {}", a.fft_size));
         }
-        if a.min_freq <= 0.0 || a.max_freq <= a.min_freq {
-            return Err(ConfigError::Invalid(
-                "analysis.min_freq must be > 0 and below analysis.max_freq".into(),
+        let freqs_ok = p.float("analysis.min_freq", a.min_freq, FREQS)
+            & p.float("analysis.max_freq", a.max_freq, FREQS);
+        if freqs_ok && a.max_freq <= a.min_freq {
+            p.push(format!(
+                "analysis.max_freq ({}) must be above analysis.min_freq ({})",
+                a.max_freq, a.min_freq
             ));
         }
-        let mut names = std::collections::HashSet::new();
-        for inst in &self.instances {
-            if !names.insert(inst.name.as_str()) {
-                return Err(ConfigError::Invalid(format!("duplicate instance name {:?}", inst.name)));
-            }
-            if !(0.0..=1.0).contains(&inst.opacity) {
-                return Err(ConfigError::Invalid(format!("instance {:?}: opacity must be 0..=1", inst.name)));
+        p.float("analysis.sensitivity", a.sensitivity, SENSITIVITY);
+        p.float("analysis.attack", a.attack, UNIT);
+        p.float("analysis.decay", a.decay, UNIT);
+        p.float("analysis.beat_sensitivity", a.beat_sensitivity, BEAT_SENSITIVITY);
+        p.float("analysis.music_time_reactivity", a.music_time_reactivity, REACTIVITY);
+        p.float("analysis.silence_threshold_secs", a.silence_threshold_secs, SILENCE_THRESHOLD);
+
+        let r = &self.render;
+        p.int("render.fps", r.fps, FPS);
+        p.float("render.render_scale", r.render_scale, RENDER_SCALE);
+        p.float("render.silence_timeout", r.silence_timeout, DAY_SECS);
+        p.float("render.idle_poll_hz", r.idle_poll_hz, IDLE_POLL_HZ);
+        p.float("render.transition_secs", r.transition_secs, TRANSITION_SECS);
+        if let Err(e) = r.palette.parse::<crate::palette::PaletteChoice>() {
+            p.push(format!("render.palette: {e}"));
+        }
+        let post = &r.post;
+        for (key, value, range) in [
+            ("render.post.bloom", post.bloom, BLOOM),
+            ("render.post.vignette", post.vignette, UNIT),
+            ("render.post.grain", post.grain, UNIT),
+            ("render.post.chromatic_aberration", post.chromatic_aberration, UNIT),
+        ] {
+            if let Some(v) = value {
+                p.float(key, v, range);
             }
         }
-        Ok(())
+        p.float("render.post.saturation", post.saturation, SATURATION);
+
+        p.float("playlist.duration_secs", self.playlist.duration_secs, DAY_SECS);
+        for id in self.playlist.presets.iter().chain(&self.playlist.exclude) {
+            if id.trim().is_empty() {
+                p.push("playlist: preset ids must not be empty".into());
+            }
+        }
+
+        let mut names = std::collections::HashSet::new();
+        for (i, inst) in self.instances.iter().enumerate() {
+            if !names.insert(inst.name.as_str()) {
+                p.push(format!("duplicate instance name {:?}", inst.name));
+            }
+            let label = if check_instance_name(&inst.name).is_ok() {
+                format!("instance {:?}", inst.name)
+            } else {
+                format!("instance #{}", i + 1)
+            };
+            p.0.extend(inst.problems().into_iter().map(|e| format!("{label}: {e}")));
+        }
+
+        for (preset, params) in &self.presets {
+            for (name, value) in params {
+                if let ParamValue::Float(f) = value {
+                    if !f.is_finite() {
+                        p.push(format!("presets.{preset}.{name} must be a finite number, got {f}"));
+                    }
+                }
+            }
+        }
+        p.0
     }
+}
+
+/// Valid range for sample rates, Hz.
+const SAMPLE_RATES: (u32, u32) = (8_000, 192_000);
+/// Valid range for the capture latency, ms.
+const LATENCY_MS: (u32, u32) = (1, 1_000);
+/// Valid FFT sizes (also powers of two).
+const FFT_SIZES: std::ops::RangeInclusive<usize> = 256..=16_384;
+/// Shown frequency range, Hz.
+const FREQS: (f32, f32) = (1.0, 96_000.0);
+/// Analyzer gain multiplier.
+const SENSITIVITY: (f32, f32) = (0.01, 100.0);
+/// Smoothing and post-processing strengths.
+const UNIT: (f32, f32) = (0.0, 1.0);
+/// Beat detector multiplier.
+const BEAT_SENSITIVITY: (f32, f32) = (0.05, 20.0);
+/// How strongly music speeds up `music_time`.
+const REACTIVITY: (f32, f32) = (0.0, 4.0);
+/// Seconds before the music counts as stopped.
+const SILENCE_THRESHOLD: (f32, f32) = (0.0, 3_600.0);
+/// Frame-rate cap.
+const FPS: (u32, u32) = (1, 360);
+/// Render resolution factor.
+const RENDER_SCALE: (f32, f32) = (0.1, 2.0);
+/// Timeouts and playlist durations: up to a day.
+const DAY_SECS: (f32, f32) = (0.0, 86_400.0);
+/// Idle poll rate, Hz.
+const IDLE_POLL_HZ: (f32, f32) = (0.1, 60.0);
+/// Transition length, seconds.
+const TRANSITION_SECS: (f32, f32) = (0.0, 60.0);
+/// Bloom strength.
+const BLOOM: (f32, f32) = (0.0, 4.0);
+/// Saturation multiplier.
+const SATURATION: (f32, f32) = (0.0, 3.0);
+/// Desktop margins, logical pixels.
+const MARGIN: i32 = 10_000;
+/// Largest pixel dimension of a desktop instance.
+const MAX_PX: u32 = 16_384;
+
+/// Collects validation messages.
+#[derive(Debug, Default)]
+struct Problems(Vec<String>);
+
+impl Problems {
+    fn push(&mut self, message: String) {
+        self.0.push(message);
+    }
+
+    /// Check a float is finite and within `range` (inclusive); returns whether it is.
+    fn float(&mut self, key: &str, value: f32, (lo, hi): (f32, f32)) -> bool {
+        let ok = value.is_finite() && (lo..=hi).contains(&value);
+        if !ok {
+            self.push(format!("{key} must be a number from {lo} to {hi}, got {value}"));
+        }
+        ok
+    }
+
+    fn int(&mut self, key: &str, value: u32, (lo, hi): (u32, u32)) {
+        if !(lo..=hi).contains(&value) {
+            self.push(format!("{key} must be {lo}..={hi}, got {value}"));
+        }
+    }
+}
+
+/// Longest instance name.
+pub const MAX_INSTANCE_NAME: usize = 64;
+
+/// Check an instance name: 1 to 64 characters from `A-Z a-z 0-9 _ . -`,
+/// starting with a letter or digit. Names appear in terminal output, logs,
+/// Wayland layer namespaces and the GUI, so control characters and spaces
+/// are refused everywhere (config file and IPC alike).
+pub fn check_instance_name(name: &str) -> Result<(), String> {
+    let valid_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-');
+    let printable: String = name.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect();
+    if name.is_empty() {
+        return Err("instance name is empty".into());
+    }
+    if name.len() > MAX_INSTANCE_NAME {
+        return Err(format!("instance name {printable:?} is longer than {MAX_INSTANCE_NAME} characters"));
+    }
+    if !name.starts_with(|c: char| c.is_ascii_alphanumeric()) || !name.chars().all(valid_char) {
+        return Err(format!(
+            "instance name {printable:?} is not allowed: use letters, digits, '_', '.' and '-', \
+             starting with a letter or digit"
+        ));
+    }
+    Ok(())
 }
 
 /// Audio capture backend.
@@ -524,6 +672,41 @@ pub struct InstanceConfig {
     pub autostart: bool,
 }
 
+impl InstanceConfig {
+    /// Every problem with this instance's values (name, sizes, opacity,
+    /// margins, output). Used for config files and for instances started
+    /// over IPC alike.
+    pub fn problems(&self) -> Vec<String> {
+        let mut p = Problems::default();
+        if let Err(e) = check_instance_name(&self.name) {
+            p.push(e);
+        }
+        p.float("opacity", self.opacity, UNIT);
+        for (key, dim) in [("width", self.width), ("height", self.height)] {
+            match dim {
+                Dimension::Percent(v) => {
+                    p.float(key, v, (0.0, 100.0));
+                }
+                Dimension::Px(px) if px > MAX_PX => {
+                    p.push(format!("{key} must be at most {MAX_PX} pixels, got {px}"));
+                }
+                Dimension::Px(_) | Dimension::Full => {}
+            }
+        }
+        if self.margin.iter().any(|m| m.unsigned_abs() > MARGIN as u32) {
+            p.push(format!("margin values must be within -{MARGIN}..={MARGIN}, got {:?}", self.margin));
+        }
+        let output = self.output.trim();
+        if output.is_empty() || output.len() > 128 || output.chars().any(char::is_control) {
+            p.push("output must be \"all\", \"primary\" or a connector name such as \"DP-1\"".into());
+        }
+        if self.preset.as_deref().is_some_and(|id| id.trim().is_empty()) {
+            p.push("preset must not be empty (leave it out to follow the playlist)".into());
+        }
+        p.0
+    }
+}
+
 impl Default for InstanceConfig {
     fn default() -> Self {
         Self {
@@ -601,5 +784,91 @@ mod tests {
         assert!(Config::from_toml("[render]\nfps = 0").is_err());
         assert!(Config::from_toml("[analysis]\nfft_size = 1000").is_err());
         assert!(Config::from_toml("[[instance]]\nname='a'\n[[instance]]\nname='a'").is_err());
+    }
+
+    #[test]
+    fn every_float_must_be_finite_and_in_range() {
+        // TOML accepts nan and inf; none of them may get past validation.
+        for (table, key) in [
+            ("analysis", "min_freq"),
+            ("analysis", "max_freq"),
+            ("analysis", "sensitivity"),
+            ("analysis", "attack"),
+            ("analysis", "decay"),
+            ("analysis", "beat_sensitivity"),
+            ("analysis", "music_time_reactivity"),
+            ("analysis", "silence_threshold_secs"),
+            ("render", "render_scale"),
+            ("render", "silence_timeout"),
+            ("render", "idle_poll_hz"),
+            ("render", "transition_secs"),
+            ("render.post", "bloom"),
+            ("render.post", "vignette"),
+            ("render.post", "grain"),
+            ("render.post", "chromatic_aberration"),
+            ("render.post", "saturation"),
+            ("playlist", "duration_secs"),
+        ] {
+            for bad in ["nan", "inf", "-inf", "1e20", "-1"] {
+                let text = format!("[{table}]\n{key} = {bad}\n");
+                let err = Config::from_toml(&text).expect_err(&text).to_string();
+                assert!(err.contains(&format!("{table}.{key}")), "{text}: {err}");
+            }
+        }
+        for text in [
+            "[[instance]]\nopacity = nan",
+            "[[instance]]\nheight = \"nan%\"",
+            "[[instance]]\nmargin = [0, 0, 99999, 0]",
+            "[[instance]]\nwidth = 99999",
+            "[[instance]]\noutput = \"\"",
+            "[audio]\nsample_rate = 0",
+            "[audio]\nfifo_sample_rate = 1000000",
+            "[audio]\nlatency_ms = 0",
+            "[presets.bars]\nspeed = nan",
+            "[render]\npalette = \"#12\"",
+        ] {
+            assert!(Config::from_toml(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn all_problems_are_reported_at_once() {
+        let cfg = Config::from_toml("").unwrap();
+        assert!(cfg.problems().is_empty());
+        let mut bad = cfg;
+        bad.render.fps = 0;
+        bad.render.render_scale = 99.0;
+        bad.analysis.fft_size = 1000;
+        bad.analysis.min_freq = 500.0;
+        bad.analysis.max_freq = 100.0;
+        bad.render.transition_secs = f32::NAN;
+        let problems = bad.problems();
+        assert_eq!(problems.len(), 5, "{problems:#?}");
+        assert!(problems.iter().any(|p| p.contains("render.fps")));
+        assert!(problems.iter().any(|p| p.contains("analysis.max_freq")));
+        let joined = bad.validate().unwrap_err().to_string();
+        assert!(joined.contains("render.render_scale") && joined.contains("transition_secs"), "{joined}");
+    }
+
+    #[test]
+    fn extreme_but_valid_values_pass() {
+        let text = "[analysis]\nmin_freq = 1.0\nmax_freq = 96000.0\nattack = 1.0\ndecay = 0.0\n\
+                    [render]\nfps = 360\nrender_scale = 0.1\ntransition_secs = 60\nidle_poll_hz = 0.1\n\
+                    silence_timeout = 0\npalette = \"#ff8800\"\n[playlist]\nduration_secs = 86400\n\
+                    [[instance]]\nname = \"x\"\nmargin = [-10000, 10000, 0, 0]\nheight = \"100%\"\n";
+        Config::from_toml(text).unwrap();
+    }
+
+    #[test]
+    fn instance_names_are_checked() {
+        for good in ["desktop", "DP-1.bar", "a", "x_2", &"n".repeat(64)] {
+            assert!(check_instance_name(good).is_ok(), "{good}");
+        }
+        for bad in ["", " a", "-a", "a b", "\u{1b}[31mred", "caf\u{e9}", &"n".repeat(65)] {
+            let err = check_instance_name(bad).unwrap_err();
+            assert!(!err.contains('\u{1b}'), "control characters are not echoed: {err:?}");
+        }
+        let err = Config::from_toml("[[instance]]\nname = \"my bar\"").unwrap_err().to_string();
+        assert!(err.contains("not allowed"), "{err}");
     }
 }

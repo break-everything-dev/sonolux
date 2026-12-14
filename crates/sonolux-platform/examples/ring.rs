@@ -164,7 +164,11 @@ impl AppHandler<()> for Demo {
                 let _ = proxy.quit();
             }
         }
-        let Some(st) = self.surfaces.get_mut(&ctx.id()) else { return DrawResult::Continue };
+        let Some(st) = self.surfaces.get_mut(&ctx.id()) else {
+            // Nothing to draw (the shaders failed): still present a defined frame.
+            ctx.clear();
+            return DrawResult::Continue;
+        };
         let gl = ctx.gl();
         let size = ctx.size();
         // SAFETY: the surface's context is current during draw.

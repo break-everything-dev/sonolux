@@ -13,7 +13,7 @@ use crate::osd::Osd;
 use crate::palette::{splitmix, PaletteSelector, PaletteState};
 use crate::post::{CompositeParams, Post, SceneRef};
 use crate::runtime::{FrameCommon, PresetRuntime};
-use crate::settings::RenderSettings;
+use crate::settings::{PostValues, RenderSettings};
 use crate::transition::{Outgoing, Transition};
 use crate::ubo::{FrameUbo, FrameUniforms};
 use crate::RenderError;
@@ -64,6 +64,9 @@ pub struct Renderer {
     osd: Osd,
     current: Option<PresetRuntime>,
     outgoing: Option<Outgoing>,
+    /// Post values of the last composited frame, while that frame's scene
+    /// is still intact (for [`Renderer::present`]).
+    last_post: Option<PostValues>,
     /// Internal (render-scale) size of the preset outputs.
     size: (u32, u32),
     rng: u64,
@@ -124,6 +127,7 @@ impl Renderer {
             osd,
             current: None,
             outgoing: None,
+            last_post: None,
             size: (0, 0),
             rng: seed,
             destroyed: false,
@@ -178,6 +182,8 @@ impl Renderer {
         let runtime = PresetRuntime::new(&self.gl, &self.library, preset, &self.settings, size, seed)?;
         let palette_id = runtime.preset().manifest.defaults.palette.clone();
         let secs = transition.duration().as_secs_f32();
+        // The new runtime has not drawn anything yet.
+        self.last_post = None;
         match self.current.replace(runtime) {
             Some(previous) if !secs.is_nan() && secs > 0.0 => {
                 if let Some(mut old) = self.outgoing.take() {
@@ -357,6 +363,7 @@ impl Renderer {
         let params = CompositeParams { post, opacity: info.opacity, transparent: info.transparent };
         let result = self.post.composite(gl, scene, &params, target, (info.width, info.height));
         self.osd.draw(gl, delta, (info.width, info.height), info.opacity);
+        self.last_post = result.is_ok().then_some(post);
 
         if self.outgoing.as_ref().is_some_and(|o| o.progress() >= 1.0) {
             self.finish_transition();
@@ -372,6 +379,55 @@ impl Renderer {
             if let Some(e) = take_error(gl) {
                 tracing::debug!("GL error 0x{e:x} while rendering {}", self.current_preset());
             }
+        }
+        result
+    }
+
+    /// Show the current picture again **without advancing anything**, for
+    /// surfaces that must present while paused (a resize, an expose, a
+    /// configure, a new output...).
+    ///
+    /// Re-runs only the final composite of the last rendered frame (bloom,
+    /// grading, the same grain pattern, the on-screen message at the same
+    /// opacity) into `target`, scaled to `info`'s size: no preset pass runs,
+    /// so feedback and simulation buffers, preset time, the audio history
+    /// and transitions stay exactly where they were. Only `info.width`,
+    /// `info.height`, `info.opacity` and `info.transparent` are used.
+    ///
+    /// When there is no such frame yet (a new renderer, or a preset
+    /// activated since the last frame), this renders one frame from `audio`
+    /// instead, so the target never shows undefined contents.
+    pub fn present(
+        &mut self,
+        audio: &AudioFrame,
+        info: &FrameInfo,
+        target: Option<glow::Framebuffer>,
+    ) -> Result<(), RenderError> {
+        self.check_alive()?;
+        let (Some(post), Some(current)) = (self.last_post, self.current.as_ref()) else {
+            return self.render(audio, info, target);
+        };
+        if info.width == 0 || info.height == 0 {
+            return Ok(());
+        }
+        let gl = Arc::clone(&self.gl);
+        let gl = &*gl;
+        self.reset_state(gl);
+        // During a transition the last frame was the mix of both presets.
+        let scene = match (&self.outgoing, self.post.mix_scene()) {
+            (Some(_), Some(mix)) => mix,
+            _ => SceneRef::of(current.output()),
+        };
+        let out = (info.width, info.height);
+        let params = CompositeParams { post, opacity: info.opacity, transparent: info.transparent };
+        // SAFETY: crate-wide GL contract (see gl_util).
+        unsafe { gl.bind_vertex_array(Some(self.vao)) };
+        let result = self.post.recomposite(gl, scene, &params, target, out);
+        self.osd.draw(gl, 0.0, out, info.opacity);
+        // SAFETY: crate-wide GL contract (see gl_util).
+        unsafe {
+            gl.bind_vertex_array(None);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, target);
         }
         result
     }

@@ -16,6 +16,9 @@ use sonolux_core::preset::{ParamValue, PresetLibrary};
 use super::idle::IdleMachine;
 use super::scheduler::Scheduler;
 
+/// Longest transition, seconds (the `render.transition_secs` limit).
+const MAX_TRANSITION_SECS: f32 = 60.0;
+
 /// How to move from one preset to the next.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TransitionKind {
@@ -26,20 +29,22 @@ pub enum TransitionKind {
 }
 
 impl TransitionKind {
-    /// From a configured length (0 = cut).
+    /// From a configured length (0 = cut), capped at a minute.
     pub fn from_secs(secs: f32) -> Self {
         if secs > 0.0 && secs.is_finite() {
-            Self::Crossfade(secs)
+            Self::Crossfade(secs.min(MAX_TRANSITION_SECS))
         } else {
             Self::Cut
         }
     }
 
-    /// The length as a [`Duration`] (zero for a cut).
+    /// The length as a [`Duration`] (zero for a cut). Never panics, whatever
+    /// the value: the config is validated, this is a second line of defence.
     pub fn duration(self) -> Duration {
         match self {
             Self::Cut => Duration::ZERO,
-            Self::Crossfade(s) => Duration::from_secs_f32(s),
+            Self::Crossfade(s) if s.is_nan() => Duration::ZERO,
+            Self::Crossfade(s) => Duration::try_from_secs_f32(s.min(MAX_TRANSITION_SECS)).unwrap_or_default(),
         }
     }
 }
@@ -414,5 +419,8 @@ mod tests {
         assert_eq!(TransitionKind::from_secs(0.0), TransitionKind::Cut);
         assert_eq!(TransitionKind::from_secs(2.0), TransitionKind::Crossfade(2.0));
         assert_eq!(TransitionKind::from_secs(f32::NAN), TransitionKind::Cut);
+        assert_eq!(TransitionKind::from_secs(1e20).duration(), Duration::from_secs(60));
+        assert_eq!(TransitionKind::Crossfade(f32::NAN).duration(), Duration::ZERO);
+        assert_eq!(TransitionKind::Crossfade(f32::INFINITY).duration(), Duration::from_secs(60));
     }
 }

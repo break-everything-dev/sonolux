@@ -366,7 +366,13 @@ impl AppHandler<AppEvent> for Glue {
                     },
                 );
             }
-            Err(e) => tracing::error!("{instance:?}: cannot create a renderer: {e}"),
+            Err(e) => {
+                // Close the surface rather than leave a blank one mapped.
+                tracing::error!("{instance:?}: cannot create a renderer, closing {id}: {e}");
+                if let Some(p) = &self.host.proxy {
+                    let _ = p.destroy_surface(id);
+                }
+            }
         }
     }
 
@@ -402,18 +408,41 @@ impl AppHandler<AppEvent> for Glue {
     fn draw(&mut self, ctx: &mut SurfaceContext<'_>, now: Instant) -> DrawResult {
         let id = ctx.id();
         self.analyse(now);
+        // The platform presents after every draw (see `AppHandler::draw`):
+        // every path below leaves a complete frame.
         let Some(name) = self.surfaces.get(&id).map(|s| s.instance.clone()) else {
+            ctx.clear(); // no renderer (yet): a defined, empty frame
             return DrawResult::Idle;
         };
-        let (resting, paused) = match self.state.instance(&name) {
-            Some(i) => (i.is_resting(), i.paused || i.occluded),
-            None => return DrawResult::Idle,
+        let (resting, paused, opacity) = match self.state.instance(&name) {
+            Some(i) => (i.is_resting(), i.paused || i.occluded, i.effective_opacity()),
+            None => {
+                ctx.clear();
+                return DrawResult::Idle;
+            }
         };
-        // Paused/occluded: keep the last picture, draw nothing (but one
-        // frame for a new on-screen message, e.g. "Paused").
+        // Paused/occluded: keep the last picture without advancing it (but
+        // render one frame for a new on-screen message, e.g. "Paused"). The
+        // platform only asks while idle when it must present (configure,
+        // resize, expose, a new surface...), so re-present the frozen frame.
         let osd_pending = self.state.instance(&name).map(|i| i.serials().osd)
             != self.surfaces.get(&id).map(|s| s.applied.osd);
         if paused && !osd_pending {
+            if let Some(surface) = self.surfaces.get_mut(&id) {
+                let size = ctx.size();
+                let info = FrameInfo {
+                    time: now.saturating_duration_since(self.epoch).as_secs_f64(),
+                    delta: 0.0,
+                    width: size.width,
+                    height: size.height,
+                    opacity,
+                    transparent: surface.transparent,
+                };
+                if let Err(e) = surface.renderer.present(self.audio.frame(), &info, None) {
+                    tracing::warn!("{name:?}: {e}");
+                    ctx.clear();
+                }
+            }
             return DrawResult::Idle;
         }
         self.reconcile(id);

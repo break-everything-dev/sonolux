@@ -39,9 +39,18 @@ pub trait AppHandler<E: Send + 'static> {
     /// became ready, when creating it failed.
     fn surface_closed(&mut self, id: SurfaceId);
 
-    /// Draw one frame into the default framebuffer (`None`). Return `Idle`
-    /// to stop receiving frames until [`Self::idle_tick`] returns
-    /// `Continue` or the proxy is woken.
+    /// Draw one complete frame into the default framebuffer (`None`).
+    /// Return `Idle` to stop receiving frames until [`Self::idle_tick`]
+    /// returns `Continue` or the proxy is woken.
+    ///
+    /// **Present rule:** the platform presents (swaps) after *every* call,
+    /// whatever it returns, and after a swap the back buffer's contents are
+    /// undefined. So `draw` must always leave a full frame, also when it has
+    /// nothing new to show: the platform calls it while idle when it must
+    /// present (first configure, resize, X11 Expose, occlusion change, a new
+    /// surface, a wake-up). A paused app re-presents its last picture (e.g.
+    /// `sonolux_render::Renderer::present`); with nothing to show at all,
+    /// call [`SurfaceContext::clear`].
     fn draw(&mut self, ctx: &mut SurfaceContext<'_>, now: Instant) -> DrawResult;
 
     /// A key was pressed on a window or full-screen surface.
@@ -130,5 +139,24 @@ impl<'a> SurfaceContext<'a> {
     /// Name of the instance the surface belongs to.
     pub fn instance(&self) -> &'a str {
         self.instance
+    }
+
+    /// Fill the whole surface with transparent black (opaque black on
+    /// opaque surfaces): a defined frame for a `draw` that has nothing to
+    /// show (see the present rule on [`AppHandler::draw`]).
+    pub fn clear(&self) {
+        use glow::HasContext;
+        let gl = self.gl;
+        let alpha = if self.transparent { 0.0 } else { 1.0 };
+        // SAFETY: a SurfaceContext only exists while its surface's context
+        // is current; these calls only touch the default framebuffer state.
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            gl.viewport(0, 0, self.size.width as i32, self.size.height as i32);
+            gl.disable(glow::SCISSOR_TEST);
+            gl.color_mask(true, true, true, true);
+            gl.clear_color(0.0, 0.0, 0.0, alpha);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+        }
     }
 }

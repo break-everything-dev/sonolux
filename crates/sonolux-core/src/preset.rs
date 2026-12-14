@@ -183,6 +183,9 @@ impl ParamSpec {
             let x = self.min.map_or(x, |m| x.max(m));
             self.max.map_or(x, |m| x.min(m))
         };
+        if value.as_f32().is_some_and(|x| !x.is_finite()) {
+            return Err(format!("{}: expected a finite number, got {value}", self.id));
+        }
         match (self.kind, value) {
             (ParamKind::Float, v) => v
                 .as_f32()

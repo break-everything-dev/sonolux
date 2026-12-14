@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.break_everything_dev.Sonolux</id>
+
+  <name>Sonolux</name>
+  <summary>Turn the music you play into light on your desktop</summary>
+  <developer id="io.github.break_everything_dev">
+    <name>Sonolux contributors</name>
+  </developer>
+
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <description>
+    <p>
+      Sonolux, from Latin sonus "sound" and lux "light": sound made light. It is a
+      music visualizer for Linux that draws your music as a transparent,
+      click-through layer on the desktop, in a window, or full screen.
+    </p>
+    <p>Highlights:</p>
+    <ul>
+      <li>36 visualizations, from classic spectrum bars to auroras, galaxies and wax lamps</li>
+      <li>A desktop layer that sits behind your windows and never blocks a click</li>
+      <li>An opaque full-screen mode for parties and movie nights</li>
+      <li>A small control panel, a command line, and a light background service</li>
+      <li>Works on X11 and Wayland, on KDE Plasma, GNOME and wlroots compositors</li>
+      <li>Listens to whatever your speakers play through PipeWire or PulseAudio, or to an MPD fifo</li>
+    </ul>
+    <p>
+      Sonolux is a clean-room successor to GLava; it shares no code with it.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.break_everything_dev.Sonolux.desktop</launchable>
+
+  <screenshots>
+    <screenshot type="default">
+      <image type="source" width="960" height="640">https://raw.githubusercontent.com/break-everything-dev/sonolux/main/docs/_static/gui/now-playing.png</image>
+      <caption>The control panel: what is playing, live audio levels and the desktop layer</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="960" height="640">https://raw.githubusercontent.com/break-everything-dev/sonolux/main/docs/_static/gui/gallery.png</image>
+      <caption>The gallery of visualizations</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="960" height="640">https://raw.githubusercontent.com/break-everything-dev/sonolux/main/docs/_static/gui/tune.png</image>
+      <caption>Colour palettes for the current visualization</caption>
+    </screenshot>
+  </screenshots>
+
+  <url type="homepage">https://github.com/break-everything-dev/sonolux</url>
+  <url type="bugtracker">https://github.com/break-everything-dev/sonolux/issues</url>
+  <url type="vcs-browser">https://github.com/break-everything-dev/sonolux</url>
+
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+  </categories>
+
+  <keywords>
+    <keyword>visualizer</keyword>
+    <keyword>visualiser</keyword>
+    <keyword>music</keyword>
+    <keyword>spectrum</keyword>
+    <keyword>glava</keyword>
+    <keyword>wallpaper</keyword>
+  </keywords>
+
+  <content_rating type="oars-1.1"/>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+
+  <provides>
+    <binary>sonolux</binary>
+    <binary>sonolux-gui</binary>
+  </provides>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#b7f3e6</color>
+    <color type="primary" scheme_preference="dark">#241c52</color>
+  </branding>
+
+  <releases>
+    <release version="0.1.0" date="2026-12-14" type="development">
+      <description>
+        <p>First public preview: 36 visualizations, desktop, window and full-screen modes, control panel, command line and background service.</p>
+      </description>
+    </release>
+  </releases>
+</component>

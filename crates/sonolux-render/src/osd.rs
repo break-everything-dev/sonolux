@@ -20,6 +20,10 @@ const FADE_IN: f32 = 0.35;
 const FADE_OUT: f32 = 0.8;
 /// Padding around the text in the texture, room for the shadow.
 const PAD: usize = 6;
+/// Extra room around the text when it sits on a plate.
+const PANEL_PAD: usize = 14;
+/// Opacity of that plate.
+const PANEL_ALPHA: f32 = 0.72;
 
 const VS: &str = "#version 330 core
 uniform vec4 uRect;   // x, y, w, h in pixels (y from the bottom)
@@ -39,6 +43,7 @@ out vec4 fragColor;
 uniform sampler2D uText;
 uniform vec2 uTexel;
 uniform float uAlpha;
+uniform float uPanel; // opacity of a dark rounded plate behind the text (0 = none)
 void main() {
     vec2 t = texture(uText, vUv).rg;
     float cov = max(t.r * 0.95, t.g * 0.72);
@@ -53,6 +58,15 @@ void main() {
     }
     sh = min(sh / 9.0 * 1.4, 1.0);
     float a = cov + sh * 0.5 * (1.0 - cov);
+    if (uPanel > 0.0) {
+        // Rounded plate over the whole texture so text stays readable on
+        // bright scenes; the text is composited on top (premultiplied).
+        vec2 size = 1.0 / uTexel;
+        vec2 q = abs((vUv - 0.5) * size) - (size * 0.5 - 12.0);
+        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 10.0;
+        float plate = (1.0 - smoothstep(-1.0, 1.0, d)) * uPanel;
+        a = a + plate * (1.0 - a);
+    }
     fragColor = vec4(vec3(cov), a) * uAlpha;
 }
 ";
@@ -76,12 +90,14 @@ struct TextTexture {
     height: u32,
     /// Output height it was rasterised for (font size depends on it).
     for_height: u32,
+    /// Drawn on a dark plate (multi-line help text).
+    panel: bool,
 }
 
 #[derive(Debug)]
 pub(crate) struct Osd {
     program: glow::Program,
-    locs: [Option<glow::UniformLocation>; 5],
+    locs: [Option<glow::UniformLocation>; 6],
     title: String,
     subtitle: String,
     duration: f32,
@@ -93,7 +109,7 @@ pub(crate) struct Osd {
 impl Osd {
     pub fn new(gl: &glow::Context) -> Result<Self, RenderError> {
         let program = engine_program(gl, "osd", VS, FS)?;
-        let locs = ["uRect", "uOut", "uTexel", "uAlpha", "uText"].map(|n| uniform(gl, program, n));
+        let locs = ["uRect", "uOut", "uTexel", "uAlpha", "uText", "uPanel"].map(|n| uniform(gl, program, n));
         // SAFETY: crate-wide GL contract (see gl_util).
         unsafe {
             gl.use_program(Some(program));
@@ -153,8 +169,9 @@ impl Osd {
         let alpha = fade_in * fade_out * fade_out * (3.0 - 2.0 * fade_out) * opacity.clamp(0.0, 1.0);
         let margin = (out.0.min(out.1) as f32 * 0.045).round().max(8.0);
         let slide = (1.0 - fade_in) * -8.0;
-        let x = margin - PAD as f32;
-        let y = margin - PAD as f32 + slide;
+        let inset = if tex.panel { 0.0 } else { PAD as f32 };
+        let x = margin - inset;
+        let y = margin - inset + slide;
         apply_blend(gl, Blend::Premultiplied);
         bind_texture_unit(gl, 0, Some(tex.tex));
         let l = &self.locs;
@@ -166,6 +183,7 @@ impl Osd {
             gl.uniform_2_f32(l[1].as_ref(), out.0 as f32, out.1 as f32);
             gl.uniform_2_f32(l[2].as_ref(), 1.0 / tex.width as f32, 1.0 / tex.height as f32);
             gl.uniform_1_f32(l[3].as_ref(), alpha);
+            gl.uniform_1_f32(l[5].as_ref(), if tex.panel { PANEL_ALPHA } else { 0.0 });
             gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
             gl.use_program(None);
         }
@@ -176,26 +194,37 @@ impl Osd {
     fn rasterize(&self, gl: &glow::Context, out: (u32, u32)) -> Option<TextTexture> {
         let font = font()?;
         let h = out.1.max(1) as f32;
+        // Several lines (the key help) go on a plate, in smaller type.
+        let panel = self.subtitle.contains('\n');
         let title_px = (h * 0.05).clamp(14.0, 56.0);
-        let sub_px = (title_px * 0.62).max(11.0);
-        let max_width = (out.0 as f32 * 0.7).max(64.0);
+        let sub_px = if panel { (title_px * 0.55).max(11.0) } else { (title_px * 0.62).max(11.0) };
+        let max_width = (out.0 as f32 * if panel { 0.9 } else { 0.7 }).max(64.0);
+        let pad = if panel { PAD + PANEL_PAD } else { PAD };
         let title = fit(font, &self.title, title_px, max_width);
-        let sub = fit(font, &self.subtitle, sub_px, max_width);
+        let lines: Vec<String> =
+            self.subtitle.lines().map(|l| fit(font, l.trim(), sub_px, max_width)).collect();
         let title_w = text_width(font, &title, title_px);
-        let sub_w = text_width(font, &sub, sub_px);
+        let sub_w = lines.iter().map(|l| text_width(font, l, sub_px)).fold(0.0, f32::max);
         let lt = font.horizontal_line_metrics(title_px)?;
         let ls = font.horizontal_line_metrics(sub_px)?;
         let title_h = if title.is_empty() { 0.0 } else { lt.ascent - lt.descent };
-        let sub_h = if sub.is_empty() { 0.0 } else { ls.ascent - ls.descent };
-        let gap = if title.is_empty() || sub.is_empty() { 0.0 } else { sub_px * 0.35 };
-        let width = title_w.max(sub_w).ceil() as usize + 2 * PAD;
-        let height = (title_h + gap + sub_h).ceil() as usize + 2 * PAD;
+        let line_h = ls.ascent - ls.descent + if panel { sub_px * 0.3 } else { 0.0 };
+        let sub_h = if lines.is_empty() {
+            0.0
+        } else {
+            line_h * lines.len() as f32 - if panel { sub_px * 0.3 } else { 0.0 }
+        };
+        let gap = if title.is_empty() || lines.is_empty() { 0.0 } else { sub_px * 0.35 };
+        let width = title_w.max(sub_w).ceil() as usize + 2 * pad;
+        let height = (title_h + gap + sub_h).ceil() as usize + 2 * pad;
         let mut pixels = vec![0u8; width * height * 2];
         // Rows top-down in this buffer; the shader flips v.
-        let title_base = PAD as f32 + lt.ascent;
-        let sub_base = PAD as f32 + title_h + gap + ls.ascent;
-        draw_line(font, &title, title_px, title_base, &mut pixels, width, height, 0);
-        draw_line(font, &sub, sub_px, sub_base, &mut pixels, width, height, 1);
+        let title_base = pad as f32 + lt.ascent;
+        draw_line(font, &title, title_px, title_base, pad, &mut pixels, (width, height), 0);
+        for (n, line) in lines.iter().enumerate() {
+            let base = pad as f32 + title_h + gap + ls.ascent + n as f32 * line_h;
+            draw_line(font, line, sub_px, base, pad, &mut pixels, (width, height), 1);
+        }
 
         let tex = create_texture(
             gl,
@@ -224,7 +253,7 @@ impl Osd {
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
             gl.bind_texture(glow::TEXTURE_2D, None);
         }
-        Some(TextTexture { tex, width: width as u32, height: height as u32, for_height: out.1 })
+        Some(TextTexture { tex, width: width as u32, height: height as u32, for_height: out.1, panel })
     }
 
     fn delete_texture(&mut self, gl: &glow::Context) {
@@ -276,12 +305,12 @@ fn draw_line(
     text: &str,
     px: f32,
     baseline: f32,
+    left: usize,
     pixels: &mut [u8],
-    width: usize,
-    height: usize,
+    (width, height): (usize, usize),
     channel: usize,
 ) {
-    let mut pen = PAD as f32;
+    let mut pen = left as f32;
     let mut prev = None;
     for ch in text.chars() {
         if let Some(p) = prev {

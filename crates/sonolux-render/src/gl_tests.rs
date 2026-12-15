@@ -198,13 +198,16 @@ fn every_builtin_preset_compiles_and_renders() {
         save_debug(&img, &format!("preset-{id}"));
         let scene = off.renderer().read_scene();
         assert!(scene.iter().all(|v| v.is_finite()), "{id}: non-finite HDR output");
-        assert!(img.data.chunks_exact(4).any(|p| p[0] > 0 || p[1] > 0 || p[2] > 0), "{id}: black output");
+        assert!(
+            img.data.as_chunks::<4>().0.iter().any(|p| p[0] > 0 || p[1] > 0 || p[2] > 0),
+            "{id}: black output"
+        );
         if transparent {
-            let alphas: Vec<u8> = img.data.chunks_exact(4).map(|p| p[3]).collect();
+            let alphas: Vec<u8> = img.data.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
             assert!(alphas.contains(&0), "{id}: transparent preset covers every pixel");
             assert!(alphas.iter().any(|&a| a > 0), "{id}: transparent preset draws nothing");
             assert!(
-                img.data.chunks_exact(4).all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]),
+                img.data.as_chunks::<4>().0.iter().all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]),
                 "{id}: not premultiplied"
             );
         }
@@ -223,16 +226,16 @@ fn backdrop_adds_a_premultiplied_dark_halo() {
         let info = FrameInfo { backdrop: 0.8, ..info(i, true) };
         with = off.render_frame(&synth_frame(i), &info).unwrap();
     }
-    let covered = |img: &RgbaImage| img.data.chunks_exact(4).filter(|p| p[3] > 8).count();
+    let covered = |img: &RgbaImage| img.data.as_chunks::<4>().0.iter().filter(|p| p[3] > 8).count();
     assert!(covered(&with) > covered(&plain) * 3 / 2, "the halo should add dark, translucent area");
     assert!(
-        with.data.chunks_exact(4).all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]),
+        with.data.as_chunks::<4>().0.iter().all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]),
         "not premultiplied"
     );
     // Opaque surfaces ignore it.
     let opaque = FrameInfo { backdrop: 0.8, ..info(12, false) };
     let img = off.render_frame(&synth_frame(12), &opaque).unwrap();
-    assert!(img.data.chunks_exact(4).all(|p| p[3] == 255));
+    assert!(img.data.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
 }
 
 #[test]
@@ -402,7 +405,7 @@ fn present_shows_the_last_frame_without_advancing() {
     off.present(&synth_frame(0), &info(0, true)).unwrap();
     let mut img = RgbaImage::new(1, 1);
     off.read_image(&mut img).unwrap();
-    assert!(img.data.chunks_exact(4).any(|p| p[3] > 0), "first present draws a frame");
+    assert!(img.data.as_chunks::<4>().0.iter().any(|p| p[3] > 0), "first present draws a frame");
 
     // Grain changes every frame, so an identical re-present proves the
     // frozen pattern; the feedback buffer proves no pass ran.
@@ -425,7 +428,7 @@ fn present_shows_the_last_frame_without_advancing() {
     off.present(&synth_frame(99), &info(99, false)).unwrap();
     off.read_image(&mut img).unwrap();
     assert_eq!((img.width, img.height), (96, 40));
-    assert!(img.data.chunks_exact(4).all(|p| p[3] == 255), "opaque output");
+    assert!(img.data.as_chunks::<4>().0.iter().all(|p| p[3] == 255), "opaque output");
     assert!(img.pixel(48, 20)[0] > 100, "frozen picture shown: {:?}", img.pixel(48, 20));
 
     // In the middle of a transition the frozen frame is the mix.
@@ -450,7 +453,7 @@ fn render_scale_and_resize() {
         off.resize(w, h).unwrap();
         let img = run(&mut off, 0, 3, true);
         assert_eq!((img.width, img.height), (w, h));
-        assert!(img.data.chunks_exact(4).any(|p| p[3] > 0), "{w}x{h}: nothing drawn");
+        assert!(img.data.as_chunks::<4>().0.iter().any(|p| p[3] > 0), "{w}x{h}: nothing drawn");
         let scene = off.renderer().read_scene();
         let expect = (w as f32 * 0.5).round() as usize * (h as f32 * 0.5).round() as usize * 4;
         assert_eq!(scene.len(), expect, "{w}x{h}: preset output follows render_scale");
@@ -472,7 +475,7 @@ fn failed_set_preset_keeps_the_previous_one() {
     assert_eq!(off.renderer().current_preset(), "bars");
     assert!(!off.renderer().in_transition());
     let after = run(&mut off, 3, 6, true);
-    assert!(after.data.chunks_exact(4).any(|p| p[3] > 0));
+    assert!(after.data.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
     assert_eq!(before.width, after.width);
 }
 

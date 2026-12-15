@@ -533,7 +533,7 @@ fn make_strip(panels: &[(String, RgbaImage)], font: &fontdue::Font) -> RgbaImage
     let n = scaled.len() as u32;
     let width = n * pw + (n - 1) * gap;
     let mut strip = RgbaImage::new(width, ph + label_h);
-    for px in strip.data.chunks_exact_mut(4) {
+    for px in strip.data.as_chunks_mut::<4>().0.iter_mut() {
         px.copy_from_slice(&[18, 18, 24, 255]);
     }
     for (i, (label, panel)) in scaled.iter().enumerate() {

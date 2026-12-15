@@ -134,7 +134,7 @@ impl SyntheticSong {
 
     /// Fill `out` with interleaved stereo samples (length must be even).
     pub fn fill(&mut self, out: &mut [f32]) {
-        for frame in out.chunks_exact_mut(2) {
+        for frame in out.as_chunks_mut::<2>().0 {
             let (l, r) = self.next_frame();
             frame[0] = l;
             frame[1] = r;

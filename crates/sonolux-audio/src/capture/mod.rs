@@ -222,7 +222,9 @@ impl Sink {
             if let Ok(mut chunk) = self.producer.write_chunk(n * 2) {
                 let mut tmp = [0.0f32; MAX_SOURCE_CHANNELS];
                 let (a, b) = chunk.as_mut_slices();
-                for (i, out) in a.chunks_exact_mut(2).chain(b.chunks_exact_mut(2)).enumerate() {
+                let frames_a = a.as_chunks_mut::<2>().0.iter_mut();
+                let frames_b = b.as_chunks_mut::<2>().0.iter_mut();
+                for (i, out) in frames_a.chain(frames_b).enumerate() {
                     for (c, t) in tmp.iter_mut().enumerate().take(ch) {
                         *t = sample(i, c);
                     }

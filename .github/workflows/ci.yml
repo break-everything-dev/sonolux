@@ -25,7 +25,10 @@ jobs:
             libegl1-mesa-dev libgl1-mesa-dev libgl1-mesa-dri libegl-mesa0 \
             libfontconfig1-dev glslang-tools xvfb python3-numpy \
             appstream desktop-file-utils
-      - uses: dtolnay/rust-toolchain@stable
+      # Lints are pinned to the toolchain the code was last checked with, so a new
+      # Rust release can't turn CI red overnight. Bump it deliberately (and fix any
+      # new lints) in its own commit. The MSRV job below covers the oldest compiler.
+      - uses: dtolnay/rust-toolchain@1.97
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
@@ -93,7 +96,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - run: pip install -r docs/requirements.txt
       - name: Generated gallery is up to date
         run: python3 tools/gen_preset_docs.py --check

@@ -41,7 +41,7 @@ impl RgbaImage {
     /// Convert premultiplied colour to straight alpha.
     pub fn unpremultiplied(&self) -> Self {
         let mut out = self.clone();
-        for px in out.data.chunks_exact_mut(4) {
+        for px in out.data.as_chunks_mut::<4>().0.iter_mut() {
             let a = u32::from(px[3]);
             if a == 0 {
                 px[..3].fill(0);
@@ -58,7 +58,8 @@ impl RgbaImage {
     /// the same size (used for previews over wallpapers).
     pub fn over(&self, background: &Self) -> Self {
         let mut out = background.clone();
-        for (dst, src) in out.data.chunks_exact_mut(4).zip(self.data.chunks_exact(4)) {
+        for (dst, src) in out.data.as_chunks_mut::<4>().0.iter_mut().zip(self.data.as_chunks::<4>().0.iter())
+        {
             let inv = 255 - u32::from(src[3]);
             for k in 0..3 {
                 let v = u32::from(src[k]) + (u32::from(dst[k]) * inv + 127) / 255;

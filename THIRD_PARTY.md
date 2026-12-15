@@ -28,3 +28,26 @@ and <https://github.com/pdeljanov/Symphonia>.
 Sonolux is a clean-room successor to [GLava](https://github.com/jarcode-foss/glava)
 (GPL-3.0). No GLava code or shaders were used; only its publicly described
 feature set inspired this project.
+
+## Published algorithms (re-implemented, no code copied)
+
+Some shaders implement well-known published techniques. The code is
+Sonolux's own; the ideas and formulas are credited here.
+
+| Technique | Where | Source |
+|---|---|---|
+| ACES filmic tone-mapping curve fit (five coefficients) | `presets/_lib/sonolux.glsl` (`tonemap`) | Krzysztof Narkowicz, "ACES Filmic Tone Mapping Curve" (2016) |
+| PCG3D integer hash | `presets/_lib/sonolux.glsl` (`hash*`) | Mark Jarzynski and Marc Olano, "Hash Functions for GPU Rendering", JCGT 9(3), 2020 |
+| Quintic fade curve for gradient noise | `presets/_lib/sonolux.glsl` (`noise`) | Ken Perlin, "Improving Noise", SIGGRAPH 2002 |
+| Gray-Scott reaction-diffusion model | `presets/reaction-diffusion` | P. Gray and S. K. Scott (1983); parameter maps popularised by Karl Sims |
+| Chladni plate modes | `presets/cymatics` | Ernst Chladni (1787); standard plate-vibration formulas |
+| Stable-fluids style advection and pressure projection | `presets/ink` | Jos Stam, "Stable Fluids", SIGGRAPH 1999 |
+| Density-wave spiral galaxy (offset ellipses) | `presets/galaxy` | Lin–Shu density-wave theory; the concept as described by Ingo Berg (beltoforion.de) |
+
+## Trademarks
+
+Sonolux is an independent project. It is not affiliated with, endorsed by or
+sponsored by the authors of GLava or the owners of any product mentioned in
+its documentation (for example Windows Media Player, Winamp or VLC). Those
+names are used only to describe history and compatibility; all trademarks are
+the property of their respective owners.

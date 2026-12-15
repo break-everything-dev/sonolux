@@ -67,8 +67,10 @@ pub enum X11GlApi {
 pub struct PlatformOptions {
     /// Backend selection.
     pub backend: BackendChoice,
-    /// Frame-rate cap per surface.
+    /// Frame-rate cap for window and full-screen surfaces.
     pub fps: u32,
+    /// Frame-rate cap for desktop-mode surfaces.
+    pub desktop_fps: u32,
     /// Synchronise buffer swaps with the display (X11/winit). Wayland always
     /// paces with frame callbacks instead.
     pub vsync: bool,
@@ -99,6 +101,7 @@ impl Default for PlatformOptions {
         Self {
             backend: BackendChoice::Auto,
             fps: 60,
+            desktop_fps: 30,
             vsync: true,
             idle_poll_hz: 4.0,
             expect_desktop: false,
@@ -117,6 +120,7 @@ impl PlatformOptions {
     pub fn from_render_config(render: &RenderConfig) -> Self {
         Self {
             fps: render.fps.max(1),
+            desktop_fps: render.desktop_fps.max(1),
             vsync: render.vsync,
             idle_poll_hz: render.idle_poll_hz,
             watch_fullscreen_apps: render.pause_on_fullscreen_app,
@@ -127,6 +131,13 @@ impl PlatformOptions {
     /// Time between frames at the fps cap.
     pub(crate) fn frame_interval(&self) -> Duration {
         Duration::from_secs_f64(1.0 / f64::from(self.fps.max(1)))
+    }
+
+    /// Time between frames for a surface in `mode`: desktop layers use
+    /// `desktop_fps`, windows and full screen use `fps`.
+    pub(crate) fn frame_interval_for(&self, mode: sonolux_core::config::Mode) -> Duration {
+        let fps = if mode == sonolux_core::config::Mode::Desktop { self.desktop_fps } else { self.fps };
+        Duration::from_secs_f64(1.0 / f64::from(fps.max(1)))
     }
 
     /// Time between idle ticks (clamped to 0.1..=60 Hz).
@@ -160,6 +171,18 @@ mod tests {
         assert!((o.idle_interval().as_secs_f64() - 10.0).abs() < 1e-3, "clamped to 0.1 Hz");
         let o = PlatformOptions { idle_poll_hz: f32::NAN, ..o };
         assert_eq!(o.idle_interval(), Duration::from_millis(250));
+    }
+
+    #[test]
+    fn desktop_surfaces_use_their_own_rate() {
+        use sonolux_core::config::Mode;
+        let o = PlatformOptions { fps: 60, desktop_fps: 30, ..PlatformOptions::default() };
+        assert_eq!(o.frame_interval_for(Mode::Desktop), Duration::from_secs_f64(1.0 / 30.0));
+        assert_eq!(o.frame_interval_for(Mode::Fullscreen), Duration::from_secs_f64(1.0 / 60.0));
+        assert_eq!(o.frame_interval_for(Mode::Window), Duration::from_secs_f64(1.0 / 60.0));
+        let r = RenderConfig::default();
+        assert_eq!((r.fps, r.desktop_fps), (60, 30));
+        assert_eq!(PlatformOptions::from_render_config(&r).desktop_fps, 30);
     }
 
     #[test]

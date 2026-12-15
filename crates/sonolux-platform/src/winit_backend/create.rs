@@ -109,7 +109,7 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
             idle: false,
             force_draw: true,
             redraw_requested: false,
-            timer: FrameTimer::new(self.opts.frame_interval()),
+            timer: FrameTimer::new(self.opts.frame_interval_for(spec.mode)),
             occluded: false,
             hints_reasserted: false,
             reapply_input_at: None,

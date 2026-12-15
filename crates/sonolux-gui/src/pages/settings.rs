@@ -380,8 +380,21 @@ fn performance_card(ui: &mut Ui, tokens: &Tokens, cfg: &mut Config) -> bool {
         changed |= widgets::setting_row(
             ui,
             tokens,
+            "Desktop frame rate",
+            "For the layer behind your windows. Lower saves power. Applies after a restart.",
+            |ui| {
+                let mut fps = r.desktop_fps as f32;
+                let resp =
+                    widgets::slider_row(ui, tokens, &mut fps, 15.0..=240.0, 5.0, |v| format!("{v:.0} fps"));
+                r.desktop_fps = fps.round() as u32;
+                resp.changed()
+            },
+        );
+        changed |= widgets::setting_row(
+            ui,
+            tokens,
             "Frame rate limit",
-            "Higher is smoother; lower saves power.",
+            "For windows and full screen. Higher is smoother; lower saves power.",
             |ui| {
                 let mut fps = r.fps as f32;
                 let resp =

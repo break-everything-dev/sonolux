@@ -138,6 +138,7 @@ pub(crate) struct WlState {
     cursor: CursorAutoHide,
     double_click_time: Duration,
     frame_interval: Duration,
+    desktop_frame_interval: Duration,
     app_id: String,
 }
 

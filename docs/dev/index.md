@@ -9,4 +9,5 @@ ARCHITECTURE
 presets
 audio
 platform
+performance
 ```

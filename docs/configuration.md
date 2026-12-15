@@ -19,7 +19,7 @@ $ sonolux reload            # apply the file to the running daemon
 
 `config check` reports unknown keys and unknown visualization parameters as **warnings** (they are ignored) and bad values as **errors**, all of them at once. Numbers must be finite (`nan` and `inf` are refused) and within the ranges below. The daemon, `sonolux run` and `sonolux reload` apply the same checks: a file with errors is refused with the same messages (the daemon does not start, exit status 5) instead of being replaced by the defaults. The control panel's Settings page edits this same file and preserves your comments.
 
-`sonolux reload` applies everything at once, except `fps`, `vsync`, `idle_poll_hz` and switching `pause_on_fullscreen_app` on: the running visualizer sets up its frame pacing and full-screen watcher once, so `reload` names those keys and they apply at the next start (`systemctl --user restart sonolux`, or `sonolux quit` and start it again). A file with errors is refused by `reload`, and the running configuration is kept.
+`sonolux reload` applies everything at once, except `fps`, `desktop_fps`, `vsync`, `idle_poll_hz` and switching `pause_on_fullscreen_app` on: the running visualizer sets up its frame pacing and full-screen watcher once, so `reload` names those keys and they apply at the next start (`systemctl --user restart sonolux`, or `sonolux quit` and start it again). A file with errors is refused by `reload`, and the running configuration is kept.
 
 The file has these parts: `[audio]`, `[analysis]`, `[render]` (with `[render.post]`), `[playlist]`, any number of `[[instance]]` tables, and `[presets.<id>]` tables. A complete annotated example is at the {ref}`end of this page <full-example>`.
 
@@ -33,7 +33,7 @@ The file has these parts: `[audio]`, `[analysis]`, `[render]` (with `[render.pos
 | `fifo_sample_rate` | integer | `44100` | Sample rate of the FIFO data (the pipe carries no header), 8000 to 192000. It must be 16-bit stereo. |
 | `file` | path | unset | The audio file for `backend = "file"`. |
 | `sample_rate` | integer | `48000` | Requested capture sample rate, 8000 to 192000 Hz. |
-| `latency_ms` | integer | `15` | Requested capture latency, 1 to 1000. Lower is snappier but wakes the CPU more often. |
+| `latency_ms` | integer | `22` | Requested capture latency, 1 to 1000. Lower is snappier but wakes the CPU more often. |
 
 Details and troubleshooting are in {doc}`audio`.
 
@@ -56,7 +56,8 @@ Details and troubleshooting are in {doc}`audio`.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `fps` | integer | `60` | Frame-rate cap, 1 to 360. |
+| `fps` | integer | `60` | Frame-rate cap for window and full-screen instances, 1 to 360. |
+| `desktop_fps` | integer | `30` | Frame-rate cap for desktop-mode instances (the layer behind your windows), 1 to 360. 30 halves the cost of an always-on layer. |
 | `vsync` | boolean | `true` | Wait for the display's vertical sync. |
 | `render_scale` | float | `1.0` | Render resolution relative to the surface, 0.1 to 2.0. Lower is cheaper; the result is scaled up. |
 | `silence_timeout` | float | `10.0` | Seconds of silence before fading out and idling, up to 86400. `0` disables idling. |

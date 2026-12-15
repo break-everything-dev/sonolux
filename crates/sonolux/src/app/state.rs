@@ -148,8 +148,16 @@ pub enum KeyAction {
     SensitivityDown,
 }
 
-/// Help text for the H key.
-pub const KEY_HELP: &str = "\u{2190}\u{2192} preset \u{b7} Space random \u{b7} F full screen \u{b7} P pause \u{b7} \u{2191}\u{2193} gain \u{b7} Q quit";
+/// Help text for the H key (one line per key group, as implemented in
+/// `Glue::key`). Several lines make the renderer draw it on a dark plate.
+pub const KEY_HELP: &str = "\u{2190} / \u{2192}    previous / next visualization\n\
+Space    random visualization\n\
+P    pause and resume\n\
+\u{2191} / \u{2193}    more / less sensitivity\n\
+F or F11    toggle full screen\n\
+Esc    close the full-screen visualizer\n\
+Q    quit\n\
+H    show this help";
 
 /// The whole application state, minus GL and windows.
 #[derive(Debug)]

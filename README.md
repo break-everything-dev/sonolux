@@ -44,6 +44,8 @@ sonolux doctor              # checks your session, graphics and audio
 sonolux service enable      # starts the desktop visualizer now and at every login
 ```
 
+**The first build compiles a few hundred crates.** Expect roughly 5 to 10 minutes on a laptop, and longer on 2 cores; later builds are much faster. If you already built (`cargo build --release`) and only want to install again, `tools/install.sh --no-build` skips the compile.
+
 Play some music. That is it. (Not seeing anything? `sonolux doctor` has opinions, and the [troubleshooting page](docs/troubleshooting.md) has more.)
 
 To remove everything again: `tools/install.sh --uninstall`.

@@ -2,7 +2,7 @@
 #
 # Every setting has a default: delete anything you don't need. After editing,
 # run `sonolux config check`, then `sonolux reload` to apply it to the running
-# daemon (render.fps, vsync and idle_poll_hz apply at its next start).
+# daemon (render.fps, render.desktop_fps, vsync and idle_poll_hz apply at its next start).
 # Full reference: https://github.com/break-everything-dev/sonolux
 
 [audio]
@@ -19,7 +19,7 @@ fifo_sample_rate = 44100
 # file = "/path/to/song.flac"
 sample_rate = 48000
 # Lower is snappier but wakes the CPU more often.
-latency_ms = 15
+latency_ms = 22
 
 [analysis]
 # FFT window (power of two). Larger = finer bass detail, slightly slower response.
@@ -42,8 +42,11 @@ music_time_reactivity = 1.0
 silence_threshold_secs = 2.0
 
 [render]
-# Frame-rate cap. 30 halves the GPU work and still looks smooth for most presets.
+# Frame-rate cap for windows and full screen. 30 halves the GPU work and still
+# looks smooth for most presets.
 fps = 60
+# Frame-rate cap for the desktop layer behind your windows.
+desktop_fps = 30
 vsync = true
 # Render at a fraction of the screen resolution and scale up (cheaper).
 render_scale = 1.0

@@ -14,14 +14,15 @@ All are in the `[render]` section of {doc}`your config <configuration>` and take
 
 ### 1. `fps`: how often it draws
 
-The default is 60. Halving it halves the GPU work, and most visualizations still look smooth:
+Desktop layers are capped at `desktop_fps` (default 30), and windows and full screen at `fps` (default 60). Halving the rate halves the GPU work, and most visualizations still look smooth:
 
 ```toml
 [render]
-fps = 30
+desktop_fps = 30   # the layer behind your windows
+fps = 30           # windows and full screen
 ```
 
-`fps` is a cap: the visualizer does not draw faster than this. With `vsync = true` (the default) frames are also paced to your display.
+Both are caps: the visualizer does not draw faster than this. With `vsync = true` (the default) frames are also paced to your display.
 
 ### 2. `render_scale`: how many pixels it draws
 
@@ -65,7 +66,7 @@ Lower `silence_timeout` if you want the desktop to go quiet sooner. Raising `idl
 ## Other things that help
 
 * **Pause when you are busy.** `sonolux pause` (bind it to a key, see {doc}`background`) draws nothing at all. On X11, `pause_on_fullscreen_app = true` (the default) pauses desktop layers whenever a full-screen game or video is focused.
-* **Latency.** `audio.latency_ms` is 15 by default, which PipeWire rounds down to a 10.7 ms period (about 93 wakeups a second, and it can make the whole audio system wake more often). `latency_ms = 22` halves that and `43` quarters it, at the price of a slightly steppier display.
+* **Latency.** `audio.latency_ms` is 22 by default, which PipeWire turns into a 1024-sample period (about 47 wakeups a second per audio thread). A lower value such as 15 is rounded down to a 512-sample period, which doubles the wakeups and makes the whole audio system wake more often; `43` halves them again, at the price of a slightly steppier display.
 * **Post-processing.** Bloom, grain and chromatic aberration are extra work on every frame. `bloom = 0` in `[render.post]` removes the glow.
 * **Many monitors, many layers.** Each monitor with a layer is another surface to draw. Restrict an instance to one monitor with `output = "DP-1"`.
 * **Software rendering?** If `sonolux doctor` says `llvmpipe`, you have no GPU driver for OpenGL: install your GPU's Mesa or proprietary driver. Until then use `fps = 20`, `render_scale = 0.4` and the low-cost visualizations.

@@ -30,7 +30,7 @@ fifo_sample_rate = 44100
 sample_rate = 48000
 # Requested capture latency, milliseconds. Lower is snappier but wakes the CPU
 # more often.
-latency_ms = 15
+latency_ms = 22
 
 # ------------------------------------------------------------- analysis ----
 [analysis]
@@ -58,8 +58,11 @@ silence_threshold_secs = 2.0
 
 # --------------------------------------------------------------- render ----
 [render]
-# Frame-rate cap, 1 to 360. 30 halves the GPU work and still looks smooth.
+# Frame-rate cap for windows and full screen, 1 to 360. 30 halves the GPU work
+# and still looks smooth.
 fps = 60
+# Frame-rate cap for the desktop layer behind your windows.
+desktop_fps = 30
 # Wait for the display's vertical sync (avoids tearing).
 vsync = true
 # Render at a fraction of the screen resolution, 0.1 to 2.0, then scale up.

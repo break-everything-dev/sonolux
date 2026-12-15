@@ -7,7 +7,7 @@ transparent = false
 cost = "high"
 
 [defaults]
-palette = "cyberpunk"
+palette = "neon-noir"
 bloom = 0.7
 vignette = 0.4
 grain = 0.02

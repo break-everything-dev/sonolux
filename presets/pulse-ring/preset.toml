@@ -1,5 +1,5 @@
-id = "halo-ring"
-name = "Halo Ring"
+id = "pulse-ring"
+name = "Pulse Ring"
 description = "A luminous ring of spectrum spikes with lagging echo layers in shifting colours, orbited by glowing dust that bursts outwards on the beat."
 category = "modern"
 tags = ["spectrum", "circular", "particles", "club", "desktop"]
@@ -7,7 +7,7 @@ transparent = true
 cost = "low"
 
 [defaults]
-palette = "cyberpunk"
+palette = "neon-noir"
 bloom = 0.6
 
 [[param]]

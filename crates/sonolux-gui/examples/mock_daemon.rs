@@ -627,7 +627,7 @@ fn fake_presets() -> Vec<PresetInfo> {
             Classic,
             true,
             Cost::Low,
-            "lava",
+            "molten",
             "Studio-style stereo meters with hold lights.",
             &["meter"],
             vec![],
@@ -740,7 +740,7 @@ fn fake_presets() -> Vec<PresetInfo> {
             Modern,
             true,
             Cost::Low,
-            "cyberpunk",
+            "neon-noir",
             "Streaks of neon falling faster as the music builds.",
             &["rain", "energetic"],
             vec![

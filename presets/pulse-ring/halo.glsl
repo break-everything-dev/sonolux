@@ -1,4 +1,4 @@
-// Shared by the halo-ring shaders: ring geometry and the bass shake.
+// Shared by the pulse-ring shaders: ring geometry and the bass shake.
 
 // Smaller side of the current target, px.
 float haloScale() {

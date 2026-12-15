@@ -1,8 +1,8 @@
-// Lava lamp: chrome base and cap, a tapered glass of glowing liquid, and
+// Wax lamp: chrome base and cap, a tapered glass of glowing liquid, and
 // glossy wax metaballs lit from below by the bulb. Opaque modes add a dim
 // room (warm wall glow, reflective table); over a transparent desktop only
 // the lamp and its glow are drawn. With "Lamp" off the wax floats freely.
-#include "lava.glsl"
+#include "lamp.glsl"
 
 const float TABLE_Y = -0.82;
 const float BASE_TOP = GLASS_Y0;

@@ -8,7 +8,7 @@ cost = "medium"
 thumbnail_time = 38.5
 
 [defaults]
-palette = "cyberpunk"
+palette = "neon-noir"
 bloom = 0.85
 vignette = 0.3
 

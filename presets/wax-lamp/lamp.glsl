@@ -1,4 +1,4 @@
-// Shared by the lava-lamp passes: the lamp's shape and the wax space.
+// Shared by the wax-lamp passes: the lamp's shape and the wax space.
 
 const int MAX_BLOBS = 16;
 

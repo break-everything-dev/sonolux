@@ -1,4 +1,4 @@
-// Magnetosphere clock: r = this frame's simulation step, g = simulation
+// Field-lines clock: r = this frame's simulation step, g = simulation
 // time, b = the music time it was derived from. Steps by music time (slow in calm
 // passages, fast in loud ones).
 void main() {

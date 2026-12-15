@@ -142,7 +142,7 @@ Psychedelic light trails bent by ever-changing warp fields, with bright spark sp
 - **Desktop-ready:** no (window and full-screen modes only)
 - **Cost:** medium. Moderate: noise and a few dozen shader steps per pixel.
 - **Tags:** `feedback`, `particles`, `psychedelic`, `energetic`, `colourful`, `full-screen`
-- **Default look:** palette `cyberpunk`, bloom 0.85, vignette 0.3
+- **Default look:** palette `neon-noir`, bloom 0.85, vignette 0.3
 
 | Parameter | Type | Default | Range | What it does |
 |---|---|---|---|---|

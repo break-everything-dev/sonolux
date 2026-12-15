@@ -1,6 +1,6 @@
-// Magnetosphere composite: deep backdrop, soft-saturated trails and a glow
+// Field lines composite: deep backdrop, soft-saturated trails and a glow
 // at each pole.
-#include "magneto.glsl"
+#include "field.glsl"
 
 void main() {
     vec2 uv = gl_FragCoord.xy / uResolution;

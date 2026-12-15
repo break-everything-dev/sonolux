@@ -9,10 +9,10 @@
 # lists it defines; unknown ids are skipped with a warning.
 
 [desktop]
-presets = ["radial", "silk", "halo-ring", "ridgeline", "lava-lamp", "polygon-shards", "bars", "mandala"]
+presets = ["radial", "silk", "pulse-ring", "ridgeline", "wax-lamp", "polygon-shards", "bars", "mandala"]
 
 [fullscreen]
 presets = [
     "synthwave-horizon", "stained-glass", "aurora", "nebula-drift", "spiral-smoke",
-    "polygon-shards", "hyperspace", "halo-ring", "retro-plasma", "neon-skyline",
+    "polygon-shards", "hyperspace", "pulse-ring", "retro-plasma", "neon-skyline",
 ]

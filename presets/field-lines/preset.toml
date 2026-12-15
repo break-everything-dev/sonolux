@@ -1,5 +1,5 @@
-id = "magnetosphere"
-name = "Magnetosphere"
+id = "field-lines"
+name = "Field Lines"
 description = "Tens of thousands of charged particles swirl around drifting magnetic poles, one per frequency band, leaving silky trails of light."
 category = "modern"
 tags = ["particles", "space", "energetic", "fullscreen"]

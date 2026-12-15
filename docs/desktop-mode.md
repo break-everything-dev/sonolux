@@ -4,7 +4,7 @@ Desktop mode is Sonolux's signature trick: the visualizer is a **transparent lay
 
 It is the default mode. Run `sonolux service enable` and you have it: a strip along the bottom 35 % of every monitor.
 
-Only visualizations marked **desktop-ready** are used here, because they keep their background transparent. See the {doc}`gallery <visualizations/index>`: `bars`, `aurora`, `halo-ring`, `lava-lamp`, `mandala` and 12 more. Others only appear if you set `allow_opaque_presets = true`, and then they paint an opaque rectangle.
+Only visualizations marked **desktop-ready** are used here, because they keep their background transparent. See the {doc}`gallery <visualizations/index>`: `bars`, `aurora`, `pulse-ring`, `wax-lamp`, `mandala` and 12 more. Others only appear if you set `allow_opaque_presets = true`, and then they paint an opaque rectangle.
 
 ## Placement
 
@@ -48,7 +48,7 @@ width = "25%"
 height = "25%"
 margin = [24, 24, 0, 0]
 opacity = 0.9
-preset = "halo-ring"      # pin one visualization instead of following the playlist
+preset = "pulse-ring"      # pin one visualization instead of following the playlist
 ```
 
 ### Layers

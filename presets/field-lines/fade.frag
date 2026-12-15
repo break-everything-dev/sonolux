@@ -1,7 +1,7 @@
-// Magnetosphere trails: exponential fade. The time constant follows the
+// Field lines trails: exponential fade. The time constant follows the
 // music-time rate: long and lingering in calm passages, crisper when the
 // music races.
-#include "magneto.glsl"
+#include "field.glsl"
 
 void main() {
     vec4 prev = texelFetch(trail, ivec2(gl_FragCoord.xy), 0);

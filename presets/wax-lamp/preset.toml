@@ -1,13 +1,13 @@
-id = "lava-lamp"
-name = "Lava Lamp"
-description = "A glossy lava lamp, in honour of GLava. The bass heats the wax so blobs rise, stretch and merge; the mids make them wobble."
+id = "wax-lamp"
+name = "Wax Lamp"
+description = "A glossy wax lamp, in honour of GLava. The bass heats the wax so blobs rise, stretch and merge; the mids make them wobble."
 category = "modern"
 tags = ["retro", "calm", "cosy", "desktop"]
 transparent = true
 cost = "low"
 
 [defaults]
-palette = "lava"
+palette = "molten"
 bloom = 0.6
 vignette = 0.35
 grain = 0.02

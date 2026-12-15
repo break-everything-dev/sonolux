@@ -48,11 +48,11 @@ Lower `silence_timeout` if you want the desktop to go quiet sooner. Raising `idl
 ### 4. Choose lighter visualizations
 
 * **Smaller layer.** A desktop strip of `height = "20%"` has a fraction of the pixels of a full screen. See {doc}`desktop-mode`.
-* **Pick by cost.** The 14 *low*-cost visualizations that are also desktop-ready are `bars`, `circle`, `graph`, `halo-ring`, `hyperspace`, `lava-lamp`, `mandala`, `mirror-bars`, `phosphor`, `polygon-shards`, `radial`, `ridgeline`, `waterfall` and `wave`:
+* **Pick by cost.** The 14 *low*-cost visualizations that are also desktop-ready are `bars`, `circle`, `graph`, `pulse-ring`, `hyperspace`, `wax-lamp`, `mandala`, `mirror-bars`, `phosphor`, `polygon-shards`, `radial`, `ridgeline`, `waterfall` and `wave`:
 
   ```toml
   [playlist]
-  presets = ["bars", "halo-ring", "mandala", "lava-lamp", "wave"]
+  presets = ["bars", "pulse-ring", "mandala", "wax-lamp", "wave"]
   ```
 
 * **Exclude the heavy ones.** The most demanding are the `high` ones, mostly simulations and ray marching. Keep them out of your rotation on modest hardware:

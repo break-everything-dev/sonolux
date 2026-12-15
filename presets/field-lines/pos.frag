@@ -1,6 +1,6 @@
-// Magnetosphere position step and respawning (life in w; negative = just
+// Field-lines position step and respawning (life in w; negative = just
 // respawned, so the renderer skips one streak).
-#include "magneto.glsl"
+#include "field.glsl"
 
 void main() {
     int i = magIndex(gl_FragCoord.xy);

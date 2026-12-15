@@ -24,11 +24,11 @@ Id: `synthwave`. Default for `retro-plasma`, `synthwave-horizon`.
 
 Id: `ocean`. Default for `graph`, `ripples`.
 
-## Lava
+## Molten
 
-<div class="sx-palette" role="img" aria-label="Lava gradient" style="background: linear-gradient(90deg, #0a0000, #3d0000, #8b0a00, #e63900, #ff8c00, #ffd166, #fff6d5)"></div>
+<div class="sx-palette" role="img" aria-label="Molten gradient" style="background: linear-gradient(90deg, #0a0000, #3d0000, #8b0a00, #e63900, #ff8c00, #ffd166, #fff6d5)"></div>
 
-Id: `lava`. Default for `lava-lamp`.
+Id: `molten`. Default for `wax-lamp`.
 
 ## Glacier
 
@@ -60,11 +60,11 @@ Id: `spectrum`. Default for `kaleido-feedback`, `radial`, `stained-glass`.
 
 Id: `pastel`. Default for `mandala`, `silk`.
 
-## Cyberpunk
+## Neon Noir
 
-<div class="sx-palette" role="img" aria-label="Cyberpunk gradient" style="background: linear-gradient(90deg, #07080d 0.0%, #1b1f3b 20.0%, #00f0ff 50.0%, #ff003c 78.0%, #fcee0a 100.0%)"></div>
+<div class="sx-palette" role="img" aria-label="Neon Noir gradient" style="background: linear-gradient(90deg, #07080d 0.0%, #1b1f3b 20.0%, #00f0ff 50.0%, #ff003c 78.0%, #fcee0a 100.0%)"></div>
 
-Id: `cyberpunk`. Default for `halo-ring`, `liquid-chrome`, `warp-bloom`, `wormhole`.
+Id: `neon-noir`. Default for `liquid-chrome`, `pulse-ring`, `warp-bloom`, `wormhole`.
 
 ## Magma
 
@@ -94,7 +94,7 @@ Id: `nebula`. Default for `nebula-drift`.
 
 <div class="sx-palette" role="img" aria-label="Miami Nights gradient" style="background: linear-gradient(90deg, #0a0f2c 0.0%, #1d2671 25.0%, #00e5ff 55.0%, #ff2fb9 80.0%, #ffe3f6 100.0%)"></div>
 
-Id: `miami`. Default for `bars`, `magnetosphere`, `mirror-bars`, `neon-skyline`.
+Id: `miami`. Default for `bars`, `field-lines`, `mirror-bars`, `neon-skyline`.
 
 ## Monochrome
 
@@ -114,11 +114,11 @@ Id: `ember`. Default for `ferrofluid`, `spiral-smoke`.
 
 Id: `bioluminescence`. Default for `phosphor`, `reaction-diffusion`.
 
-## Hubble
+## Deep Field
 
-<div class="sx-palette" role="img" aria-label="Hubble gradient" style="background: linear-gradient(90deg, #010307 0.0%, #03121b 12.0%, #08384a 30.0%, #0f7a84 48.0%, #58c4b4 64.0%, #f29b38 84.0%, #ffeccb 100.0%)"></div>
+<div class="sx-palette" role="img" aria-label="Deep Field gradient" style="background: linear-gradient(90deg, #010307 0.0%, #03121b 12.0%, #08384a 30.0%, #0f7a84 48.0%, #58c4b4 64.0%, #f29b38 84.0%, #ffeccb 100.0%)"></div>
 
-Id: `hubble`.
+Id: `deep-field`.
 
 ## Starlight
 

@@ -1,7 +1,7 @@
-// Lava-lamp wax simulation, one texel per blob: (x, y, vy, temperature).
+// Wax-lamp wax simulation, one texel per blob: (x, y, vy, temperature).
 // Wax warms near the bulb at the bottom (faster with the bass), becomes
 // buoyant and rises, cools near the top and sinks again: the classic cycle.
-#include "lava.glsl"
+#include "lamp.glsl"
 
 void main() {
     int i = int(gl_FragCoord.x);

@@ -2,7 +2,7 @@
 
 *Sonolux, from Latin* sonus *"sound" +* lux *"light": sound made light.*
 
-<img class="sx-hero" src="_static/hero.webp" width="1280" height="360" alt="Eight Sonolux visualizations side by side: aurora, halo ring, galaxy, synthwave horizon, neon skyline, lava lamp, mandala and cymatics">
+<img class="sx-hero" src="_static/hero.webp" width="1280" height="360" alt="Eight Sonolux visualizations side by side: aurora, pulse ring, galaxy, synthwave horizon, neon skyline, wax lamp, mandala and cymatics">
 
 Sonolux turns the music you play into light. Put it on your desktop as a transparent layer behind your windows (it never steals a click), open it full screen for a party or a movie night, or leave it in a window while you work. It runs on X11 and Wayland, on KDE Plasma and GNOME, and it is meant to sip resources, not gulp them.
 

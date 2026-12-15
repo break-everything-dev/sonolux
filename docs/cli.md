@@ -56,7 +56,7 @@ Ids are listed by `sonolux list presets`. The {doc}`gallery <visualizations/inde
 
 ```console
 $ sonolux param --list             # what can I change? ranges, defaults and current values
-desktop: lava-lamp
+desktop: wax-lamp
 PARAM    RANGE       DEFAULT  NOW   DESCRIPTION
 heat     0.3..2.5    1        1     How strongly the music heats the wax (how lively the blobs are)
 blobs    3..14       9        9     Number of wax blobs
@@ -174,7 +174,7 @@ Renders visualizations to PNG, GIF, MP4 or WebM from an audio file, with no disp
 ```console
 $ sonolux render --preset bars --audio song.wav --start 33 --out bars.png
 $ sonolux render --preset aurora --audio song.flac --start 20 --duration 8 --out aurora.mp4
-$ sonolux render --preset aurora,halo-ring --duration 3 --fps 12 --size 480x270 --out clip.gif
+$ sonolux render --preset aurora,pulse-ring --duration 3 --fps 12 --size 480x270 --out clip.gif
 $ sonolux render --preset aurora --times 4,14,25.5 --out frames/      # stills at these seconds
 $ sonolux render --all --times 4,14 --size 480x270 --out strips/      # every visualization
 $ sonolux render --preset bars --transparent --out transparent.png    # keep the alpha channel
@@ -183,7 +183,7 @@ $ sonolux render --preset bars --palette ocean --param bars=24 --out blue.png
 $ sonolux render --thumbnails                                          # the gallery thumbnails
 ```
 
-Without `--audio` it uses the built-in synthetic test song. With several presets and a file name, the preset id is added (`clip-aurora.gif`, `clip-halo-ring.gif`); put `{preset}` in the name to choose where. Videos include the audio. Defaults: `--size 960x540`, `--fps 30`, and a 1.5 s `--warmup` before still frames so trails and simulations settle.
+Without `--audio` it uses the built-in synthetic test song. With several presets and a file name, the preset id is added (`clip-aurora.gif`, `clip-pulse-ring.gif`); put `{preset}` in the name to choose where. Videos include the audio. Defaults: `--size 960x540`, `--fps 30`, and a 1.5 s `--warmup` before still frames so trails and simulations settle.
 
 ## Setup commands
 

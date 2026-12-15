@@ -50,7 +50,7 @@ impl Logger {
         else {
             return;
         };
-        for px in canvas.chunks_exact_mut(4) {
+        for px in canvas.as_chunks_mut::<4>().0.iter_mut() {
             px.copy_from_slice(&self.color.to_le_bytes());
         }
         let surface = self.window.wl_surface();

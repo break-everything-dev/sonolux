@@ -378,7 +378,7 @@ const THUMB_JPEG_QUALITY: u8 = 88;
 /// Save a thumbnail as a 24-bit JPEG. Thumbnails are opaque; the renderer's
 /// premultiplied colour is exactly the image composited over black.
 fn save_jpeg(img: &RgbaImage, path: &Path) -> Result<()> {
-    let rgb: Vec<u8> = img.data.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let rgb: Vec<u8> = img.data.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
     let file = std::fs::File::create(path).with_context(|| format!("cannot write {}", path.display()))?;
     let mut out = std::io::BufWriter::new(file);
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, THUMB_JPEG_QUALITY)
@@ -668,7 +668,7 @@ mod tests {
     #[test]
     fn thumbnails_are_24_bit_jpeg() {
         let mut img = RgbaImage::new(64, 36);
-        for (i, px) in img.data.chunks_exact_mut(4).enumerate() {
+        for (i, px) in img.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             px.copy_from_slice(&[(i % 64 * 4) as u8, 90, 200, 255]);
         }
         let path = std::env::temp_dir().join(format!("sonolux-thumb-{}.jpg", std::process::id()));

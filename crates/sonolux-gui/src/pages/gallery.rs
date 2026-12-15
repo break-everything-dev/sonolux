@@ -298,13 +298,13 @@ impl SonoluxApp {
         let name = painter.layout(preset.name.clone(), font::label(), tokens.text, rect.width() - 28.0);
         painter.galley(pos2(text_left, name_y - name.size().y / 2.0), name, tokens.text);
         let meta_y = thumb.bottom() + 44.0;
-        painter.text(
-            pos2(text_left, meta_y),
-            Align2::LEFT_CENTER,
-            category_label(preset.category),
+        let category = painter.layout_no_wrap(
+            category_label(preset.category).to_owned(),
             font::caption(),
             tokens.text_dim,
         );
+        let category_right = text_left + category.size().x;
+        painter.galley(pos2(text_left, meta_y - category.size().y / 2.0), category, tokens.text_dim);
 
         // Badges, right-aligned on the meta line.
         let mut x = rect.right() - 14.0;
@@ -313,11 +313,20 @@ impl SonoluxApp {
         widgets::cost_dots(&mut dots_ui, tokens, preset.cost);
         x -= 34.0;
         if preset.transparent {
-            let label = "Desktop-ready";
-            let w = 98.0;
-            let b = Rect::from_min_max(pos2(x - w, meta_y - 10.0), pos2(x, meta_y + 10.0));
-            ui.painter().rect_filled(b, 10.0, fade(tokens.teal, if tokens.dark { 0.16 } else { 0.12 }));
-            ui.painter().text(b.center(), Align2::CENTER_CENTER, label, font::label_small(), tokens.teal);
+            // Narrow cards: a shorter badge, or none, rather than text on text.
+            let room = x - category_right - 10.0;
+            let badge = if room >= 98.0 {
+                Some(("Desktop-ready", 98.0))
+            } else if room >= 56.0 {
+                Some(("Desktop", 56.0))
+            } else {
+                None
+            };
+            if let Some((label, w)) = badge {
+                let b = Rect::from_min_max(pos2(x - w, meta_y - 10.0), pos2(x, meta_y + 10.0));
+                ui.painter().rect_filled(b, 10.0, fade(tokens.teal, if tokens.dark { 0.16 } else { 0.12 }));
+                ui.painter().text(b.center(), Align2::CENTER_CENTER, label, font::label_small(), tokens.teal);
+            }
         }
 
         // Full-screen button floats over the thumbnail on hover or focus.

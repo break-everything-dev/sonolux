@@ -266,19 +266,19 @@ impl SonoluxApp {
     /// applied with a reload when the drag ends.
     fn backdrop_slider(&mut self, ui: &mut Ui, tokens: &Tokens, name: &str) {
         let Ok(editor) = &self.config else { return };
-        let current = editor
-            .edited
-            .effective_instances()
-            .iter()
-            .find(|c| c.name == name)
-            .map_or(0.0, |c| c.backdrop);
+        let current =
+            editor.edited.effective_instances().iter().find(|c| c.name == name).map_or(0.0, |c| c.backdrop);
         let mut value = current;
         let mut save = false;
         ui.horizontal(|ui| {
             ui.label(RichText::new("Dark halo").font(font::body()).color(tokens.text_dim))
                 .on_hover_text("A soft shadow behind the visuals. Helps on light wallpapers.");
             let r = widgets::slider_row(ui, tokens, &mut value, 0.0..=1.0, 0.05, |v| {
-                if v <= 0.0 { "Off".to_owned() } else { format!("{:.0}%", v * 100.0) }
+                if v <= 0.0 {
+                    "Off".to_owned()
+                } else {
+                    format!("{:.0}%", v * 100.0)
+                }
             });
             save = r.drag_stopped() || (r.changed() && !r.dragged());
         });
@@ -411,14 +411,21 @@ impl SonoluxApp {
             let width = (ui.ctx().content_rect().width() - 120.0).clamp(380.0, 560.0);
             ui.set_width(width);
             ui.label(RichText::new("Add a desktop instance").font(font::heading()).color(tokens.text));
-            ui.label(
-                RichText::new("A transparent visualizer that sits on your desktop. Clicks go through it to whatever is behind.")
-                    .font(font::body())
-                    .color(tokens.text_dim),
-            );
-            ui.add_space(space::L);
-            let h = (ui.ctx().content_rect().height() - 260.0).max(180.0);
-            egui::ScrollArea::vertical().max_height(h).show(ui, |ui| {
+            // On a small window the intro goes, so the form gets the room.
+            let compact = ui.ctx().content_rect().height() < 560.0;
+            if !compact {
+                ui.label(
+                    RichText::new("A transparent visualizer that sits on your desktop. Clicks go through it to whatever is behind.")
+                        .font(font::body())
+                        .color(tokens.text_dim),
+                );
+            }
+            ui.add_space(if compact { space::S } else { space::L });
+            let h = (ui.ctx().content_rect().height() - if compact { 190.0 } else { 260.0 }).max(180.0);
+            egui::ScrollArea::vertical()
+                .max_height(h)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                .show(ui, |ui| {
                 // Keep the fields clear of the scroll bar.
                 ui.set_max_width(ui.available_width() - 18.0);
                 widgets::setting_row(ui, tokens, "Name", "Used by the sonolux command.", |ui| {

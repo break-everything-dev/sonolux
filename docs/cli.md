@@ -56,14 +56,15 @@ Ids are listed by `sonolux list presets`. The {doc}`gallery <visualizations/inde
 
 ```console
 $ sonolux param --list             # what can I change? ranges, defaults and current values
-desktop: aurora
-PARAM       RANGE    DEFAULT  NOW  DESCRIPTION
-speed       0.1..3   1        1.5  Animation speed
-scenery     true/false  true  true Draw the mountains
-$ sonolux param speed 1.5          # a parameter of the current visualization
-desktop: aurora speed=1.5 brightness=1 curtains=3 scenery=true
-$ sonolux param scenery false      # switches take true/false
-$ sonolux param tint '#ff8800'     # colours are hex
+desktop: wax-lamp
+PARAM    RANGE       DEFAULT  NOW   DESCRIPTION
+heat     0.3..2.5    1        1     How strongly the music heats the wax (how lively the blobs are)
+blobs    3..14       9        9     Number of wax blobs
+glitter  0..1        0.35     0.35  Glitter in the liquid that sparkles with the treble
+vessel   true/false  true     true  Show the lamp itself; off lets the wax float freely across the screen
+$ sonolux param heat 1.8           # a parameter of the current visualization
+$ sonolux param vessel false       # switches take true/false
+$ sonolux param tint '#ff8800'     # colour parameters take hex (in presets that have one)
 $ sonolux palette ocean            # colour palette: an id, preset | auto | accent, or '#ff8800'
 desktop: palette ocean
 $ sonolux opacity 0.5              # desktop layers only: 0 invisible .. 1 opaque

@@ -71,6 +71,18 @@ $ sonolux opacity 0.4
 $ sonolux opacity 0.8 -i corner     # only the instance called "corner"
 ```
 
+### Light wallpapers: the dark halo
+
+Most visualizations are made of light, which looks best on a dark background and washes out on a light wallpaper. Set `backdrop` (0 to 1, default 0 = off) on the instance to draw a soft dark halo behind the content:
+
+```toml
+[[instance]]
+name = "desktop"
+backdrop = 0.6
+```
+
+Only the shapes get a shadow; the rest of the strip stays fully transparent, and clicks still pass through. The control panel has a "Dark halo" slider on the Instances page (and in the add-instance dialog); `sonolux reload` applies a change to the config file. The cost is small (a few blurs of a 160-pixel-high image). Try it offline with `sonolux render --preset aurora --transparent --backdrop 0.6 --out a.png`.
+
 ### Click-through
 
 `click_through = true` (the default) makes the layer completely transparent to the mouse. Sonolux does this by giving the surface an **empty input region**, the same way on every platform, and it re-applies it when a window manager rebuilds its window frames. The development team checked it by injecting real clicks on several X11 window managers, sway and GNOME's Mutter; see {doc}`compatibility` for exactly what was tried and what was not.

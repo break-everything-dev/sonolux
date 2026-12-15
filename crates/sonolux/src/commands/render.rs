@@ -232,6 +232,7 @@ impl Job<'_> {
                 height: self.size.1,
                 opacity: 1.0,
                 transparent,
+                backdrop: self.args.backdrop,
             };
             self.renderer.render_frame_into(frame, &info, &mut self.image).map_err(|e| anyhow!("{e}"))?;
             if k > first_saved {

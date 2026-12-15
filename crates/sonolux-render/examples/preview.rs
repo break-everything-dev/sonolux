@@ -250,6 +250,7 @@ fn run() -> Result<()> {
                     height: h,
                     opacity: 1.0,
                     transparent: args.transparent,
+                    backdrop: 0.0,
                 };
                 off.render_frame_into(frame, &info, &mut image)?;
                 frames += 1;

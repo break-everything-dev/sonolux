@@ -556,8 +556,8 @@ impl AppHandler<AppEvent> for Glue {
             ctx.clear(); // no renderer (yet): a defined, empty frame
             return DrawResult::Idle;
         };
-        let (resting, paused, opacity) = match self.state.instance(&name) {
-            Some(i) => (i.is_resting(), i.paused || i.occluded, i.effective_opacity()),
+        let (resting, paused, opacity, backdrop) = match self.state.instance(&name) {
+            Some(i) => (i.is_resting(), i.paused || i.occluded, i.effective_opacity(), i.cfg.backdrop),
             None => {
                 ctx.clear();
                 return DrawResult::Idle;
@@ -583,6 +583,7 @@ impl AppHandler<AppEvent> for Glue {
                     height: size.height,
                     opacity,
                     transparent: surface.transparent,
+                    backdrop,
                 };
                 let result = surface.renderer.present(self.audio.frame(), &info, None);
                 if result.is_err() {
@@ -600,6 +601,7 @@ impl AppHandler<AppEvent> for Glue {
             inst.fps.frame(now);
         }
         let opacity = inst.effective_opacity();
+        let backdrop = inst.cfg.backdrop;
         let Some(surface) = self.surfaces.get_mut(&id) else { return DrawResult::Idle };
         let delta = surface.last_draw.map_or(1.0 / 60.0, |t| now.saturating_duration_since(t).as_secs_f32());
         surface.last_draw = Some(now);
@@ -612,6 +614,7 @@ impl AppHandler<AppEvent> for Glue {
             height: size.height,
             opacity,
             transparent: surface.transparent,
+            backdrop,
         };
         let result = surface.renderer.render(self.audio.frame(), &info, None);
         log_render_result(&name, &mut surface.render_errors, result, now);

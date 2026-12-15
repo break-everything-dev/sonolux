@@ -54,6 +54,8 @@ pub struct NewInstance {
     pub layer: Layer,
     /// Opacity 0..1.
     pub opacity: f32,
+    /// Dark halo behind the visuals, 0..1 (for light wallpapers).
+    pub backdrop: f32,
     /// Clicks pass through.
     pub click_through: bool,
     /// Save to the config so it starts with Sonolux.
@@ -78,6 +80,7 @@ impl NewInstance {
             height: 40.0,
             layer: Layer::Bottom,
             opacity: 1.0,
+            backdrop: 0.0,
             click_through: true,
             keep: true,
             error: None,
@@ -121,6 +124,7 @@ impl NewInstance {
             width,
             height,
             opacity: self.opacity,
+            backdrop: self.backdrop,
             click_through: self.click_through,
             autostart: true,
             ..InstanceConfig::default()
@@ -236,6 +240,9 @@ impl SonoluxApp {
                         egui::Label::new(RichText::new(detail).font(font::body()).color(tokens.text_dim))
                             .truncate(),
                     );
+                    if inst.mode == Mode::Desktop {
+                        self.backdrop_slider(ui, tokens, &inst.name);
+                    }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if widgets::small_icon_button(ui, tokens, Icon::Stop, "Stop this instance").clicked() {
@@ -253,6 +260,36 @@ impl SonoluxApp {
                 });
             });
         });
+    }
+
+    /// "Dark halo" slider for a desktop instance: saved in the config and
+    /// applied with a reload when the drag ends.
+    fn backdrop_slider(&mut self, ui: &mut Ui, tokens: &Tokens, name: &str) {
+        let Ok(editor) = &self.config else { return };
+        let current = editor
+            .edited
+            .effective_instances()
+            .iter()
+            .find(|c| c.name == name)
+            .map_or(0.0, |c| c.backdrop);
+        let mut value = current;
+        let mut save = false;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Dark halo").font(font::body()).color(tokens.text_dim))
+                .on_hover_text("A soft shadow behind the visuals. Helps on light wallpapers.");
+            let r = widgets::slider_row(ui, tokens, &mut value, 0.0..=1.0, 0.05, |v| {
+                if v <= 0.0 { "Off".to_owned() } else { format!("{:.0}%", v * 100.0) }
+            });
+            save = r.drag_stopped() || (r.changed() && !r.dragged());
+        });
+        if value != current {
+            if let Ok(editor) = &mut self.config {
+                editor.set_backdrop(name, value);
+            }
+        }
+        if save {
+            self.save_config(true);
+        }
     }
 
     fn saved_instances(&mut self, ui: &mut Ui, tokens: &Tokens, running: &[InstanceStatus]) {
@@ -435,6 +472,17 @@ impl SonoluxApp {
                 widgets::setting_row(ui, tokens, "Opacity", "", |ui| {
                     widgets::slider_row(ui, tokens, &mut form.opacity, 0.05..=1.0, 0.05, |v| format!("{:.0}%", v * 100.0));
                 });
+                widgets::setting_row(
+                    ui,
+                    tokens,
+                    "Dark halo",
+                    "A soft shadow behind the visuals. Helps on light wallpapers.",
+                    |ui| {
+                        widgets::slider_row(ui, tokens, &mut form.backdrop, 0.0..=1.0, 0.05, |v| {
+                            if v <= 0.0 { "Off".to_owned() } else { format!("{:.0}%", v * 100.0) }
+                        });
+                    },
+                );
                 widgets::setting_row(ui, tokens, "Let clicks through", "Recommended: the desktop stays usable.", |ui| {
                     widgets::toggle(ui, tokens, &mut form.click_through);
                 });

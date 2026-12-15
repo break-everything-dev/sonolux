@@ -701,6 +701,9 @@ pub struct InstanceConfig {
     pub margin: [i32; 4],
     /// Overall opacity 0..1 (desktop mode).
     pub opacity: f32,
+    /// Desktop mode: a soft dark halo drawn behind the visuals, 0..1 (0 = off).
+    /// It keeps additive glows readable on light wallpapers.
+    pub backdrop: f32,
     /// Let mouse clicks pass through to whatever is behind (desktop mode).
     pub click_through: bool,
     /// Allow presets without transparency support in desktop mode.
@@ -721,6 +724,7 @@ impl InstanceConfig {
             p.push(e);
         }
         p.float("opacity", self.opacity, UNIT);
+        p.float("backdrop", self.backdrop, UNIT);
         for (key, dim) in [("width", self.width), ("height", self.height)] {
             match dim {
                 Dimension::Percent(v) => {
@@ -759,6 +763,7 @@ impl Default for InstanceConfig {
             height: Dimension::Percent(35.0),
             margin: [0, 0, 0, 0],
             opacity: 1.0,
+            backdrop: 0.0,
             click_through: true,
             allow_opaque_presets: false,
             x11_window_type: X11WindowType::Auto,
@@ -902,6 +907,9 @@ mod tests {
         }
         for text in [
             "[[instance]]\nopacity = nan",
+            "[[instance]]\nbackdrop = nan",
+            "[[instance]]\nbackdrop = 1.5",
+            "[[instance]]\nbackdrop = -0.1",
             "[[instance]]\nheight = \"nan%\"",
             "[[instance]]\nmargin = [0, 0, 99999, 0]",
             "[[instance]]\nwidth = 99999",
@@ -942,6 +950,15 @@ mod tests {
                     silence_timeout = 0\npalette = \"#ff8800\"\n[playlist]\nduration_secs = 86400\n\
                     [[instance]]\nname = \"x\"\nmargin = [-10000, 10000, 0, 0]\nheight = \"100%\"\n";
         Config::from_toml(text).unwrap();
+    }
+
+    #[test]
+    fn backdrop_is_opt_in_and_validated() {
+        assert_eq!(InstanceConfig::default().backdrop, 0.0);
+        let cfg = Config::from_toml("[[instance]]\nname = \"x\"\nbackdrop = 0.6").unwrap();
+        assert_eq!(cfg.instances[0].backdrop, 0.6);
+        let err = Config::from_toml("[[instance]]\nbackdrop = 2").unwrap_err().to_string();
+        assert!(err.contains("backdrop"), "{err}");
     }
 
     #[test]

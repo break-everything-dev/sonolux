@@ -177,6 +177,7 @@ $ sonolux render --preset aurora,halo-ring --duration 3 --fps 12 --size 480x270 
 $ sonolux render --preset aurora --times 4,14,25.5 --out frames/      # stills at these seconds
 $ sonolux render --all --times 4,14 --size 480x270 --out strips/      # every visualization
 $ sonolux render --preset bars --transparent --out transparent.png    # keep the alpha channel
+$ sonolux render --preset aurora --transparent --backdrop 0.6 --out halo.png    # with the desktop dark halo
 $ sonolux render --preset bars --palette ocean --param bars=24 --out blue.png
 $ sonolux render --thumbnails                                          # the gallery thumbnails
 ```

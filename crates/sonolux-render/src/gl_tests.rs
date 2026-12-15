@@ -152,7 +152,15 @@ fn synth_frame(i: u32) -> AudioFrame {
 }
 
 fn info(i: u32, transparent: bool) -> FrameInfo {
-    FrameInfo { time: f64::from(i) / 60.0, delta: 1.0 / 60.0, width: 0, height: 0, opacity: 1.0, transparent }
+    FrameInfo {
+        time: f64::from(i) / 60.0,
+        delta: 1.0 / 60.0,
+        width: 0,
+        height: 0,
+        opacity: 1.0,
+        transparent,
+        backdrop: 0.0,
+    }
 }
 
 /// Render frames `from..to` and return the last image.
@@ -202,6 +210,29 @@ fn every_builtin_preset_compiles_and_renders() {
         }
         save_debug(&img, &format!("preset-{id}"));
     }
+}
+
+#[test]
+fn backdrop_adds_a_premultiplied_dark_halo() {
+    let Some(mut off) = offline(builtin()) else { return };
+    off.resize(192, 108).unwrap();
+    off.renderer().set_preset("mandala", Transition::Cut).unwrap();
+    let plain = run(&mut off, 0, 10, true);
+    let mut with = plain.clone();
+    for i in 10..11 {
+        let info = FrameInfo { backdrop: 0.8, ..info(i, true) };
+        with = off.render_frame(&synth_frame(i), &info).unwrap();
+    }
+    let covered = |img: &RgbaImage| img.data.chunks_exact(4).filter(|p| p[3] > 8).count();
+    assert!(covered(&with) > covered(&plain) * 3 / 2, "the halo should add dark, translucent area");
+    assert!(
+        with.data.chunks_exact(4).all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]),
+        "not premultiplied"
+    );
+    // Opaque surfaces ignore it.
+    let opaque = FrameInfo { backdrop: 0.8, ..info(12, false) };
+    let img = off.render_frame(&synth_frame(12), &opaque).unwrap();
+    assert!(img.data.chunks_exact(4).all(|p| p[3] == 255));
 }
 
 #[test]

@@ -130,6 +130,22 @@ impl ConfigEditor {
         self.edited.instances.push(instance);
     }
 
+    /// Set an instance's `backdrop` (see [`InstanceConfig::backdrop`]),
+    /// writing out the implicit default instance first if need be. Returns
+    /// `false` when no instance has that name.
+    pub fn set_backdrop(&mut self, name: &str, backdrop: f32) -> bool {
+        if self.edited.instances.is_empty() {
+            self.edited.instances = self.edited.effective_instances();
+        }
+        match self.edited.instances.iter_mut().find(|i| i.name == name) {
+            Some(instance) => {
+                instance.backdrop = backdrop.clamp(0.0, 1.0);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Remove an instance from the config.
     pub fn remove_instance(&mut self, name: &str) {
         if self.edited.instances.is_empty() {
@@ -570,6 +586,21 @@ speed = 1.5
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("x11_window_type"), "defaults are not spelled out: {text}");
         assert!(text.contains("anchor = \"top\""), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backdrop_of_the_implicit_default_instance_is_saved() {
+        let dir = std::env::temp_dir().join(format!("sonolux-gui-backdrop-{}", std::process::id()));
+        let path = dir.join("config.toml");
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut editor = ConfigEditor::load(&path).unwrap();
+        assert!(!editor.set_backdrop("nope", 0.5));
+        assert!(editor.set_backdrop("desktop", 0.5));
+        editor.save().unwrap();
+        let cfg = Config::load(&path).unwrap();
+        assert_eq!(cfg.instances.len(), 1);
+        assert_eq!(cfg.instances[0].backdrop, 0.5);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

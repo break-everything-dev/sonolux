@@ -102,6 +102,9 @@ height = "35%"
 # Margins in pixels: [top, right, bottom, left].
 margin = [0, 0, 0, 0]
 opacity = 1.0
+# Soft dark halo behind the visuals, 0 (off) to 1. Helps glowing
+# visualizations stay readable on a light wallpaper.
+backdrop = 0.0
 # Let clicks pass through to the desktop and windows behind.
 click_through = true
 # Also rotate through opaque visualizations on the desktop.

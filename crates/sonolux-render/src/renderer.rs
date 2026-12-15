@@ -77,12 +77,15 @@ pub struct FrameInfo {
     /// The surface is transparent (desktop overlay): output alpha is
     /// meaningful and premultiplied. When false the output is opaque.
     pub transparent: bool,
+    /// Strength 0..1 of a soft dark halo drawn behind the content on
+    /// transparent surfaces (keeps glow readable on light wallpapers). 0 = off.
+    pub backdrop: f32,
 }
 
 impl FrameInfo {
     /// Convenience constructor: opaque, full opacity.
     pub fn new(time: f64, delta: f32, width: u32, height: u32) -> Self {
-        Self { time, delta, width, height, opacity: 1.0, transparent: false }
+        Self { time, delta, width, height, opacity: 1.0, transparent: false, backdrop: 0.0 }
     }
 }
 
@@ -410,7 +413,12 @@ impl Renderer {
             }
             None => SceneRef::of(current.output()),
         };
-        let params = CompositeParams { post, opacity: info.opacity, transparent: info.transparent };
+        let params = CompositeParams {
+            post,
+            opacity: info.opacity,
+            transparent: info.transparent,
+            backdrop: info.backdrop,
+        };
         let result = self.post.composite(gl, scene, &params, target, (info.width, info.height));
         self.osd.draw(gl, delta, (info.width, info.height), info.opacity);
         self.last_post = result.is_ok().then_some(post);
@@ -442,7 +450,7 @@ impl Renderer {
     /// opacity) into `target`, scaled to `info`'s size: no preset pass runs,
     /// so feedback and simulation buffers, preset time, the audio history
     /// and transitions stay exactly where they were. Only `info.width`,
-    /// `info.height`, `info.opacity` and `info.transparent` are used.
+    /// `info.height`, `info.opacity`, `info.transparent` and `info.backdrop` are used.
     ///
     /// When there is no such frame yet (a new renderer, or a preset
     /// activated since the last frame), this renders one frame from `audio`
@@ -469,7 +477,12 @@ impl Renderer {
             _ => SceneRef::of(current.output()),
         };
         let out = (info.width, info.height);
-        let params = CompositeParams { post, opacity: info.opacity, transparent: info.transparent };
+        let params = CompositeParams {
+            post,
+            opacity: info.opacity,
+            transparent: info.transparent,
+            backdrop: info.backdrop,
+        };
         // SAFETY: crate-wide GL contract (see gl_util).
         unsafe { gl.bind_vertex_array(Some(self.vao)) };
         let result = self.post.recomposite(gl, scene, &params, target, out);

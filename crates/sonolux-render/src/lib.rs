@@ -14,7 +14,7 @@
 //! let library = Arc::new(PresetLibrary::builtin());
 //! let mut r = Renderer::new(gl, library, RenderSettings::default())?;
 //! r.set_preset("bars", Transition::Cut)?;
-//! let info = FrameInfo { time: 0.0, delta: 1.0 / 60.0, width: 1920, height: 400, opacity: 1.0, transparent: true };
+//! let info = FrameInfo { time: 0.0, delta: 1.0 / 60.0, width: 1920, height: 400, opacity: 1.0, transparent: true, backdrop: 0.0 };
 //! r.render(&AudioFrame::silent(), &info, None)?;
 //! r.destroy();
 //! # Ok(()) }

@@ -95,6 +95,7 @@ fn main() -> Result<()> {
         height: size.1,
         opacity: 1.0,
         transparent,
+        backdrop: 0.0,
     };
     // Warm up (shader compilation, first allocations).
     for i in 0..30 {

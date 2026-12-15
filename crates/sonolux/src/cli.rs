@@ -455,6 +455,10 @@ pub struct RenderArgs {
     /// Render as a transparent desktop layer (keeps alpha in PNG output).
     #[arg(long)]
     pub transparent: bool,
+    /// With --transparent: a soft dark halo behind the content, 0 (off) to 1,
+    /// as the desktop `backdrop` setting does.
+    #[arg(long, value_name = "0..1", default_value_t = 0.0, value_parser = parse_unit_interval, requires = "transparent")]
+    pub backdrop: f32,
     /// Output path: a directory, a .png, or a .mp4/.webm/.gif video.
     #[arg(long, value_name = "PATH", required_unless_present = "thumbnails")]
     pub out: Option<PathBuf>,

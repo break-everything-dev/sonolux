@@ -8,6 +8,10 @@
 //! output. For transparent surfaces alpha is raised wherever bloom adds
 //! light, so glow stays visible over any wallpaper and the output is always
 //! a valid premultiplied colour (rgb <= alpha).
+//!
+//! The optional **backdrop** (transparent surfaces only) blurs the scene's
+//! coverage at a small fixed resolution and composites a dark, soft halo
+//! *under* the content, so additive glow stays readable on light wallpapers.
 
 use glow::HasContext;
 
@@ -83,6 +87,47 @@ void main() {
 }
 ";
 
+/// Height of the backdrop's low-resolution coverage buffer (never more than
+/// half the output). A fixed size keeps the halo's look and cost independent
+/// of the output resolution.
+const HALO_HEIGHT: u32 = 160;
+
+/// Scene coverage (how much of the pixel the content occupies) into the
+/// small halo buffer. `uStep` is the source-texel step between the 4x4 taps
+/// that average the block of source pixels behind each halo pixel.
+const COVER_FS: &str = "#version 330 core
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uSrc;
+uniform vec2 uStep;
+void main() {
+    float sum = 0.0;
+    for (int y = 0; y < 4; y++) {
+        for (int x = 0; x < 4; x++) {
+            vec4 s = texture(uSrc, vUv + uStep * (vec2(float(x), float(y)) - 1.5));
+            sum += clamp(max(s.a, max(s.r, max(s.g, s.b))), 0.0, 1.0);
+        }
+    }
+    fragColor = vec4(vec3(sum * (1.0 / 16.0)), 1.0);
+}
+";
+
+/// Separable 9-tap Gaussian (sigma 2 texels).
+const HALO_BLUR_FS: &str = "#version 330 core
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uSrc;
+uniform vec2 uStep; // one texel along the blur direction
+void main() {
+    const float w[5] = float[5](0.2042, 0.1802, 0.1238, 0.0663, 0.0276);
+    float s = texture(uSrc, vUv).r * w[0];
+    for (int i = 1; i < 5; i++) {
+        s += (texture(uSrc, vUv + uStep * float(i)).r + texture(uSrc, vUv - uStep * float(i)).r) * w[i];
+    }
+    fragColor = vec4(vec3(s), 1.0);
+}
+";
+
 const MIX_FS: &str = "#version 330 core
 in vec2 vUv;
 out vec4 fragColor;
@@ -139,6 +184,8 @@ in vec2 vUv;
 out vec4 fragColor;
 uniform sampler2D uScene;
 uniform sampler2D uBloomTex;
+uniform sampler2D uHalo;
+uniform float uBackdrop;
 uniform float uBloom;
 uniform float uOpacity;
 uniform float uTransparent;
@@ -200,6 +247,14 @@ void main() {
     }
     light = rolloff(light);
     float a = uTransparent > 0.5 ? clamp(max(s.a, max3(light)), 0.0, 1.0) : 1.0;
+    // Backdrop: a soft black shadow under the content. Premultiplied over:
+    // black adds no colour, only alpha, so rgb <= alpha still holds.
+    float total = a;
+    if (uTransparent > 0.5 && uBackdrop > 0.0) {
+        float cover = texture(uHalo, uv).r;
+        float shade = (1.0 - exp(-cover * (3.0 + 9.0 * uBackdrop))) * (0.25 + 0.65 * uBackdrop);
+        total = a + (1.0 - a) * shade;
+    }
 
     float n1 = hash(gl_FragCoord.xy, uFrameNo);
     float n2 = hash(gl_FragCoord.xy + 4099.0, uFrameNo);
@@ -211,7 +266,7 @@ void main() {
     // Triangular dither hides 8-bit banding in soft glows.
     light += (n1 + n2 - 1.0) / 255.0 * step(1.0 / 255.0, a);
     light = clamp(light, 0.0, a);
-    fragColor = vec4(light, a) * uOpacity;
+    fragColor = vec4(light, total) * uOpacity;
 }
 ";
 
@@ -221,6 +276,8 @@ pub(crate) struct CompositeParams {
     pub post: PostValues,
     pub opacity: f32,
     pub transparent: bool,
+    /// Dark halo strength 0..1 (transparent surfaces only).
+    pub backdrop: f32,
 }
 
 #[derive(Debug)]
@@ -255,8 +312,13 @@ pub(crate) struct Post {
     up: Program,
     mix: Program,
     composite: Program,
+    halo_cover: Program,
+    halo_blur: Program,
     levels: Vec<RenderTarget>,
     levels_for: (u32, u32),
+    /// Backdrop ping-pong buffers (the blurred coverage ends in the first).
+    halo: Vec<RenderTarget>,
+    halo_for: (u32, u32),
     mix_target: Option<RenderTarget>,
     frame: u32,
 }
@@ -307,8 +369,13 @@ impl Post {
                 "uChroma",
                 "uFrameNo",
                 "uOutSize",
+                "uBackdrop",
             ],
         )?;
+        let halo_cover = Program::new(gl, "backdrop-cover", COVER_FS, &["uSrc", "uStep"])?;
+        let halo_blur = Program::new(gl, "backdrop-blur", HALO_BLUR_FS, &["uSrc", "uStep"])?;
+        sampler(&halo_cover, "uSrc", 0);
+        sampler(&halo_blur, "uSrc", 0);
         for p in [&prefilter, &down, &up] {
             sampler(p, "uSrc", 0);
         }
@@ -316,14 +383,19 @@ impl Post {
         sampler(&mix, "uTo", 1);
         sampler(&composite, "uScene", 0);
         sampler(&composite, "uBloomTex", 1);
+        sampler(&composite, "uHalo", 2);
         Ok(Self {
             prefilter,
             down,
             up,
             mix,
             composite,
+            halo_cover,
+            halo_blur,
             levels: Vec::new(),
             levels_for: (0, 0),
+            halo: Vec::new(),
+            halo_for: (0, 0),
             mix_target: None,
             frame: 0,
         })
@@ -410,6 +482,12 @@ impl Post {
             self.ensure_levels(gl, scene.size)?;
             self.run_bloom(gl, scene);
         }
+        let backdrop = if params.transparent { params.backdrop.clamp(0.0, 1.0) } else { 0.0 };
+        let halo = backdrop > 0.0;
+        if halo {
+            self.ensure_halo(gl, scene.size)?;
+            self.run_halo(gl, scene);
+        }
         // SAFETY: crate-wide GL contract (see gl_util).
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, out);
@@ -418,6 +496,7 @@ impl Post {
         apply_blend(gl, Blend::None);
         bind_texture_unit(gl, 0, Some(scene.tex));
         bind_texture_unit(gl, 1, if bloom { self.levels.first().map(|l| l.tex) } else { None });
+        bind_texture_unit(gl, 2, if halo { self.halo.first().map(|l| l.tex) } else { None });
         let c = &self.composite;
         let pv = &params.post;
         // SAFETY: crate-wide GL contract (see gl_util).
@@ -435,9 +514,11 @@ impl Post {
             gl.uniform_1_f32(c.loc(6), pv.chromatic_aberration);
             gl.uniform_1_f32(c.loc(7), (self.frame % 65_536) as f32);
             gl.uniform_2_f32(c.loc(8), out_size.0 as f32, out_size.1 as f32);
+            gl.uniform_1_f32(c.loc(9), if self.halo.is_empty() { 0.0 } else { backdrop });
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
             gl.use_program(None);
         }
+        bind_texture_unit(gl, 2, None);
         bind_texture_unit(gl, 1, None);
         bind_texture_unit(gl, 0, None);
         Ok(())
@@ -497,6 +578,54 @@ impl Post {
         bind_texture_unit(gl, 0, None);
     }
 
+    fn ensure_halo(&mut self, gl: &glow::Context, scene: (u32, u32)) -> Result<(), RenderError> {
+        if self.halo_for == scene && !self.halo.is_empty() {
+            return Ok(());
+        }
+        self.delete_halo(gl);
+        let h = HALO_HEIGHT.min((scene.1 / 2).max(1));
+        let w = ((u64::from(scene.0) * u64::from(h)) / u64::from(scene.1.max(1))).max(1) as u32;
+        for _ in 0..2 {
+            self.halo.push(RenderTarget::new(gl, w, h, SCENE_FORMAT, Sampling::LINEAR_CLAMP)?);
+        }
+        self.halo_for = scene;
+        Ok(())
+    }
+
+    /// Scene coverage -> small buffer -> two Gaussian blurs (H, V, H, V).
+    /// The result is in `self.halo[0]`.
+    fn run_halo(&self, gl: &glow::Context, scene: SceneRef) {
+        let [a, b] = self.halo.as_slice() else { return };
+        apply_blend(gl, Blend::None);
+        let pass = |p: &Program, dst: &RenderTarget, src: glow::Texture, step: (f32, f32)| {
+            dst.bind(gl);
+            bind_texture_unit(gl, 0, Some(src));
+            // SAFETY: crate-wide GL contract (see gl_util).
+            unsafe {
+                gl.use_program(Some(p.program));
+                gl.uniform_2_f32(p.loc(1), step.0, step.1);
+                gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            }
+        };
+        // The 4x4 taps spread over the block of source pixels behind one halo pixel.
+        let block = (scene.size.0 as f32 / a.width as f32, scene.size.1 as f32 / a.height as f32);
+        let step = (block.0 / 4.0 / scene.size.0 as f32, block.1 / 4.0 / scene.size.1 as f32);
+        pass(&self.halo_cover, a, scene.tex, step);
+        let (tx, ty) = (1.0 / a.width as f32, 1.0 / a.height as f32);
+        for _ in 0..2 {
+            pass(&self.halo_blur, b, a.tex, (tx, 0.0));
+            pass(&self.halo_blur, a, b.tex, (0.0, ty));
+        }
+        bind_texture_unit(gl, 0, None);
+    }
+
+    fn delete_halo(&mut self, gl: &glow::Context) {
+        for t in self.halo.drain(..) {
+            t.delete(gl);
+        }
+        self.halo_for = (0, 0);
+    }
+
     fn delete_levels(&mut self, gl: &glow::Context) {
         for l in self.levels.drain(..) {
             l.delete(gl);
@@ -506,8 +635,17 @@ impl Post {
 
     pub fn destroy(&mut self, gl: &glow::Context) {
         self.delete_levels(gl);
+        self.delete_halo(gl);
         self.release_mix_target(gl);
-        for p in [&self.prefilter, &self.down, &self.up, &self.mix, &self.composite] {
+        for p in [
+            &self.prefilter,
+            &self.down,
+            &self.up,
+            &self.mix,
+            &self.composite,
+            &self.halo_cover,
+            &self.halo_blur,
+        ] {
             // SAFETY: crate-wide GL contract (see gl_util).
             unsafe { gl.delete_program(p.program) };
         }

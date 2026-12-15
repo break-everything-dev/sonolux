@@ -6,7 +6,7 @@ A visualizer should never make your computer feel slow. Sonolux is built to be t
 
 * **Silent or paused: close to nothing.** When the music stops, Sonolux fades out and stops drawing; it only wakes a few times a second to check whether sound is back. A paused instance draws nothing at all. On sway the idle daemon used about one CPU tick in ten seconds.
 * **Playing: it depends on your GPU, your screen and the visualization.** Every visualization is a set of GLSL shaders, and the `cost` label (low, medium, high) in the {doc}`gallery <visualizations/index>` says how demanding each one is.
-* **What was not measured.** All development testing ran on a machine **without a GPU**, using Mesa's software renderer (llvmpipe), which is far slower than any real graphics card. We therefore have no frame-time or power numbers from real hardware yet, and the memory figure we saw (about 105 MB) is dominated by the software renderer and is not representative of GPU drivers. If you measure it on your system, we would love to know.
+* **What was not measured.** All development testing ran on a machine **without a GPU**, using Mesa's software renderer (llvmpipe), which is far slower than any real graphics card. We therefore have no frame-time or power numbers from real hardware yet, and the memory figure we saw (about 125 MB) is dominated by the software renderer (about 105 MB of it); without OpenGL the daemon itself uses about 17 MB. It is not representative of GPU drivers. If you measure it on your system, we would love to know.
 
 ## The four dials
 
@@ -65,7 +65,7 @@ Lower `silence_timeout` if you want the desktop to go quiet sooner. Raising `idl
 ## Other things that help
 
 * **Pause when you are busy.** `sonolux pause` (bind it to a key, see {doc}`background`) draws nothing at all. On X11, `pause_on_fullscreen_app = true` (the default) pauses desktop layers whenever a full-screen game or video is focused.
-* **Latency.** `audio.latency_ms` is 15 by default. A larger number wakes the audio thread less often.
+* **Latency.** `audio.latency_ms` is 15 by default, which PipeWire rounds down to a 10.7 ms period (about 93 wakeups a second, and it can make the whole audio system wake more often). `latency_ms = 22` halves that and `43` quarters it, at the price of a slightly steppier display.
 * **Post-processing.** Bloom, grain and chromatic aberration are extra work on every frame. `bloom = 0` in `[render.post]` removes the glow.
 * **Many monitors, many layers.** Each monitor with a layer is another surface to draw. Restrict an instance to one monitor with `output = "DP-1"`.
 * **Software rendering?** If `sonolux doctor` says `llvmpipe`, you have no GPU driver for OpenGL: install your GPU's Mesa or proprietary driver. Until then use `fps = 20`, `render_scale = 0.4` and the low-cost visualizations.

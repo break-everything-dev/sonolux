@@ -3,8 +3,8 @@
 # protocol level (WAYLAND_DEBUG): layer surface on the right output and layer,
 # configure received and acked, empty input region, no keyboard, frame
 # callback pacing; plus window and full-screen toplevels with server-side
-# decorations. Pointer input cannot be injected into KWin from an ordinary
-# client (fake-input is restricted), so click-through is not exercised here.
+# decorations. Click-through with real pointer input is verified separately
+# by scripts/verify-kwin-input.sh (KWin nested in Xvfb, clicks via xdotool).
 #
 # Usage: scripts/verify-kwin-wayland.sh
 # Needs: kwin_wayland (Plasma 5.27+), dbus-run-session.

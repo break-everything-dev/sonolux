@@ -15,7 +15,7 @@ Sonolux is brand new, and we would rather tell you exactly what has been tried t
 | X11: i3 + picom | ✓ | ✓ | ✓ | ~ [2] | ✓ |
 | X11: no window manager + picom | ✓ | ✓ | ✓ | ~ [2] | ✗ |
 | Wayland: sway (and wlroots) | ✓ | ✓ | ✓ | ~ [3] | ✓ |
-| Wayland: KDE Plasma (KWin) | ✓ (protocol level) | ✗ [4] | ✗ [4] | ✗ [5] | ~ [5] |
+| Wayland: KDE Plasma (KWin) | ✓ | ✓ [5] | ✓ [5] | ✓ [5] | ~ [5] |
 | Wayland: GNOME (Mutter, via XWayland) | ✓ | ✗ [4] | ✓ | ~ [3] | ✓ |
 | GNOME Shell (the full shell) | ✗ | ✗ | ✗ | ✗ | ✗ |
 | Hyprland, other wlroots compositors | ✗ | ✗ | ✗ | ✗ | ✗ |
@@ -23,8 +23,8 @@ Sonolux is brand new, and we would rather tell you exactly what has been tried t
 1. KWin's OpenGL compositor could not start in the container, so blending with the background could not be observed. Placement, hints, stacking, click-through and occlusion were checked with KWin as the window manager.
 2. Without a desktop window behind it there is nothing to receive clicks, so click-through was verified with the layer on the `top` layer above a normal window instead.
 3. The default layer sits *below* windows, so click-through was verified on the stricter `top` layer, where the visualizer is above a window, with injected clicks reaching the window behind it.
-4. There was no way to take screenshots of headless KWin or Mutter on Wayland, so what they draw could not be seen.
-5. KWin only lets whitelisted programs fake input, so pointer clicks could not be injected. The empty input region that makes the layer click-through is visible in the protocol trace, and windows and full screen map correctly (keys were not injected).
+4. There was no way to take screenshots of headless Mutter on Wayland, so what it draws could not be seen.
+5. KWin was run nested inside a virtual X display, which made screenshots and real pointer clicks possible. With click-through on, every click reached the window behind the visualizer (3 of 3, in three separate runs); with it off, the visualizer took them all. The visualizer blended translucently over a window, the default layer stayed hidden under windows, and windows and full screen map correctly (keys were not injected). This is KWin's own Wayland server, but not a full Plasma desktop on real hardware.
 
 Versions used: Xvfb 21.1, XWayland 23.2, Mesa 25.2 (llvmpipe), picom 10.2, Openbox 3.6, Xfwm4 4.18, i3 4.23, KWin 5.27, Mutter 46.2, sway 1.9. The per-feature columns (occlusion, hotplug, idle CPU) and the commands to reproduce every run are in the developer document, [`dev/platform.md`](dev/platform.md#compatibility-matrix).
 

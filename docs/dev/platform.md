@@ -287,7 +287,7 @@ Xfwm4 4.18, i3 4.23, KWin 5.27.11 (X11 and Wayland), Mutter 46.2, sway 1.9.
 | X11 i3 + picom | ✓ | ✓ | ✓ (override-redirect, lowered) | n/a | ~ [2] | ✓ 3/3 | ✓ | ✗ | ✗ | ~ |
 | X11, no WM + picom | ✓ | ✓ | ✓ (override-redirect, lowered) | n/a | ~ [2] | ✓ 3/3 | ✗ | ✗ | ✗ | ~ |
 | Wayland sway (wlroots) | ✓ | ✓ | ✓ (bottom under toplevel; top above) | ✓ (layer: no focus, no taskbar) | ~ [3] | ✓ 3/3, control 0 | ✓ (SSD granted) | implicit [4] | ✓ add + remove | ✓ ~0 % |
-| Wayland KWin | ✓ configure + empty input region (protocol trace) | ✗ [5] | ✗ [5] | ✓ (protocol) | ✗ [6] | ✗ [6] | ~ window + full-screen map, SSD granted; keys not injected | implicit [4] | ✗ | ✗ |
+| Wayland KWin | ✓ configure + empty input region (protocol trace) | ✓ [6] (blended over a window) | ✓ [6] (bottom hidden under a window; top above) | ✓ (protocol) | ~ [3] | ✓ 3/3, control 0 [6] | ~ window + full-screen map, SSD granted; keys not injected | implicit [4] | ✗ | ✗ |
 | Wayland GNOME (Mutter) via XWayland | ✓ auto-selects XWayland; names match | ✗ [5] | ✓ (desktop type, managed, unframed) | ✓ | ~ [3] | ✓ 3/3, control 0 | ✓ native Wayland window: F, F11, Esc, double-click, digits | ✗ | ✗ | ✗ |
 | GNOME Shell (full shell) | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
 | Hyprland, other compositors | ✗ (same protocols as sway) | | | | | | | | | |
@@ -306,10 +306,18 @@ Notes:
    the stronger case.
 4. Compositors stop frame callbacks for hidden surfaces; the app is simply
    not asked to draw. No `occlusion_changed` event on Wayland.
-5. No screenshot path for headless KWin/Mutter Wayland in the sandbox.
-6. KWin restricts `org_kde_kwin_fake_input` to whitelisted clients, so
-   pointer input could not be injected. The layer surface's empty input
-   region is visible in the protocol trace.
+5. No screenshot path for headless Mutter Wayland in the sandbox (KWin: see 6).
+6. KWin restricts `org_kde_kwin_fake_input` to whitelisted clients and its
+   virtual backend has no input devices, so `scripts/verify-kwin-input.sh`
+   runs KWin *nested* in an Xvfb window (its windowed X11 backend) and clicks
+   into that window with xdotool; KWin turns those events into real
+   `wl_pointer` input. Verified with both the `ring` example and the real
+   `sonolux` binary (`bars`): 3/3 clicks reach a full-output toplevel through
+   a `top`-layer overlay with click-through on, 0/2 with it off (negative
+   control), in three consecutive runs; the default `bottom` layer stays
+   hidden under the toplevel (pixel check) and the `top` layer is drawn above
+   it. The nested setup exercises KWin's Wayland server and layer-shell
+   implementation, not its DRM backend or a full Plasma shell.
 
 "Idle CPU ~" on X11: idle ticks run at the poll rate and the loop waits in
 `ControlFlow::WaitUntil`; measured only on sway (1 tick in 10 s). RSS in the
@@ -329,7 +337,8 @@ crates/sonolux-platform/scripts/verify-x11.sh openbox      # or xfwm4, mutter, i
 dbus-run-session -- crates/sonolux-platform/scripts/verify-x11.sh kwin
 crates/sonolux-platform/scripts/verify-sway.sh
 crates/sonolux-platform/scripts/verify-gnome.sh            # Mutter headless + XWayland
-crates/sonolux-platform/scripts/verify-kwin-wayland.sh     # protocol-level only
+crates/sonolux-platform/scripts/verify-kwin-wayland.sh     # protocol level: layer surface, decorations, modes
+crates/sonolux-platform/scripts/verify-kwin-input.sh       # real clicks: KWin nested in Xvfb + xdotool (needs cargo build -p sonolux too)
 ```
 
 Each script starts its own servers on a random display / private

@@ -137,6 +137,9 @@ impl Host for PlatformHost {
         if new.fps != started.fps {
             keys.push("render.fps".to_owned());
         }
+        if new.desktop_fps != started.desktop_fps {
+            keys.push("render.desktop_fps".to_owned());
+        }
         if new.vsync != started.vsync {
             keys.push("render.vsync".to_owned());
         }
@@ -279,7 +282,8 @@ impl Glue {
                 w.refresh();
             }
             self.audio.apply_config(self.state.config());
-            self.min_analysis_interval = 0.5 / self.state.config().render.fps.max(1) as f32;
+            let r = &self.state.config().render;
+            self.min_analysis_interval = 0.5 / r.fps.max(r.desktop_fps).max(1) as f32;
         }
         let (sensitivity, serial) = self.state.sensitivity();
         if serial != self.sensitivity_serial {
@@ -796,7 +800,7 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) ->
     let audio = AudioInput::start(state.config());
     let mut state = state;
     state.audio = audio.report().clone();
-    let fps = state.config().render.fps.max(1);
+    let fps = state.config().render.fps.max(state.config().render.desktop_fps).max(1);
     let start_error = Rc::new(RefCell::new(None));
     let glue = Glue {
         audio_config_serial: state.config_serial(),

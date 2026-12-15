@@ -168,6 +168,7 @@ impl Config {
 
         let r = &self.render;
         p.int("render.fps", r.fps, FPS);
+        p.int("render.desktop_fps", r.desktop_fps, FPS);
         p.float("render.render_scale", r.render_scale, RENDER_SCALE);
         p.float("render.silence_timeout", r.silence_timeout, DAY_SECS);
         p.float("render.idle_poll_hz", r.idle_poll_hz, IDLE_POLL_HZ);
@@ -358,7 +359,7 @@ impl Default for AudioConfig {
             fifo_sample_rate: 44_100,
             file: None,
             sample_rate: 48_000,
-            latency_ms: 15,
+            latency_ms: 22,
         }
     }
 }
@@ -432,8 +433,11 @@ impl Default for PostConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RenderConfig {
-    /// Frame-rate cap.
+    /// Frame-rate cap for window and full-screen instances.
     pub fps: u32,
+    /// Frame-rate cap for desktop-mode instances (a background layer does not
+    /// need 60 fps; 30 halves its cost).
+    pub desktop_fps: u32,
     /// Wait for vertical sync.
     pub vsync: bool,
     /// Render resolution relative to the surface (lower = cheaper).
@@ -459,6 +463,7 @@ impl Default for RenderConfig {
     fn default() -> Self {
         Self {
             fps: 60,
+            desktop_fps: 30,
             vsync: true,
             render_scale: 1.0,
             silence_timeout: 10.0,
@@ -872,6 +877,8 @@ mod tests {
     #[test]
     fn rejects_bad_values() {
         assert!(Config::from_toml("[render]\nfps = 0").is_err());
+        assert!(Config::from_toml("[render]\ndesktop_fps = 0").is_err());
+        assert_eq!(Config::from_toml("").unwrap().render.desktop_fps, 30);
         assert!(Config::from_toml("[analysis]\nfft_size = 1000").is_err());
         assert!(Config::from_toml("[[instance]]\nname='a'\n[[instance]]\nname='a'").is_err());
     }

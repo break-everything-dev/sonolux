@@ -109,7 +109,11 @@ impl WlState {
             frame_pending: false,
             force_draw: false,
             idle: false,
-            timer: FrameTimer::new(self.frame_interval),
+            timer: FrameTimer::new(if mode == Mode::Desktop {
+                self.desktop_frame_interval
+            } else {
+                self.frame_interval
+            }),
         };
         self.surfaces.insert(id, surf);
         Ok(())

@@ -390,6 +390,7 @@ where
         cursor: CursorAutoHide::new(opts.cursor_hide_delay),
         double_click_time: opts.double_click_time,
         frame_interval: opts.frame_interval(),
+        desktop_frame_interval: opts.frame_interval_for(Mode::Desktop),
         app_id: opts.app_id.clone(),
     };
     // Learn the outputs (wl_output, then xdg-output) before placing surfaces.

@@ -40,25 +40,25 @@ Thumbnails are stills from the built-in test song. On your screen they move with
 <a class="sx-card" href="modern.html#preset-aurora"><img src="../_static/thumbs/aurora.jpg" width="384" height="216" loading="lazy" alt="Aurora"><span class="sx-name">Aurora</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-medium">medium</span></a>
 <a class="sx-card" href="modern.html#preset-cymatics"><img src="../_static/thumbs/cymatics.jpg" width="384" height="216" loading="lazy" alt="Cymatics"><span class="sx-name">Cymatics</span><span class="sx-cost sx-cost-medium">medium</span></a>
 <a class="sx-card" href="modern.html#preset-ferrofluid"><img src="../_static/thumbs/ferrofluid.jpg" width="384" height="216" loading="lazy" alt="Ferrofluid"><span class="sx-name">Ferrofluid</span><span class="sx-cost sx-cost-high">high</span></a>
+<a class="sx-card" href="modern.html#preset-field-lines"><img src="../_static/thumbs/field-lines.jpg" width="384" height="216" loading="lazy" alt="Field Lines"><span class="sx-name">Field Lines</span><span class="sx-cost sx-cost-medium">medium</span></a>
 <a class="sx-card" href="modern.html#preset-fractal-bloom"><img src="../_static/thumbs/fractal-bloom.jpg" width="384" height="216" loading="lazy" alt="Fractal Bloom"><span class="sx-name">Fractal Bloom</span><span class="sx-cost sx-cost-medium">medium</span></a>
 <a class="sx-card" href="modern.html#preset-galaxy"><img src="../_static/thumbs/galaxy.jpg" width="384" height="216" loading="lazy" alt="Galaxy"><span class="sx-name">Galaxy</span><span class="sx-cost sx-cost-medium">medium</span></a>
-<a class="sx-card" href="modern.html#preset-pulse-ring"><img src="../_static/thumbs/pulse-ring.jpg" width="384" height="216" loading="lazy" alt="Pulse Ring"><span class="sx-name">Pulse Ring</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
 <a class="sx-card" href="modern.html#preset-hyperspace"><img src="../_static/thumbs/hyperspace.jpg" width="384" height="216" loading="lazy" alt="Hyperspace"><span class="sx-name">Hyperspace</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
 <a class="sx-card" href="modern.html#preset-ink"><img src="../_static/thumbs/ink.jpg" width="384" height="216" loading="lazy" alt="Ink"><span class="sx-name">Ink</span><span class="sx-cost sx-cost-high">high</span></a>
-<a class="sx-card" href="modern.html#preset-wax-lamp"><img src="../_static/thumbs/wax-lamp.jpg" width="384" height="216" loading="lazy" alt="Wax Lamp"><span class="sx-name">Wax Lamp</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
 <a class="sx-card" href="modern.html#preset-liquid-chrome"><img src="../_static/thumbs/liquid-chrome.jpg" width="384" height="216" loading="lazy" alt="Liquid Chrome"><span class="sx-name">Liquid Chrome</span><span class="sx-cost sx-cost-high">high</span></a>
-<a class="sx-card" href="modern.html#preset-field-lines"><img src="../_static/thumbs/field-lines.jpg" width="384" height="216" loading="lazy" alt="Field Lines"><span class="sx-name">Field Lines</span><span class="sx-cost sx-cost-medium">medium</span></a>
 <a class="sx-card" href="modern.html#preset-mandala"><img src="../_static/thumbs/mandala.jpg" width="384" height="216" loading="lazy" alt="Mandala"><span class="sx-name">Mandala</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
 <a class="sx-card" href="modern.html#preset-neon-skyline"><img src="../_static/thumbs/neon-skyline.jpg" width="384" height="216" loading="lazy" alt="Neon Skyline"><span class="sx-name">Neon Skyline</span><span class="sx-cost sx-cost-medium">medium</span></a>
 <a class="sx-card" href="modern.html#preset-orbits"><img src="../_static/thumbs/orbits.jpg" width="384" height="216" loading="lazy" alt="Orbits"><span class="sx-name">Orbits</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-medium">medium</span></a>
 <a class="sx-card" href="modern.html#preset-phosphor"><img src="../_static/thumbs/phosphor.jpg" width="384" height="216" loading="lazy" alt="Phosphor"><span class="sx-name">Phosphor</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
 <a class="sx-card" href="modern.html#preset-polygon-shards"><img src="../_static/thumbs/polygon-shards.jpg" width="384" height="216" loading="lazy" alt="Polygon Shards"><span class="sx-name">Polygon Shards</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
+<a class="sx-card" href="modern.html#preset-pulse-ring"><img src="../_static/thumbs/pulse-ring.jpg" width="384" height="216" loading="lazy" alt="Pulse Ring"><span class="sx-name">Pulse Ring</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
 <a class="sx-card" href="modern.html#preset-reaction-diffusion"><img src="../_static/thumbs/reaction-diffusion.jpg" width="384" height="216" loading="lazy" alt="Reaction Diffusion"><span class="sx-name">Reaction Diffusion</span><span class="sx-cost sx-cost-high">high</span></a>
 <a class="sx-card" href="modern.html#preset-ridgeline"><img src="../_static/thumbs/ridgeline.jpg" width="384" height="216" loading="lazy" alt="Ridgeline"><span class="sx-name">Ridgeline</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
 <a class="sx-card" href="modern.html#preset-ripples"><img src="../_static/thumbs/ripples.jpg" width="384" height="216" loading="lazy" alt="Ripples"><span class="sx-name">Ripples</span><span class="sx-cost sx-cost-high">high</span></a>
 <a class="sx-card" href="modern.html#preset-silk"><img src="../_static/thumbs/silk.jpg" width="384" height="216" loading="lazy" alt="Silk"><span class="sx-name">Silk</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-medium">medium</span></a>
 <a class="sx-card" href="modern.html#preset-stained-glass"><img src="../_static/thumbs/stained-glass.jpg" width="384" height="216" loading="lazy" alt="Stained Glass"><span class="sx-name">Stained Glass</span><span class="sx-cost sx-cost-medium">medium</span></a>
 <a class="sx-card" href="modern.html#preset-synthwave-horizon"><img src="../_static/thumbs/synthwave-horizon.jpg" width="384" height="216" loading="lazy" alt="Synthwave Horizon"><span class="sx-name">Synthwave Horizon</span><span class="sx-cost sx-cost-high">high</span></a>
+<a class="sx-card" href="modern.html#preset-wax-lamp"><img src="../_static/thumbs/wax-lamp.jpg" width="384" height="216" loading="lazy" alt="Wax Lamp"><span class="sx-name">Wax Lamp</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
 <a class="sx-card" href="modern.html#preset-wormhole"><img src="../_static/thumbs/wormhole.jpg" width="384" height="216" loading="lazy" alt="Wormhole"><span class="sx-name">Wormhole</span><span class="sx-cost sx-cost-medium">medium</span></a>
 </div>
 
@@ -71,16 +71,14 @@ Thumbnails are stills from the built-in test song. On your screen they move with
 | [`circle`](classic.md#preset-circle) | Circle | classic | yes | low | 5 |
 | [`cymatics`](modern.md#preset-cymatics) | Cymatics | modern | no | medium | 3 |
 | [`ferrofluid`](modern.md#preset-ferrofluid) | Ferrofluid | modern | no | high | 3 |
+| [`field-lines`](modern.md#preset-field-lines) | Field Lines | modern | no | medium | 4 |
 | [`fractal-bloom`](modern.md#preset-fractal-bloom) | Fractal Bloom | modern | no | medium | 4 |
 | [`galaxy`](modern.md#preset-galaxy) | Galaxy | modern | no | medium | 4 |
 | [`graph`](classic.md#preset-graph) | Graph | classic | yes | low | 5 |
-| [`pulse-ring`](modern.md#preset-pulse-ring) | Pulse Ring | modern | yes | low | 4 |
 | [`hyperspace`](modern.md#preset-hyperspace) | Hyperspace | modern | yes | low | 4 |
 | [`ink`](modern.md#preset-ink) | Ink | modern | no | high | 5 |
 | [`kaleido-feedback`](retro.md#preset-kaleido-feedback) | Kaleido Feedback | retro | no | medium | 4 |
-| [`wax-lamp`](modern.md#preset-wax-lamp) | Wax Lamp | modern | yes | low | 4 |
 | [`liquid-chrome`](modern.md#preset-liquid-chrome) | Liquid Chrome | modern | no | high | 4 |
-| [`field-lines`](modern.md#preset-field-lines) | Field Lines | modern | no | medium | 4 |
 | [`mandala`](modern.md#preset-mandala) | Mandala | modern | yes | low | 4 |
 | [`mirror-bars`](classic.md#preset-mirror-bars) | Mirror Bars | classic | yes | low | 5 |
 | [`nebula-drift`](retro.md#preset-nebula-drift) | Nebula Drift | retro | no | medium | 4 |
@@ -88,6 +86,7 @@ Thumbnails are stills from the built-in test song. On your screen they move with
 | [`orbits`](modern.md#preset-orbits) | Orbits | modern | yes | medium | 4 |
 | [`phosphor`](modern.md#preset-phosphor) | Phosphor | modern | yes | low | 4 |
 | [`polygon-shards`](modern.md#preset-polygon-shards) | Polygon Shards | modern | yes | low | 4 |
+| [`pulse-ring`](modern.md#preset-pulse-ring) | Pulse Ring | modern | yes | low | 4 |
 | [`radial`](classic.md#preset-radial) | Radial | classic | yes | low | 5 |
 | [`reaction-diffusion`](modern.md#preset-reaction-diffusion) | Reaction Diffusion | modern | no | high | 4 |
 | [`retro-plasma`](retro.md#preset-retro-plasma) | Retro Plasma | retro | no | medium | 4 |
@@ -100,6 +99,7 @@ Thumbnails are stills from the built-in test song. On your screen they move with
 | [`warp-bloom`](retro.md#preset-warp-bloom) | Warp Bloom | retro | no | medium | 4 |
 | [`waterfall`](classic.md#preset-waterfall) | Waterfall | classic | yes | low | 4 |
 | [`wave`](classic.md#preset-wave) | Wave | classic | yes | low | 7 |
+| [`wax-lamp`](modern.md#preset-wax-lamp) | Wax Lamp | modern | yes | low | 4 |
 | [`wormhole`](modern.md#preset-wormhole) | Wormhole | modern | no | medium | 3 |
 
 ```{toctree}

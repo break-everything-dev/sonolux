@@ -1,4 +1,4 @@
-// Field Lines particles: each one is a short line from where it was last
+// Field lines particles: each one is a short line from where it was last
 // frame to where it is now, so fast particles draw continuous silk.
 #include "field.glsl"
 

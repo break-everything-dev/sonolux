@@ -1,4 +1,4 @@
-// Field Lines trails: exponential fade. The time constant follows the
+// Field lines trails: exponential fade. The time constant follows the
 // music-time rate: long and lingering in calm passages, crisper when the
 // music races.
 #include "field.glsl"

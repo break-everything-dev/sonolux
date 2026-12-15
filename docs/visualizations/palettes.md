@@ -64,7 +64,7 @@ Id: `pastel`. Default for `mandala`, `silk`.
 
 <div class="sx-palette" role="img" aria-label="Neon Noir gradient" style="background: linear-gradient(90deg, #07080d 0.0%, #1b1f3b 20.0%, #00f0ff 50.0%, #ff003c 78.0%, #fcee0a 100.0%)"></div>
 
-Id: `neon-noir`. Default for `pulse-ring`, `liquid-chrome`, `warp-bloom`, `wormhole`.
+Id: `neon-noir`. Default for `liquid-chrome`, `pulse-ring`, `warp-bloom`, `wormhole`.
 
 ## Magma
 

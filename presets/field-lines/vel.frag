@@ -1,4 +1,4 @@
-// Field Lines velocity step. Each particle's velocity relaxes towards the
+// Field-lines velocity step. Each particle's velocity relaxes towards the
 // flow along its own dipole's field line (plus a drift round the axis and a
 // pull back onto its shell), lightly deflected by the other dipoles.
 #include "field.glsl"

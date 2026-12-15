@@ -1,4 +1,4 @@
-// Field Lines position step and respawning (life in w; negative = just
+// Field-lines position step and respawning (life in w; negative = just
 // respawned, so the renderer skips one streak).
 #include "field.glsl"
 

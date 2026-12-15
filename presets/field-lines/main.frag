@@ -1,4 +1,4 @@
-// Field Lines composite: deep backdrop, soft-saturated trails and a glow
+// Field lines composite: deep backdrop, soft-saturated trails and a glow
 // at each pole.
 #include "field.glsl"
 

@@ -1,4 +1,4 @@
-// Field Lines: shared field, particle indexing and camera.
+// Field lines: shared field, particle indexing and camera.
 //
 // Five magnetic dipoles, one per analyser band (bass .. treble), drift on
 // slow Lissajous paths with slowly turning axes. Each particle belongs to one

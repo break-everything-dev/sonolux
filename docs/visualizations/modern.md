@@ -95,6 +95,37 @@ density = 1.0
 speed = 1.0
 ```
 
+(preset-field-lines)=
+## Field Lines
+
+<img class="sx-thumb" src="../_static/thumbs/field-lines.jpg" width="384" height="216" alt="Thumbnail of the Field Lines visualization">
+
+Tens of thousands of charged particles swirl around drifting magnetic poles, one per frequency band, leaving silky trails of light.
+
+- **Id:** `field-lines`
+- **Category:** Modern
+- **Desktop-ready:** no (window and full-screen modes only)
+- **Cost:** medium. Moderate: noise and a few dozen shader steps per pixel.
+- **Tags:** `particles`, `space`, `energetic`, `fullscreen`
+- **Default look:** palette `miami`, bloom 0.65, vignette 0.35
+
+| Parameter | Type | Default | Range | What it does |
+|---|---|---|---|---|
+| `count` | int | `24576` | 4096–65536 | **Particles.** Number of particles |
+| `speed` | float | `1` | 0.2–3 | **Speed.** Simulation speed |
+| `trails` | float | `0.35` | 0–1 | **Trails.** Length of the light trails |
+| `burst` | float | `1` | 0–2 | **Beat burst.** How hard beats blow the particles apart |
+
+Change them live with `sonolux param <name> <value>`, or set defaults in your config:
+
+```toml
+[presets.field-lines]
+count = 24576
+speed = 1.0
+trails = 0.35
+burst = 1.0
+```
+
 (preset-fractal-bloom)=
 ## Fractal Bloom
 
@@ -155,37 +186,6 @@ stars = 30000
 speed = 1.0
 tilt = 62.0
 core = 1.0
-```
-
-(preset-pulse-ring)=
-## Pulse Ring
-
-<img class="sx-thumb" src="../_static/thumbs/pulse-ring.jpg" width="384" height="216" alt="Thumbnail of the Pulse Ring visualization">
-
-A luminous ring of spectrum spikes with lagging echo layers in shifting colours, orbited by glowing dust that bursts outwards on the beat.
-
-- **Id:** `pulse-ring`
-- **Category:** Modern
-- **Desktop-ready:** yes
-- **Cost:** low. Light on the GPU: a handful of texture reads per pixel.
-- **Tags:** `spectrum`, `circular`, `particles`, `club`, `desktop`
-- **Default look:** palette `neon-noir`, bloom 0.6
-
-| Parameter | Type | Default | Range | What it does |
-|---|---|---|---|---|
-| `spikes` | float | `1` | 0.2–2 | **Spike height.** How far the spectrum spikes reach out of the ring |
-| `dust` | int | `700` | 0–1024 | **Dust.** Number of orbiting dust particles |
-| `shake` | float | `0.5` | 0–1.5 | **Bass shake.** How much the bass shakes the ring (0 = steady) |
-| `spin` | float | `0.4` | 0–2 | **Spin.** How fast the ring and dust turn with the music |
-
-Change them live with `sonolux param <name> <value>`, or set defaults in your config:
-
-```toml
-[presets.pulse-ring]
-spikes = 1.0
-dust = 700
-shake = 0.5
-spin = 0.4
 ```
 
 (preset-hyperspace)=
@@ -252,37 +252,6 @@ paper = false
 linger = 0.5
 ```
 
-(preset-wax-lamp)=
-## Wax Lamp
-
-<img class="sx-thumb" src="../_static/thumbs/wax-lamp.jpg" width="384" height="216" alt="Thumbnail of the Wax Lamp visualization">
-
-A glossy wax lamp, in honour of GLava. The bass heats the wax so blobs rise, stretch and merge; the mids make them wobble.
-
-- **Id:** `wax-lamp`
-- **Category:** Modern
-- **Desktop-ready:** yes
-- **Cost:** low. Light on the GPU: a handful of texture reads per pixel.
-- **Tags:** `retro`, `calm`, `cosy`, `desktop`
-- **Default look:** palette `molten`, bloom 0.6, vignette 0.35, grain 0.02
-
-| Parameter | Type | Default | Range | What it does |
-|---|---|---|---|---|
-| `heat` | float | `1` | 0.3–2.5 | **Heat.** How strongly the music heats the wax (how lively the blobs are) |
-| `blobs` | int | `9` | 3–14 | **Blobs.** Number of wax blobs |
-| `glitter` | float | `0.35` | 0–1 | **Glitter.** Glitter in the liquid that sparkles with the treble |
-| `vessel` | bool | `on` | on / off | **Lamp.** Show the lamp itself; off lets the wax float freely across the screen |
-
-Change them live with `sonolux param <name> <value>`, or set defaults in your config:
-
-```toml
-[presets.wax-lamp]
-heat = 1.0
-blobs = 9
-glitter = 0.35
-vessel = true
-```
-
 (preset-liquid-chrome)=
 ## Liquid Chrome
 
@@ -312,37 +281,6 @@ speed = 1.0
 blobs = 5
 iridescence = 0.7
 ripples = 1.0
-```
-
-(preset-field-lines)=
-## Field Lines
-
-<img class="sx-thumb" src="../_static/thumbs/field-lines.jpg" width="384" height="216" alt="Thumbnail of the Field Lines visualization">
-
-Tens of thousands of charged particles swirl around drifting magnetic poles, one per frequency band, leaving silky trails of light.
-
-- **Id:** `field-lines`
-- **Category:** Modern
-- **Desktop-ready:** no (window and full-screen modes only)
-- **Cost:** medium. Moderate: noise and a few dozen shader steps per pixel.
-- **Tags:** `particles`, `space`, `energetic`, `fullscreen`
-- **Default look:** palette `miami`, bloom 0.65, vignette 0.35
-
-| Parameter | Type | Default | Range | What it does |
-|---|---|---|---|---|
-| `count` | int | `24576` | 4096–65536 | **Particles.** Number of particles |
-| `speed` | float | `1` | 0.2–3 | **Speed.** Simulation speed |
-| `trails` | float | `0.35` | 0–1 | **Trails.** Length of the light trails |
-| `burst` | float | `1` | 0–2 | **Beat burst.** How hard beats blow the particles apart |
-
-Change them live with `sonolux param <name> <value>`, or set defaults in your config:
-
-```toml
-[presets.field-lines]
-count = 24576
-speed = 1.0
-trails = 0.35
-burst = 1.0
 ```
 
 (preset-mandala)=
@@ -496,6 +434,37 @@ shards = 140
 shatter = 1.0
 speed = 1.0
 backdrop = true
+```
+
+(preset-pulse-ring)=
+## Pulse Ring
+
+<img class="sx-thumb" src="../_static/thumbs/pulse-ring.jpg" width="384" height="216" alt="Thumbnail of the Pulse Ring visualization">
+
+A luminous ring of spectrum spikes with lagging echo layers in shifting colours, orbited by glowing dust that bursts outwards on the beat.
+
+- **Id:** `pulse-ring`
+- **Category:** Modern
+- **Desktop-ready:** yes
+- **Cost:** low. Light on the GPU: a handful of texture reads per pixel.
+- **Tags:** `spectrum`, `circular`, `particles`, `club`, `desktop`
+- **Default look:** palette `neon-noir`, bloom 0.6
+
+| Parameter | Type | Default | Range | What it does |
+|---|---|---|---|---|
+| `spikes` | float | `1` | 0.2–2 | **Spike height.** How far the spectrum spikes reach out of the ring |
+| `dust` | int | `700` | 0–1024 | **Dust.** Number of orbiting dust particles |
+| `shake` | float | `0.5` | 0–1.5 | **Bass shake.** How much the bass shakes the ring (0 = steady) |
+| `spin` | float | `0.4` | 0–2 | **Spin.** How fast the ring and dust turn with the music |
+
+Change them live with `sonolux param <name> <value>`, or set defaults in your config:
+
+```toml
+[presets.pulse-ring]
+spikes = 1.0
+dust = 700
+shake = 0.5
+spin = 0.4
 ```
 
 (preset-reaction-diffusion)=
@@ -682,6 +651,37 @@ height = 1.0
 glow = 1.0
 grid = 1.0
 sun = 1.0
+```
+
+(preset-wax-lamp)=
+## Wax Lamp
+
+<img class="sx-thumb" src="../_static/thumbs/wax-lamp.jpg" width="384" height="216" alt="Thumbnail of the Wax Lamp visualization">
+
+A glossy wax lamp, in honour of GLava. The bass heats the wax so blobs rise, stretch and merge; the mids make them wobble.
+
+- **Id:** `wax-lamp`
+- **Category:** Modern
+- **Desktop-ready:** yes
+- **Cost:** low. Light on the GPU: a handful of texture reads per pixel.
+- **Tags:** `retro`, `calm`, `cosy`, `desktop`
+- **Default look:** palette `molten`, bloom 0.6, vignette 0.35, grain 0.02
+
+| Parameter | Type | Default | Range | What it does |
+|---|---|---|---|---|
+| `heat` | float | `1` | 0.3–2.5 | **Heat.** How strongly the music heats the wax (how lively the blobs are) |
+| `blobs` | int | `9` | 3–14 | **Blobs.** Number of wax blobs |
+| `glitter` | float | `0.35` | 0–1 | **Glitter.** Glitter in the liquid that sparkles with the treble |
+| `vessel` | bool | `on` | on / off | **Lamp.** Show the lamp itself; off lets the wax float freely across the screen |
+
+Change them live with `sonolux param <name> <value>`, or set defaults in your config:
+
+```toml
+[presets.wax-lamp]
+heat = 1.0
+blobs = 9
+glitter = 0.35
+vessel = true
 ```
 
 (preset-wormhole)=

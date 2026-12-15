@@ -86,8 +86,8 @@ To build the manual yourself: `python3 -m venv .venv && .venv/bin/pip install -r
 We would rather you hear it from us. Everything so far was tested in a **headless container with no GPU** (Mesa's software renderer), with simulated mouse and keyboard input.
 
 - **No real GPU has run Sonolux yet.** We have no frame-time, power or memory numbers from real graphics hardware. Software rendering works but is slow.
-- **Verified** (with injected clicks and keys): the transparent, below-windows, click-through desktop layer on X11 with Openbox, Xfwm4, Mutter, KWin and i3, on sway, and on GNOME's Mutter through XWayland; window and full-screen modes with keys and double-click; PipeWire, PulseAudio and MPD FIFO capture.
-- **Partly verified:** KDE Plasma on Wayland (the protocol exchange is right, but nothing could be seen or clicked) and KWin on X11 (transparency could not be observed).
+- **Verified** (with injected clicks and keys): the transparent, below-windows, click-through desktop layer on X11 with Openbox, Xfwm4, Mutter, KWin and i3, on sway, on KDE's KWin Wayland (run nested in a virtual X display so real pointer clicks could be sent), and on GNOME's Mutter through XWayland; window and full-screen modes with keys and double-click; PipeWire, PulseAudio and MPD FIFO capture.
+- **Partly verified:** KWin on X11 (transparency could not be observed).
 - **Not verified:** real KDE Plasma and GNOME Shell sessions (including GNOME's desktop-icons extension), Hyprland, Cinnamon, MATE, HiDPI and fractional scaling (not implemented yet), multi-monitor on X11, real input devices and sound cards.
 - **GNOME has no layer-shell**, so desktop mode there runs through XWayland.
 - On X11 you need a **compositing manager** for transparency (KWin, Mutter, Xfwm4 and picom all do it).

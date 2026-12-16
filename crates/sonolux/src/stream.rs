@@ -76,7 +76,7 @@ pub struct Hub {
     pool: Pool,
     /// A tick was sent and not handled yet (see [`Hub::tick_done`]).
     ticking: Arc<AtomicBool>,
-    /// Ticks are sent every this many frame intervals (see [`Hub::set_slow`]).
+    /// Ticks are sent every this many frame intervals (see [`Hub::set_divider`]).
     divider: Arc<AtomicU32>,
 }
 

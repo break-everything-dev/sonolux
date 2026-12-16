@@ -4,7 +4,10 @@
 //!   report when a full-screen application is active (occlusion), and
 //! * RandR screen/output changes (hotplug), and
 //! * our click-through windows, re-applying their empty input region after
-//!   every ReparentNotify/MapNotify (a WM managing or re-managing them).
+//!   every ReparentNotify/MapNotify (a WM managing or re-managing them), and
+//! * our "keep on top" windows (override-redirect windows on an above
+//!   layer, which no window manager stacks), raising them again whenever
+//!   another top-level window is mapped or restacked.
 //!
 //! It blocks in `wait_for_event` (no polling, no CPU while nothing happens)
 //! and is stopped by a client message to its control window.
@@ -16,8 +19,8 @@ use x11rb::connection::{Connection, RequestConnection as _};
 use x11rb::protocol::randr::{self, ConnectionExt as _};
 use x11rb::protocol::shape::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ClipOrdering, ConnectionExt as _, CreateWindowAux, EventMask,
-    Window, WindowClass,
+    AtomEnum, ChangeWindowAttributesAux, ClipOrdering, ConfigureWindowAux, ConnectionExt as _,
+    CreateWindowAux, EventMask, StackMode, Window, WindowClass,
 };
 use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
@@ -86,6 +89,8 @@ pub(crate) fn spawn(
                 last: None,
                 monitors: None,
                 click_through: HashSet::new(),
+                keep_on_top: HashSet::new(),
+                watch_fullscreen,
             };
             if let Err(err) = w.run(watch_fullscreen, &send) {
                 tracing::warn!("X11 watcher stopped: {err}");
@@ -107,6 +112,10 @@ struct WatchState {
     monitors: Option<Vec<X11Monitor>>,
     /// Our windows whose input region must stay empty.
     click_through: HashSet<Window>,
+    /// Our override-redirect windows that must stay above other windows.
+    keep_on_top: HashSet<Window>,
+    /// The root's PROPERTY_CHANGE selection is in use (full-screen watch).
+    watch_fullscreen: bool,
 }
 
 impl WatchState {
@@ -122,18 +131,45 @@ impl WatchState {
             let event = self.conn.wait_for_event().map_err(PlatformError::x11)?;
             let mut outputs_dirty = false;
             let mut fullscreen_dirty = false;
+            let mut restack = false;
             // Handle this event and everything already queued in one batch.
             let mut next = Some(event);
             while let Some(ev) = next {
+                // Another top-level window appeared or moved in the stack:
+                // our keep-on-top windows go back above it.
+                if !self.keep_on_top.is_empty() {
+                    match &ev {
+                        Event::MapNotify(m)
+                            if m.event == self.root && !self.keep_on_top.contains(&m.window) =>
+                        {
+                            restack = true
+                        }
+                        Event::ConfigureNotify(c)
+                            if c.event == self.root && !self.keep_on_top.contains(&c.window) =>
+                        {
+                            restack = true
+                        }
+                        Event::DestroyNotify(d) => {
+                            self.keep_on_top.remove(&d.window);
+                        }
+                        _ => {}
+                    }
+                }
                 match ev {
                     Event::ClientMessage(m)
                         if m.window == self.ctl && m.type_ == self.atoms._SONOLUX_WATCH_WINDOW =>
                     {
-                        let win = m.data.as_data32()[0];
+                        let [win, flags, ..] = m.data.as_data32();
                         let mask = ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY);
                         if self.conn.change_window_attributes(win, &mask).is_ok() {
-                            self.click_through.insert(win);
-                            self.empty_input(win);
+                            if flags & 1 != 0 {
+                                self.click_through.insert(win);
+                                self.empty_input(win);
+                            }
+                            if flags & 2 != 0 {
+                                self.keep_on_top(win)?;
+                                restack = true;
+                            }
                         }
                     }
                     Event::ClientMessage(m) if m.window == self.ctl => return Ok(()),
@@ -182,7 +218,37 @@ impl WatchState {
             if fullscreen_dirty && !self.report(send) {
                 return Ok(());
             }
+            if restack {
+                self.raise_kept_windows();
+            }
         }
+    }
+
+    /// Start keeping `win` on top: watch every top-level window's mapping
+    /// and stacking (SubstructureNotify on the root, which any client may
+    /// select, unlike the window manager's redirect).
+    fn keep_on_top(&mut self, win: Window) -> Result<(), PlatformError> {
+        if self.keep_on_top.is_empty() {
+            let mut mask = EventMask::SUBSTRUCTURE_NOTIFY;
+            if self.watch_fullscreen {
+                mask |= EventMask::PROPERTY_CHANGE;
+            }
+            self.conn
+                .change_window_attributes(self.root, &ChangeWindowAttributesAux::new().event_mask(mask))
+                .map_err(PlatformError::x11)?;
+        }
+        self.keep_on_top.insert(win);
+        Ok(())
+    }
+
+    /// Raise our keep-on-top windows. Their own ConfigureNotify is ignored,
+    /// so this cannot loop.
+    fn raise_kept_windows(&self) {
+        let raise = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
+        for &win in &self.keep_on_top {
+            let _ = self.conn.configure_window(win, &raise);
+        }
+        let _ = self.conn.flush();
     }
 
     /// Re-apply an empty input region. The resulting ShapeNotify is what

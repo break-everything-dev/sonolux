@@ -53,6 +53,8 @@ x11rb::atom_manager! {
         _NET_WM_WINDOW_TYPE_NORMAL,
         _NET_WM_WINDOW_TYPE_DOCK,
         _NET_WM_USER_TIME,
+        _NET_WORKAREA,
+        _NET_CURRENT_DESKTOP,
         _NET_WM_BYPASS_COMPOSITOR,
         _COMPTON_SHADOW,
         RESOURCE_MANAGER,
@@ -62,8 +64,8 @@ x11rb::atom_manager! {
 }
 
 /// Resolve [`X11WindowType::Auto`] for the window manager named `wm_name`
-/// (from `_NET_SUPPORTING_WM_CHECK`; `None` = no EWMH window manager).
-/// Other values are returned unchanged.
+/// (from `_NET_SUPPORTING_WM_CHECK`; `None` = no EWMH window manager) and a
+/// surface on `layer`. Other values are returned unchanged.
 ///
 /// Why, per WM (details in `docs/dev/platform.md`):
 /// * **KWin, Xfwm4, Openbox, Marco, Muffin, others**: `NormalBelow`. Their
@@ -71,13 +73,21 @@ x11rb::atom_manager! {
 ///   `_NET_WM_WINDOW_TYPE_DESKTOP` windows that get raised inside the desktop
 ///   layer when clicked, hiding a desktop-type visualizer; the "below" layer
 ///   sits above the desktop layer and below normal windows.
-/// * **Mutter / GNOME Shell**: `Desktop`. GNOME draws the wallpaper itself
-///   (no desktop window), Mutter does not reparent or constrain desktop
-///   windows, and a normal full-width window could be auto-maximised.
+/// * **Mutter / GNOME Shell**: `Desktop` below windows, `Dock` above them.
+///   GNOME draws the wallpaper itself (no desktop window), Mutter does not
+///   reparent or constrain desktop or dock windows, and a normal full-width
+///   window could be auto-maximised. Mutter always keeps desktop windows at
+///   the bottom, whatever their state; dock windows sit above normal ones
+///   and drop below while a monitor shows a full-screen window, which is
+///   just what the `top` layer means.
 /// * **Tiling WMs (i3, bspwm, awesome, dwm, xmonad, ...)** and **no WM**:
 ///   `OverrideRedirect`. Tiling WMs would tile a managed window; with no WM
 ///   nothing honours EWMH hints.
-pub fn resolve_x11_window_type(requested: X11WindowType, wm_name: Option<&str>) -> X11WindowType {
+pub fn resolve_x11_window_type(
+    requested: X11WindowType,
+    wm_name: Option<&str>,
+    layer: Layer,
+) -> X11WindowType {
     if requested != X11WindowType::Auto {
         return requested;
     }
@@ -101,7 +111,11 @@ pub fn resolve_x11_window_type(requested: X11WindowType, wm_name: Option<&str>) 
     if n.contains("muffin") || n.contains("marco") || n.contains("metacity") {
         X11WindowType::NormalBelow
     } else if n.contains("mutter") || n.contains("gnome shell") || n.contains("gnome-shell") {
-        X11WindowType::Desktop
+        if above(layer) {
+            X11WindowType::Dock
+        } else {
+            X11WindowType::Desktop
+        }
     } else if TILING.iter().any(|t| n == *t || n.starts_with(&format!("{t} "))) {
         X11WindowType::OverrideRedirect
     } else {
@@ -261,6 +275,26 @@ impl X11Helper {
         ]
     }
 
+    /// The EWMH work area of the current desktop (the screen minus panels
+    /// and docks), in root pixels, if the window manager publishes one.
+    pub(crate) fn work_area(&self) -> Option<crate::spec::Rect> {
+        let a = &self.atoms;
+        let card = |prop, len| {
+            self.conn
+                .get_property(false, self.root, prop, AtomEnum::CARDINAL, 0, len)
+                .ok()?
+                .reply()
+                .ok()?
+                .value32()
+                .map(Iterator::collect::<Vec<u32>>)
+        };
+        let desktop = card(a._NET_CURRENT_DESKTOP, 1).and_then(|v| v.first().copied()).unwrap_or(0) as usize;
+        let areas = card(a._NET_WORKAREA, 4 * 64)?;
+        let r = areas.chunks_exact(4).nth(desktop).or_else(|| areas.chunks_exact(4).next())?;
+        let (x, y) = (i32::try_from(r[0]).ok()?, i32::try_from(r[1]).ok()?);
+        (r[2] > 0 && r[3] > 0).then(|| crate::spec::Rect::new(x, y, r[2], r[3]))
+    }
+
     /// Empty input region: the X server delivers pointer events to whatever
     /// is below, as if the window were not there.
     pub(crate) fn set_click_through(&self, win: Window) -> Result<(), PlatformError> {
@@ -332,12 +366,16 @@ impl X11Helper {
         Ok(())
     }
 
-    /// Ask the watcher thread to keep `win`'s input region empty: it
-    /// re-applies it whenever the window is reparented or mapped by a
-    /// (possibly restarted) window manager. Some WMs (Openbox) only copy a
-    /// client's input shape to their frame on a later ShapeNotify.
-    pub(crate) fn watch_click_through(&self, ctl: Window, win: Window) {
-        let ev = ClientMessageEvent::new(32, ctl, self.atoms._SONOLUX_WATCH_WINDOW, [win, 0, 0, 0, 0]);
+    /// Hand `win` to the watcher thread. With `click_through` it keeps the
+    /// input region empty: it re-applies it whenever the window is
+    /// reparented or mapped by a (possibly restarted) window manager (some
+    /// WMs, Openbox, only copy a client's input shape to their frame on a
+    /// later ShapeNotify). With `keep_on_top` (an override-redirect window
+    /// on an "above" layer, which no window manager stacks) it raises the
+    /// window again whenever another top-level window is mapped or restacked.
+    pub(crate) fn watch_window(&self, ctl: Window, win: Window, click_through: bool, keep_on_top: bool) {
+        let flags = u32::from(click_through) | (u32::from(keep_on_top) << 1);
+        let ev = ClientMessageEvent::new(32, ctl, self.atoms._SONOLUX_WATCH_WINDOW, [win, flags, 0, 0, 0]);
         if self.conn.send_event(false, ctl, EventMask::NO_EVENT, ev).is_ok() {
             let _ = self.conn.flush();
         }
@@ -354,7 +392,7 @@ impl X11Helper {
 }
 
 /// Whether a layer stacks above normal windows.
-fn above(layer: Layer) -> bool {
+pub(crate) fn above(layer: Layer) -> bool {
     matches!(layer, Layer::Top | Layer::Overlay)
 }
 
@@ -393,10 +431,16 @@ mod tests {
     #[test]
     fn auto_window_type_per_wm() {
         use X11WindowType::*;
-        let r = |n: Option<&str>| resolve_x11_window_type(Auto, n);
+        let r = |n: Option<&str>| resolve_x11_window_type(Auto, n, Layer::Bottom);
         assert_eq!(r(Some("KWin")), NormalBelow);
         assert_eq!(r(Some("GNOME Shell")), Desktop);
         assert_eq!(r(Some("Mutter")), Desktop);
+        // Mutter keeps desktop windows at the bottom: on top means a dock.
+        for layer in [Layer::Top, Layer::Overlay] {
+            assert_eq!(resolve_x11_window_type(Auto, Some("GNOME Shell"), layer), Dock);
+        }
+        assert_eq!(resolve_x11_window_type(Auto, Some("KWin"), Layer::Top), NormalBelow);
+        assert_eq!(resolve_x11_window_type(Auto, Some("i3"), Layer::Top), OverrideRedirect);
         assert_eq!(r(Some("Mutter (Muffin)")), NormalBelow);
         assert_eq!(r(Some("Xfwm4")), NormalBelow);
         assert_eq!(r(Some("Openbox")), NormalBelow);
@@ -405,6 +449,6 @@ mod tests {
         assert_eq!(r(Some("LG3D")), OverrideRedirect);
         assert_eq!(r(None), OverrideRedirect);
         assert_eq!(r(Some("SomethingNew")), NormalBelow);
-        assert_eq!(resolve_x11_window_type(Dock, Some("KWin")), Dock, "explicit choice wins");
+        assert_eq!(resolve_x11_window_type(Dock, Some("KWin"), Layer::Bottom), Dock, "explicit choice wins");
     }
 }

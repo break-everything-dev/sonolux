@@ -22,6 +22,7 @@ Sonolux is a clean-room, MIT-licensed successor to [GLava](https://github.com/ja
 - **20 colour palettes**, or follow your desktop's accent colour, or let them drift.
 - **A small GUI, a friendly CLI and a background service.** Click, type, or bind `sonolux next` to a key.
 - **Built to be light.** It idles when the music stops, pausing draws nothing, and `fps`, `render_scale` and a cost label per visualization let you tune the rest (real-GPU numbers are still to come, see below).
+- **Your choice of GPU or CPU.** Draws on the graphics card your desktop uses, falls back to the CPU by itself if the card fails, and can be told to stay off the GPU (`render.gpu = "software"`).
 - **Hear everything.** Follows your default output via PipeWire or PulseAudio, or reads an MPD FIFO.
 - **Write your own.** A visualization is a folder with a TOML file and a GLSL shader. Hot reload included.
 

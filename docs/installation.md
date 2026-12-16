@@ -71,7 +71,7 @@ Only the Debian/Ubuntu list was built and tested by the Sonolux team. The Fedora
 ### What you need at run time
 
 * **A sound server**: PipeWire (with or without `pipewire-pulse`) or PulseAudio. MPD users can use its FIFO output instead; see {doc}`audio`.
-* **OpenGL**: Mesa or your GPU's driver, giving OpenGL 3.3 core or OpenGL ES 3.0. Software rendering works but is slow.
+* **OpenGL**: Mesa or your GPU's driver, giving OpenGL 3.3 core (OpenGL ES is not supported). Software rendering works but is slow, and Mesa is also what Sonolux falls back on if your graphics card cannot draw; see {doc}`performance`.
 * **A Wayland or X11 session.** For the transparent desktop layer on X11 you also need a compositing manager (see {doc}`desktop-mode`).
 * **ffmpeg** (optional): only needed for `sonolux render` to write `.mp4`, `.webm` or `.gif` videos.
 

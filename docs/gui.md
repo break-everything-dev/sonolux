@@ -42,7 +42,7 @@ Every visualization as a thumbnail. Click one to show it on every instance (or o
 
 An *instance* is one visualizer on one or more screens. Here you can
 
-* see each running instance, whether it is **Live**, **Paused** or **Resting** (quiet music), and pause or stop it;
+* see each running instance, whether it is **Live**, **Paused** or **Resting** (quiet music), and pause or stop it. A red **No output** badge means the instance cannot draw; hover over it to read why ("Cannot draw: ...");
 * start or remove instances **saved** in your config but not currently running;
 * **Add desktop instance**, which opens this dialog:
 
@@ -70,8 +70,10 @@ Settings are grouped in plain language, and each change is saved to your config 
 | This window | Light, dark or system appearance | (panel only) |
 | Audio | Where Sonolux listens | `audio.backend`, `audio.device` |
 | Response | Sensitivity, automatic levelling, beat sensitivity | `analysis.sensitivity`, `analysis.auto_gain`, `analysis.beat_sensitivity` |
-| Performance | Frame-rate limit, render scale, rest after silence | `render.fps`, `render.render_scale`, `render.silence_timeout` |
+| Performance | Use the graphics card, frame-rate limit, render scale, rest after silence | `render.gpu`, `render.fps`, `render.render_scale`, `render.silence_timeout` |
 | Playlist | Change every N seconds, change on the beat | `playlist.duration_secs`, `playlist.switch_on_beat` |
+
+*Use the graphics card* is on by default (`gpu = "auto"`). Switch it off to draw on the processor and leave the GPU free for games and other programs; this costs CPU time. The change applies at once: the visualizer restarts itself in place and keeps your instances. Under the toggle the panel says what the visualizer draws on, for example "Drawing on the graphics card (AMD Radeon ...)." or "Drawing on the processor (llvmpipe ...).", and shows any problem. If the graphics card fails while the toggle is on, Sonolux moves to the processor by itself and says so here; see {doc}`troubleshooting`.
 
 *Open config file* edits the file directly for everything else; see {doc}`configuration`. If the file has a mistake, the panel shows it and offers *Check again*.
 

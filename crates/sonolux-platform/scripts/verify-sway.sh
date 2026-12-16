@@ -78,7 +78,7 @@ stop_ring() { kill "$RING" 2>/dev/null; wait "$RING" 2>/dev/null; sleep 0.5; }
 
 # ----------------------------------------------------------- bottom layer
 LOG=bottom
-WAYLAND_DEBUG=1 ring --mode desktop --anchor bottom --height 35%
+WAYLAND_DEBUG=1 ring --mode desktop --layer bottom --anchor bottom --height 35%
 check "layer surface ready on HEADLESS-1 (1280x252)" grep -q "ready id=.* size=1280x252 .*output=HEADLESS-1" "$OUT/bottom.log"
 check "protocol: layer = bottom (1), anchored bottom|left|right" \
     grep -qE 'get_layer_surface\(.*, 1, "sonolux-demo"\)' "$OUT/bottom.err"
@@ -141,7 +141,7 @@ check "full-screen mode covers the output from the first frame" grep -q 'ready i
 
 # ------------------------------------------------------------------ hotplug
 LOG=hotplug
-ring --mode desktop --anchor bottom --height 35% --fps 15
+ring --mode desktop --layer bottom --anchor bottom --height 35% --fps 15
 swaymsg -q create_output; sleep 3
 check "hotplug: new output reported and covered" bash -c \
     "grep -q 'EVENT outputs HEADLESS-1,HEADLESS-2' '$OUT/hotplug.log' && grep -q 'ready id=.*output=HEADLESS-2' '$OUT/hotplug.log'"
@@ -155,7 +155,7 @@ XDISP=$(tr '\0' '\n' <"/proc/$(pgrep -n -x sway)/environ" 2>/dev/null | sed -n '
 [ -z "$XDISP" ] && XDISP=$(pgrep -a Xwayland | grep -- '-wm ' | grep -o ' :[0-9]*' | tail -1 | tr -d ' ')
 if [ -n "$XDISP" ]; then
     LOG=x11hotplug
-    DISPLAY=$XDISP ring --backend x11 --mode desktop --anchor bottom --height 35% --fps 15
+    DISPLAY=$XDISP ring --backend x11 --mode desktop --layer bottom --anchor bottom --height 35% --fps 15
     check "X11 backend on Xwayland: desktop window on HEADLESS-1" grep -q 'ready id=.*output=HEADLESS-1' "$OUT/x11hotplug.log"
     swaymsg -q create_output; sleep 0.5
     out2=$(swaymsg -t get_outputs | python3 -c "import json,sys; print([o['name'] for o in json.load(sys.stdin)][-1])")
@@ -172,7 +172,7 @@ fi
 
 # --------------------------------------------------------------------- idle
 LOG=idle
-ring --mode desktop --anchor bottom --height 35% --idle-after 2
+ring --mode desktop --layer bottom --anchor bottom --height 35% --idle-after 2
 sleep 3
 P=$RING
 t0=$(awk '{print $14+$15}' "/proc/$P/stat"); sleep 10; t1=$(awk '{print $14+$15}' "/proc/$P/stat")

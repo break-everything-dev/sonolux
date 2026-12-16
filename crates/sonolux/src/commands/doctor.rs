@@ -494,6 +494,58 @@ fn daemon(report: &mut Report, global: &GlobalArgs) -> Option<StatusInfo> {
     daemon_status
 }
 
+/// The KDE Plasma wallpaper: installed, runnable, able to show the stream.
+fn plasma_wallpaper(report: &mut Report) {
+    const SECTION: &str = "Plasma wallpaper";
+    let id = super::wallpaper::PLASMA_PLUGIN_ID;
+    let installed = std::iter::once(super::wallpaper::plasma_dir())
+        .chain(
+            ["/usr/share", "/usr/local/share"]
+                .map(|d| std::path::Path::new(d).join("plasma/wallpapers").join(id)),
+        )
+        .find(|d| d.join("contents/ui/main.qml").is_file());
+    let kde = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_ascii_uppercase().contains("KDE");
+    let Some(dir) = installed else {
+        if kde {
+            report.add(
+                SECTION,
+                Level::Info,
+                "not installed (Sonolux can be your Plasma wallpaper)",
+                Some("sonolux wallpaper install".into()),
+            );
+        }
+        return;
+    };
+    let qml = std::fs::read_to_string(dir.join("contents/ui/main.qml")).unwrap_or_default();
+    // The command it runs: `"/path/sonolux".indexOf(...)`, or plain `sonolux`.
+    let bin = qml
+        .split("readonly property string sonolux: \"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .filter(|b| !b.starts_with('@'))
+        .map(str::to_owned);
+    match bin.as_deref() {
+        Some(b) if !std::path::Path::new(b).is_file() => report.add(
+            SECTION,
+            Level::Warn,
+            format!("installed in {}, but it runs {b}, which does not exist", pretty_path(&dir)),
+            Some("sonolux wallpaper install".into()),
+        ),
+        Some(b) => {
+            report.add(SECTION, Level::Ok, format!("installed in {} (runs {b})", pretty_path(&dir)), None)
+        }
+        None => report.add(SECTION, Level::Ok, format!("installed in {}", pretty_path(&dir)), None),
+    }
+    if !super::wallpaper::kpipewire_found() {
+        report.add(
+            SECTION,
+            Level::Warn,
+            "KDE's PipeWire module for QML (kpipewire) was not found: the wallpaper can only show its picture",
+            Some("install kpipewire (qml6-module-org-kde-pipewire on Debian and Ubuntu)".into()),
+        );
+    }
+}
+
 /// Run every check and print the report.
 pub fn run(global: &GlobalArgs, boot: &Boot) -> Result<()> {
     let mut report = Report::default();
@@ -506,6 +558,7 @@ pub fn run(global: &GlobalArgs, boot: &Boot) -> Result<()> {
     let configured = Config::load(&config_path(global)).map(|c| c.audio.backend).unwrap_or_default();
     audio(&mut report, daemon_status.as_ref(), configured);
     config_and_presets(&mut report, global)?;
+    plasma_wallpaper(&mut report);
     report.checks.extend(daemon_report.checks);
     let failed = report.checks.iter().filter(|c| c.level == Level::Fail).count();
     if global.json {

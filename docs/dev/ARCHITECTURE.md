@@ -96,6 +96,20 @@ instances from the config and the well-known IPC socket.
 * **IPC** runs on its own thread (blocking Unix socket, JSON lines), forwards
   requests to the main thread through the platform proxy and waits for the
   reply.
+* **Background pictures** (`background_image`) are decoded on helper threads
+  (`crates/sonolux/src/background.rs`), shared by every renderer that shows
+  them, and composited under the visuals in the renderer's final pass.
+* **Streams** (`mode = "stream"`, the KDE Plasma wallpaper) have no surface.
+  A PipeWire thread (`crates/sonolux/src/stream.rs`) owns the driver video
+  streams and sends `Tick` events while a consumer is connected. On each tick
+  the main thread (`app/platform_glue/streams.rs`) reconciles every stream like
+  a window, with the same `reconcile_renderer`, but into a list of operations,
+  and sends them with the frame to draw to the stream render thread
+  (`app/platform_glue/stream_render.rs`). That thread owns one `OfflineRenderer`
+  per stream, with EGL contexts that are only ever current on it, so window
+  contexts (EGL or GLX) on the main thread are never disturbed. It reads each
+  frame back and hands it to the PipeWire thread, which copies it into the
+  stream's shared-memory buffers. One draw per stream is in flight at a time.
 
 ## Contracts
 

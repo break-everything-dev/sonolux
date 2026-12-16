@@ -1037,14 +1037,14 @@ impl PresetLibrary {
     ///   falling back to every preset when there is none or nothing in it
     ///   suits the instance.
     pub fn candidates(&self, playlist: &PlaylistConfig, instance: &InstanceConfig) -> Vec<String> {
+        // Desktop layers show what is behind them, and so does a picture
+        // under the visuals: opaque presets would hide it.
+        let see_through = (instance.mode == Mode::Desktop || instance.background_image.is_some())
+            && !instance.allow_opaque_presets;
         let suitable = |ids: &mut dyn Iterator<Item = &str>| -> Vec<String> {
             ids.filter(|id| self.get(id).is_some())
                 .filter(|id| !playlist.exclude.iter().any(|x| x == id))
-                .filter(|id| {
-                    instance.mode != Mode::Desktop
-                        || instance.allow_opaque_presets
-                        || self.get(id).is_some_and(|p| p.manifest.transparent)
-                })
+                .filter(|id| !see_through || self.get(id).is_some_and(|p| p.manifest.transparent))
                 .map(str::to_owned)
                 .collect()
         };
@@ -1055,7 +1055,7 @@ impl PresetLibrary {
             return suitable(&mut playlist.presets.iter().map(String::as_str));
         }
         let curated = self
-            .curated(instance.mode)
+            .curated(if see_through { Mode::Desktop } else { instance.mode })
             .map(|list| suitable(&mut list.iter().map(String::as_str)))
             .unwrap_or_default();
         if curated.is_empty() {
@@ -1200,6 +1200,12 @@ mod tests {
         );
         assert_eq!(lib.unknown_curated(), [("desktop".to_owned(), "ghost".to_owned())]);
         assert_eq!(lib.candidates(&playlist, &desktop), ["b"], "unknown ids are skipped");
+        let pictured = InstanceConfig { background_image: Some("sky.png".into()), ..full.clone() };
+        assert_eq!(
+            lib.candidates(&playlist, &pictured),
+            ["b"],
+            "a picture under the visuals: see-through only"
+        );
         assert_eq!(lib.candidates(&playlist, &full), ["d", "a"], "in the curated order");
         assert_eq!(lib.candidates(&playlist, &window), ["d", "a"], "windows use the fullscreen list");
 

@@ -3336,6 +3336,7 @@ dependencies = [
  "image",
  "jxl-oxide",
  "libc",
+ "pipewire",
  "serde",
  "serde_ignored",
  "serde_json",

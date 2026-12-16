@@ -92,6 +92,13 @@ case $prefix in
     *) unit_dir=$D/lib/systemd/user ;;
 esac
 
+# The installed command, escaped for a sed replacement (|, & and \).
+bin_sed=$(printf '%s' "$prefix/bin/sonolux" | sed -e 's/[\\|&]/\\&/g')
+
+# The KDE Plasma wallpaper package (its QML runs the sonolux command).
+plasma_dir=$D/share/plasma/wallpapers/io.github.break_everything_dev.sonolux
+plasma_files="metadata.json contents/config/main.xml contents/ui/main.qml contents/ui/Stream.qml contents/ui/config.qml"
+
 # --- helpers ------------------------------------------------------------------
 run() {
     if [ "$dry" -eq 1 ]; then
@@ -129,6 +136,9 @@ list_files() {
         [ -f "$f" ] || continue
         printf '%s\n' "$D/share/sonolux/thumbnails/$(basename -- "$f")"
     done
+    for f in $plasma_files; do
+        printf '%s\n' "$plasma_dir/$f"
+    done
 }
 
 # --- uninstall ----------------------------------------------------------------
@@ -143,6 +153,7 @@ if [ "$uninstall" -eq 1 ]; then
     done
     # Remove directories that are now empty (never anything shared by others).
     for d in "$D/share/sonolux/thumbnails" "$D/share/sonolux" "$D/share/doc/sonolux" \
+        "$plasma_dir/contents/ui" "$plasma_dir/contents/config" "$plasma_dir/contents" "$plasma_dir" \
         "$unit_dir"; do
         if [ -d "$d" ]; then run rmdir -- "$d" 2>/dev/null || true; fi
     done
@@ -223,6 +234,18 @@ for f in "$root"/data/thumbnails/*.jpg "$root"/data/thumbnails/*.png; do
     put 644 "$f" "$D/share/sonolux/thumbnails/$(basename -- "$f")"
 done
 
+# The Plasma wallpaper: @SONOLUX_BIN@ becomes the installed command (like
+# the systemd unit), so it works even when the prefix is not on PATH.
+for f in $plasma_files; do
+    run mkdir -p "$(dirname -- "$plasma_dir/$f")"
+    if [ "$dry" -eq 1 ]; then
+        say "would install $plasma_dir/$f"
+    else
+        sed "s|@SONOLUX_BIN@|$bin_sed|g" "$root/data/plasma/wallpaper/$f" >"$plasma_dir/$f"
+        chmod 644 "$plasma_dir/$f"
+    fi
+done
+
 # systemd user unit: the template's @SONOLUX_BIN@ becomes the final binary path
 # (without DESTDIR). `sonolux service enable` writes its own copy into
 # ~/.config/systemd/user, which takes precedence; this one serves packagers.
@@ -234,7 +257,7 @@ else
         *[[:space:]\"\'\\%\$]*) die "the prefix contains characters that cannot go into a systemd unit; pick another --prefix" ;;
     esac
     # Only real directives are filled in, never comment lines.
-    sed "/^[#;]/!s|@SONOLUX_BIN@|$prefix/bin/sonolux|g" "$root/data/systemd/sonolux.service" >"$unit_dir/sonolux.service"
+    sed "/^[#;]/!s|@SONOLUX_BIN@|$bin_sed|g" "$root/data/systemd/sonolux.service" >"$unit_dir/sonolux.service"
     chmod 644 "$unit_dir/sonolux.service"
 fi
 

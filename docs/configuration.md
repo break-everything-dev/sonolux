@@ -97,7 +97,7 @@ Write one `[[instance]]` table per visualizer. With none, Sonolux runs a single 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | string | `"desktop"` | Name used by the CLI (`sonolux next --instance desktop`). |
-| `mode` | string | `"desktop"` | `"desktop"` (transparent, click-through, on top of your windows or on the desktop, see `layer`), `"window"` (a normal resizable window) or `"fullscreen"` (opaque). |
+| `mode` | string | `"desktop"` | `"desktop"` (transparent, click-through, on top of your windows or on the desktop, see `layer`), `"window"` (a normal resizable window), `"fullscreen"` (opaque) or `"stream"` (no window: a PipeWire video stream that another program shows, such as the {doc}`plasma-wallpaper`; `width` and `height` in pixels set its size, 1920x1080 otherwise). |
 | `output` | string | `"all"` | `"all"`, `"primary"`, or a connector name such as `"DP-1"`. See `sonolux list outputs`. |
 | `preset` | string | unset | Pin one visualization. Unset follows the playlist. |
 | `layer` | string | `"top"` | Desktop mode stacking. `"top"` (the default) is on top of your windows, click-through. `"bottom"` is on the desktop: above the wallpaper, behind every window. `"overlay"` is above everything, even full-screen apps. `"background"` is with the wallpaper. Plain words work too: `"desktop"`, `"below"` and `"behind"` mean `"bottom"`; `"above"` and `"on-top"` mean `"top"`; `"wallpaper"` means `"background"`. See {doc}`desktop-mode`. |

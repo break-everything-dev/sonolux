@@ -107,6 +107,15 @@ fn systemctl_query(args: &[&str]) -> String {
     systemctl(args).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned()).unwrap_or_default()
 }
 
+/// Start the enabled `sonolux.service` now (the wallpaper starting Sonolux
+/// early in a session). `false` when there is no such service, or it did
+/// not start.
+pub fn start_enabled_service() -> bool {
+    systemd_available()
+        && systemctl_query(&["is-enabled", "sonolux.service"]) == "enabled"
+        && systemctl_ok(&["start", "sonolux.service"]).is_ok()
+}
+
 /// True when a systemd user manager is reachable.
 pub fn systemd_available() -> bool {
     Command::new("systemctl")

@@ -9,6 +9,7 @@ mod background;
 mod cli;
 mod commands;
 mod graphics;
+mod stream;
 mod table;
 
 use std::process::ExitCode;
@@ -222,6 +223,7 @@ fn dispatch(cli: &Cli, boot: graphics::Boot) -> Result<()> {
             control::background(g, image.as_deref(), *fit, target.instance.as_deref())
         }
         Command::PickImage { title } => commands::misc::pick_image(title),
+        Command::Wallpaper { action } => commands::wallpaper::run(g, action),
         Command::Fullscreen(args) => {
             // After an in-place restart this process is the visualizer:
             // asking "the daemon" would ask itself.

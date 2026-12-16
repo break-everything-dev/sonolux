@@ -370,6 +370,7 @@ impl ControlLoop {
                 format!("Saved. {} will change after Sonolux restarts.", restart_needed.join(", ")),
             ),
             Response::Instances(_)
+            | Response::Stream(_)
             | Response::Ok
             | Response::Reloaded { .. }
             | Response::Pong { .. }

@@ -235,6 +235,21 @@ pub enum Command {
         #[command(flatten)]
         target: Target,
     },
+    /// Sonolux as your wallpaper: install the KDE Plasma wallpaper, or
+    /// stream a visualizer to it (and to any PipeWire video player).
+    #[command(after_help = "\
+Examples:
+  sonolux wallpaper install          then pick \"Sonolux\" in Plasma's wallpaper settings
+  sonolux wallpaper open wallpaper-DP-1 --size 2560x1440 --json
+  sonolux wallpaper close wallpaper-DP-1
+
+The Plasma wallpaper runs `open` and `close` itself; `open` starts Sonolux
+(without the visualizers of your config file) when it is not running.")]
+    Wallpaper {
+        /// Action.
+        #[command(subcommand)]
+        action: WallpaperAction,
+    },
     /// Internal: let the user choose an image (the control panel's
     /// "Choose…"). Prints the file's path, or nothing when cancelled.
     #[command(hide = true)]
@@ -433,6 +448,10 @@ pub struct DaemonArgs {
     /// Reload user presets automatically when their files change.
     #[arg(long)]
     pub watch: bool,
+    /// Start without the visualizers of the config file (`sonolux start`
+    /// starts them later).
+    #[arg(long)]
+    pub no_instances: bool,
 }
 
 /// `sonolux fullscreen`.
@@ -622,6 +641,56 @@ pub enum ServiceAction {
     Disable(ServiceOpts),
     /// Show whether the service is installed, enabled and running.
     Status(ServiceOpts),
+}
+
+/// `sonolux wallpaper` actions.
+#[derive(Debug, Clone, Subcommand)]
+pub enum WallpaperAction {
+    /// Install the Sonolux wallpaper for KDE Plasma 6 in your home folder.
+    Install,
+    /// Remove the Sonolux wallpaper for KDE Plasma from your home folder.
+    Uninstall,
+    /// Start (or update) a visualizer streamed through PipeWire, and print
+    /// the node to show it from. Starts Sonolux if it is not running.
+    Open(WallpaperOpenArgs),
+    /// Stop a streamed visualizer.
+    Close {
+        /// Its name.
+        name: String,
+    },
+}
+
+/// `sonolux wallpaper open`.
+#[derive(Debug, Clone, Args)]
+pub struct WallpaperOpenArgs {
+    /// Name of the instance (for example one per screen: wallpaper-DP-1).
+    pub name: String,
+    /// Frame size in pixels.
+    #[arg(long, value_name = "WxH", value_parser = parse_size, default_value = "1920x1080")]
+    pub size: (u32, u32),
+    /// Show only this visualization (default: the playlist).
+    #[arg(long, value_name = "ID")]
+    pub preset: Option<String>,
+    /// Palette (`preset`, `auto`, `accent`, a colour like `#ff8800`, or a palette id).
+    #[arg(long, value_name = "ID")]
+    pub palette: Option<String>,
+    /// A picture under the visuals: an image file, `wallpaper`, or `none`.
+    #[arg(long, value_name = "IMAGE")]
+    pub background: Option<String>,
+    /// How the picture fills the frame: cover, contain, stretch or center.
+    #[arg(long, value_name = "FIT")]
+    pub fit: Option<BackgroundFit>,
+    /// A soft dark halo behind the visuals, 0 (off) to 1.
+    #[arg(long, value_name = "0..1", value_parser = parse_unit_interval)]
+    pub backdrop: Option<f32>,
+    /// Stop the stream 15 seconds after this process ends: a process id,
+    /// or `parent` for the program that ran this command.
+    #[arg(long, value_name = "PID|parent")]
+    pub owner: Option<String>,
+    /// Stop the stream when no `open` for it came for this many seconds
+    /// (a viewer repeats `open` while it shows the stream).
+    #[arg(long, value_name = "SECS", value_parser = clap::value_parser!(u32).range(10..))]
+    pub expire: Option<u32>,
 }
 
 /// Options shared by `service` actions.
@@ -892,6 +961,40 @@ mod tests {
             Command::Service { action: ServiceAction::Enable { no_start: true, .. } }
         ));
         assert!(matches!(parse(&["completions", "zsh"]).command, Command::Completions { .. }));
+        assert!(matches!(
+            parse(&["daemon", "--detach", "--no-instances"]).command,
+            Command::Daemon(DaemonArgs { detach: true, no_instances: true, .. })
+        ));
+        let Command::Wallpaper { action: WallpaperAction::Open(open) } = parse(&[
+            "wallpaper",
+            "open",
+            "wallpaper-DP-1",
+            "--size",
+            "2560x1440",
+            "--background",
+            "none",
+            "--fit",
+            "contain",
+            "--owner",
+            "parent",
+            "--expire",
+            "120",
+        ])
+        .command
+        else {
+            panic!("wallpaper open")
+        };
+        assert_eq!((open.name.as_str(), open.size), ("wallpaper-DP-1", (2560, 1440)));
+        assert_eq!(open.fit, Some(BackgroundFit::Contain));
+        assert_eq!((open.owner.as_deref(), open.expire), (Some("parent"), Some(120)));
+        assert!(
+            Cli::try_parse_from(["sonolux", "wallpaper", "open", "x", "--expire", "3"]).is_err(),
+            "too short"
+        );
+        assert!(matches!(
+            parse(&["wallpaper", "close", "x"]).command,
+            Command::Wallpaper { action: WallpaperAction::Close { .. } }
+        ));
         assert!(
             matches!(parse(&["gui", "--foo", "bar"]).command, Command::Gui { ref args } if args.len() == 2)
         );

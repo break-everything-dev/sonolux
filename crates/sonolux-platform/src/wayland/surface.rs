@@ -37,6 +37,9 @@ impl WlState {
                 spec.output.as_deref().unwrap_or_default()
             )));
         }
+        if mode == Mode::Stream {
+            return Err(PlatformError::Unsupported("stream instances have no surface".into()));
+        }
         let wl_surface = self.compositor.create_surface(&self.qh);
         let (role, scale) = match mode {
             Mode::Desktop => {
@@ -67,7 +70,7 @@ impl WlState {
                 layer.commit();
                 (Role::Layer(layer), scale)
             }
-            Mode::Window | Mode::Fullscreen => {
+            Mode::Window | Mode::Fullscreen | Mode::Stream => {
                 let xdg = self
                     .xdg
                     .as_ref()

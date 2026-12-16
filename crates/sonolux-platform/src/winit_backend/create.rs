@@ -64,6 +64,9 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
             }
             Mode::Window => (self.window_attributes(base, &spec), None),
             Mode::Fullscreen => (self.fullscreen_attributes(el, base, &spec), None),
+            Mode::Stream => {
+                return Err(PlatformError::Unsupported("stream instances have no surface".into()));
+            }
         };
         let window = glutin_winit::finalize_window(el, attrs, &config).map_err(PlatformError::x11)?;
         let raw = window.window_handle().map_err(PlatformError::gl)?.as_raw();

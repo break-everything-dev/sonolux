@@ -75,6 +75,8 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &signals::Relay) -> Resu
         if let Err(e) = state.start(inst, &mut host) {
             anyhow::bail!(e.message);
         }
+    } else if opts.daemon && opts.no_instances {
+        state.hold_configured();
     } else if opts.daemon {
         state.start_configured(&mut host);
     }

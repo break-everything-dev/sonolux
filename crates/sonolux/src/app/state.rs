@@ -337,6 +337,14 @@ impl AppState {
         }
     }
 
+    /// `daemon --no-instances`: treat the configured instances as stopped
+    /// by the user (a reload does not start them; `sonolux start` does).
+    pub fn hold_configured(&mut self) {
+        for cfg in self.config.effective_instances() {
+            self.stopped_by_user.insert(cfg.name);
+        }
+    }
+
     /// What an in-place restart needs: the running instances (in start
     /// order) and the configured ones the user stopped.
     pub fn snapshot(&self) -> (Vec<InstanceSnapshot>, Vec<String>) {
@@ -444,6 +452,91 @@ impl AppState {
         self.instances.push((inst, origin));
         self.bus.publish(Event::InstanceStarted { instance: name });
         Ok(())
+    }
+
+    /// Start a stream instance, or update the running one of that name
+    /// (see [`Request::OpenStream`]): its size, pinned preset, background
+    /// picture and palette follow `cfg` and `palette`.
+    pub fn open_stream(
+        &mut self,
+        mut cfg: InstanceConfig,
+        palette: Option<String>,
+        host: &mut dyn Host,
+    ) -> Result<(), HostError> {
+        cfg.mode = Mode::Stream;
+        cfg.autostart = false;
+        let invalid = |message: String| HostError { kind: ErrorKind::InvalidArgument, message };
+        let problems = cfg.problems();
+        if !problems.is_empty() {
+            return Err(invalid(problems.join("; ")));
+        }
+        if let Some(p) = cfg.preset.as_deref().filter(|p| self.library.get(p).is_none()) {
+            return Err(HostError { kind: ErrorKind::NotFound, message: format!("unknown preset {p:?}") });
+        }
+        // Everything is checked before anything starts.
+        if let Some(palette) = &palette {
+            let choice = palette.parse::<PaletteChoice>().map_err(invalid)?;
+            choice
+                .check(&self.library)
+                .map_err(|message| HostError { kind: ErrorKind::NotFound, message })?;
+        }
+        let name = cfg.name.clone();
+        match self.index_of(&name) {
+            None => self.start_instance(cfg, Origin::AdHoc, host)?,
+            Some(idx) => {
+                let inst = &mut self.instances[idx].0;
+                if inst.cfg.mode != Mode::Stream {
+                    return Err(invalid(format!(
+                        "{name:?} is already running as a {:?} instance",
+                        inst.cfg.mode
+                    )));
+                }
+                if inst.cfg.background_image != cfg.background_image {
+                    inst.background_error = None;
+                }
+                let pinned = (inst.cfg.preset != cfg.preset).then(|| cfg.preset.clone());
+                inst.cfg = cfg;
+                let gone = inst.refresh_candidates(&self.config, &self.library);
+                let next = match pinned {
+                    Some(Some(p)) => Some(p),
+                    // Unpinned: back to the rotation.
+                    Some(None) => inst.playlist_current(),
+                    None => gone,
+                };
+                if let Some(p) = next.filter(|p| *p != self.instances[idx].0.preset()) {
+                    self.switch(idx, &p, TransitionKind::Cut);
+                }
+                if let Some(p) = self.see_through_choice(idx) {
+                    self.switch(idx, &p, TransitionKind::Cut);
+                    // Without the opaque preset it left.
+                    self.instances[idx].0.refresh_candidates(&self.config, &self.library);
+                }
+            }
+        }
+        if let Some(palette) = palette {
+            if let Response::Error { kind, message } =
+                self.handle(Request::SetPalette { instance: Some(name), palette }, host)
+            {
+                return Err(HostError { kind, message });
+            }
+        }
+        Ok(())
+    }
+
+    /// A see-through preset to show instead of the current one, when the
+    /// instance has a picture under the visuals that an opaque preset would
+    /// hide (unless the preset is pinned or opaque ones are allowed).
+    fn see_through_choice(&mut self, idx: usize) -> Option<String> {
+        let inst = &self.instances[idx].0;
+        if inst.cfg.background_image.is_none() || inst.cfg.allow_opaque_presets || inst.cfg.preset.is_some() {
+            return None;
+        }
+        if self.library.get(inst.preset()).is_none_or(|p| p.manifest.transparent) {
+            return None;
+        }
+        let list = self.library.candidates(&self.config.playlist, &inst.cfg);
+        let pick = (self.next_seed() >> 33) as usize;
+        list.get(pick % list.len().max(1)).cloned()
     }
 
     /// Stop an instance. In `run` mode the process quits with its last instance.
@@ -905,6 +998,11 @@ impl AppState {
             }
             Request::SetLayer { instance, layer } => self.set_layer(&instance, layer, host),
             Request::SetBackground { instance, image, fit } => self.set_background(&instance, image, fit),
+            // Streams are rendered by the platform glue, which handles this
+            // request itself; without it there is nothing to stream with.
+            Request::OpenStream { .. } => {
+                error(ErrorKind::Unsupported, "this visualizer cannot stream (it has no display)")
+            }
             Request::StartInstance { instance } => match self.start(instance, host) {
                 Ok(()) => Response::Ok,
                 Err(e) => error(e.kind, e.message),
@@ -1033,11 +1131,21 @@ impl AppState {
             Err(e) => return error(e.kind, e.message),
         };
         for idx in targets {
-            self.instances[idx].0.background_error = None;
-            let cfg = &mut self.instances[idx].0.cfg;
-            cfg.background_image.clone_from(&image);
+            let inst = &mut self.instances[idx].0;
+            inst.background_error = None;
+            let had_picture = inst.cfg.background_image.is_some();
+            inst.cfg.background_image.clone_from(&image);
             if let Some(fit) = fit {
-                cfg.background_fit = fit;
+                inst.cfg.background_fit = fit;
+            }
+            // With a picture the rotation keeps to see-through presets.
+            if had_picture != image.is_some() {
+                let gone = inst.refresh_candidates(&self.config, &self.library);
+                if let Some(p) = gone.or_else(|| self.see_through_choice(idx)) {
+                    self.switch(idx, &p, TransitionKind::Cut);
+                    // Without the opaque preset it left.
+                    self.instances[idx].0.refresh_candidates(&self.config, &self.library);
+                }
             }
         }
         Response::Ok
@@ -1848,5 +1956,97 @@ pub(crate) mod tests {
         assert_eq!(o[0].name, "TEST-1");
         assert_eq!(state.handle(Request::Quit, &mut host), Response::Ok);
         assert!(host.quit);
+    }
+
+    fn stream(name: &str) -> InstanceConfig {
+        InstanceConfig {
+            name: name.into(),
+            width: sonolux_core::config::Dimension::Px(640),
+            height: sonolux_core::config::Dimension::Px(360),
+            ..InstanceConfig::default()
+        }
+    }
+
+    #[test]
+    fn streams_start_and_update_in_place() {
+        let (mut state, mut host) = daemon();
+        state.open_stream(stream("wall"), Some("fire".into()), &mut host).unwrap();
+        let inst = state.instance("wall").unwrap();
+        assert_eq!(inst.cfg.mode, Mode::Stream, "the mode is set whatever was asked");
+        assert!(!inst.cfg.autostart);
+        assert_eq!(inst.cfg.stream_size(), (640, 360));
+        assert_eq!(inst.palette(), "fire");
+        assert_eq!(host.opened.last().map(String::as_str), Some("wall"));
+
+        // The same name again: updated, not restarted.
+        let opened = host.opened.len();
+        let pinned = InstanceConfig { preset: Some("tunnel".into()), ..stream("wall") };
+        state.open_stream(pinned, None, &mut host).unwrap();
+        assert_eq!(host.opened.len(), opened, "no second start");
+        assert_eq!(preset_of(&state, "wall"), "tunnel", "a pinned preset switches at once");
+        assert_eq!(state.instance("wall").unwrap().palette(), "fire", "no palette: kept");
+
+        // A picture: an opaque pinned preset stays (it was asked for), an
+        // unpinned rotation moves to a see-through one.
+        let pictured = InstanceConfig { background_image: Some("/x.png".into()), ..stream("wall") };
+        state.open_stream(pictured, None, &mut host).unwrap();
+        let shown = preset_of(&state, "wall");
+        assert_ne!(shown, "tunnel", "the opaque preset would hide the picture");
+        assert!(state.library().get(&shown).unwrap().manifest.transparent);
+    }
+
+    #[test]
+    fn streams_are_checked_like_other_instances() {
+        let (mut state, mut host) = daemon();
+        let bad = InstanceConfig { preset: Some("nope".into()), ..stream("wall") };
+        let e = state.open_stream(bad, None, &mut host).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::NotFound);
+        let e = state.open_stream(stream("desktop"), None, &mut host).unwrap_err();
+        assert!(e.message.contains("already running"), "{}", e.message);
+        let e = state.open_stream(stream("wall"), Some("no-such-palette".into()), &mut host).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::NotFound);
+        // Without a platform glue there is nothing to stream with.
+        let request =
+            Request::OpenStream { instance: Box::new(stream("x")), palette: None, owner: None, expire: None };
+        assert!(matches!(
+            state.handle(request, &mut host),
+            Response::Error { kind: ErrorKind::Unsupported, .. }
+        ));
+    }
+
+    #[test]
+    fn a_picture_moves_the_rotation_to_see_through_presets() {
+        let (mut state, mut host) = daemon();
+        let full =
+            InstanceConfig { name: "full".into(), mode: Mode::Fullscreen, ..InstanceConfig::default() };
+        state.start(full, &mut host).unwrap();
+        state
+            .handle(Request::SetPreset { instance: Some("full".into()), preset: "tunnel".into() }, &mut host);
+        let request =
+            Request::SetBackground { instance: Some("full".into()), image: Some("/x.png".into()), fit: None };
+        assert_eq!(state.handle(request, &mut host), Response::Ok);
+        assert!(state.library().get(&preset_of(&state, "full")).unwrap().manifest.transparent);
+    }
+
+    #[test]
+    fn no_instances_leaves_the_config_alone_until_asked() {
+        let mut host = FakeHost::default();
+        let mut state = state_with(config(), true);
+        state.hold_configured();
+        assert!(state.instances().next().is_none());
+        state.reload_config(&mut host).unwrap();
+        assert!(state.instances().next().is_none(), "a reload does not start them either");
+        let desktop = state.config().effective_instances().remove(0);
+        state.start(desktop, &mut host).unwrap();
+        assert!(state.instance("desktop").is_some(), "but `start` does");
+    }
+
+    #[test]
+    fn a_rejected_stream_starts_nothing() {
+        let (mut state, mut host) = daemon();
+        let before = host.opened.len();
+        assert!(state.open_stream(stream("wall"), Some("no-such-palette".into()), &mut host).is_err());
+        assert!(state.instance("wall").is_none(), "a bad palette is refused before anything starts");
+        assert_eq!(host.opened.len(), before);
     }
 }

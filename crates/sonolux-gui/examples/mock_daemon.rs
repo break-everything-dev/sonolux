@@ -382,6 +382,12 @@ impl Mock {
                 }
                 Response::Ok
             }
+            Request::OpenStream { .. } => {
+                return Err(Response::Error {
+                    kind: ErrorKind::Unsupported,
+                    message: "the mock daemon does not stream".into(),
+                })
+            }
             Request::SetBackground { instance, image, fit } => {
                 for name in self.targets(&instance)? {
                     if let Some(i) = self.instances.iter_mut().find(|i| i.name == name) {

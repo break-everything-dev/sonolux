@@ -7,7 +7,7 @@ use std::os::fd::AsRawFd;
 use smithay_client_toolkit::reexports::client::globals::{registry_queue_init, GlobalListContents};
 use smithay_client_toolkit::reexports::client::protocol::wl_registry;
 use smithay_client_toolkit::reexports::client::{Connection, Dispatch, QueueHandle};
-use sonolux_core::config::X11WindowType;
+use sonolux_core::config::{Layer, X11WindowType};
 use sonolux_core::output::OutputInfo;
 
 use crate::error::PlatformError;
@@ -52,7 +52,8 @@ pub struct EnvironmentInfo {
     pub x11_compositing: bool,
     /// The X server supports input shapes (required for click-through on X11).
     pub x11_input_shape: bool,
-    /// What `x11_window_type = "auto"` resolves to with this window manager.
+    /// What `x11_window_type = "auto"` resolves to with this window manager
+    /// for the default layer ("on top").
     pub x11_window_type: X11WindowType,
     /// Backend `auto` picks when desktop surfaces are needed (`None`: desktop
     /// mode is impossible here).
@@ -237,7 +238,7 @@ pub fn detect_environment() -> EnvironmentInfo {
     let recommended_window =
         resolve(BackendChoice::Auto, false, wayland.as_ref(), || x11_ok).ok().map(Resolved::as_choice);
     let x = x11.clone().unwrap_or_default();
-    let x11_window_type = resolve_x11_window_type(X11WindowType::Auto, x.wm.as_deref());
+    let x11_window_type = resolve_x11_window_type(X11WindowType::Auto, x.wm.as_deref(), Layer::default());
     if recommended == Some(BackendChoice::X11) {
         if !x.compositing {
             notes.push(

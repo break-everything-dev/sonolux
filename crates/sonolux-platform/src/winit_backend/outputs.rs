@@ -11,6 +11,7 @@ use super::{App, Flavor};
 use crate::handler::AppHandler;
 use crate::spec::{Rect, SurfaceSpec};
 use crate::x11::outputs::X11Monitor;
+use crate::x11::X11Helper;
 
 impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
     /// Current outputs: RandR on X11, winit monitors on Wayland.
@@ -95,7 +96,7 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
             match self.monitors.iter().find(|m| m.info.name == old.info.name) {
                 None => gone.push(*id),
                 Some(new) if new != old => {
-                    let r = desktop_px_rect(&s.spec, new);
+                    let r = desktop_px_rect(&s.spec, new, self.x11.as_ref().and_then(X11Helper::work_area));
                     tracing::info!("{id}: monitor {} changed, moving to {r:?}", new.info.name);
                     // The window was created non-resizable (min = max size
                     // hints), so update the hints or the WM keeps the old size.

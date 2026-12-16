@@ -19,7 +19,7 @@ use crate::pacing::{DoubleClick, FrameTimer};
 use crate::spec::{desktop_rect, Rect, SurfaceSpec};
 use crate::types::{Size, SurfaceId};
 use crate::x11::outputs::X11Monitor;
-use crate::x11::resolve_x11_window_type;
+use crate::x11::{resolve_x11_window_type, X11Helper};
 
 impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
     pub(super) fn create(&mut self, el: &ActiveEventLoop, id: SurfaceId, spec: SurfaceSpec) {
@@ -159,8 +159,9 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
         let monitor = self
             .pick_monitor(spec)
             .ok_or_else(|| PlatformError::Unsupported(format!("output {:?} not found", spec.output)))?;
-        let kind = resolve_x11_window_type(spec.x11_window_type, self.wm_name.as_deref());
-        let rect = desktop_px_rect(spec, &monitor);
+        let kind = resolve_x11_window_type(spec.x11_window_type, self.wm_name.as_deref(), spec.layer);
+        let work_area = self.x11.as_ref().and_then(X11Helper::work_area);
+        let rect = desktop_px_rect(spec, &monitor, work_area);
         let wtype = match kind {
             X11WindowType::NormalBelow | X11WindowType::Auto => WindowType::Normal,
             X11WindowType::Dock => WindowType::Dock,
@@ -240,8 +241,11 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
             if kind == X11WindowType::OverrideRedirect {
                 x11.restack(xid, s.spec.layer)?;
             }
+            let keep_on_top = kind == X11WindowType::OverrideRedirect && crate::x11::above(s.spec.layer);
             match (&self.watcher, s.spec.click_through) {
-                (Some(w), true) => x11.watch_click_through(w.ctl, xid),
+                (Some(w), click_through) if click_through || keep_on_top => {
+                    x11.watch_window(w.ctl, xid, click_through, keep_on_top)
+                }
                 // Without the watcher, re-apply once after the WM had time to manage it.
                 (None, true) => s.reapply_input_at = Some(Instant::now() + Duration::from_secs(1)),
                 _ => {}
@@ -266,21 +270,64 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
 }
 
 /// Pixel rectangle of a desktop surface on an X11 monitor.
-pub(super) fn desktop_px_rect(spec: &SurfaceSpec, monitor: &X11Monitor) -> Rect {
+///
+/// Above windows it keeps clear of panels and docks (the EWMH `work_area`,
+/// as layer-shell compositors do on Wayland), since window managers stack
+/// "above" windows over panels too. Below windows the panels cover it
+/// anyway, so it uses the whole monitor.
+pub(super) fn desktop_px_rect(spec: &SurfaceSpec, monitor: &X11Monitor, work_area: Option<Rect>) -> Rect {
     let scale = if monitor.info.scale > 0.0 { monitor.info.scale } else { 1.0 };
+    let area = match work_area {
+        Some(wa) if crate::x11::above(spec.layer) => clip_to(monitor.px, wa),
+        _ => monitor.px,
+    };
     let logical = Rect::new(
         0,
         0,
-        (f64::from(monitor.px.width) / scale).round() as u32,
-        (f64::from(monitor.px.height) / scale).round() as u32,
+        (f64::from(area.width) / scale).round() as u32,
+        (f64::from(area.height) / scale).round() as u32,
     );
     let r = desktop_rect(spec.anchor, spec.width, spec.height, spec.margin, logical).scaled(scale);
-    Rect::new(monitor.px.x + r.x, monitor.px.y + r.y, r.width, r.height)
+    Rect::new(area.x + r.x, area.y + r.y, r.width, r.height)
+}
+
+/// `monitor` minus what the work area excludes from it. EWMH has one work
+/// area for all monitors, so only edges that fall inside this monitor
+/// count, and a result smaller than half the monitor is ignored.
+fn clip_to(monitor: Rect, wa: Rect) -> Rect {
+    let (mx1, my1) = (monitor.x + monitor.width as i32, monitor.y + monitor.height as i32);
+    let (wx1, wy1) = (wa.x + wa.width as i32, wa.y + wa.height as i32);
+    let x0 = if wa.x > monitor.x && wa.x < mx1 { wa.x } else { monitor.x };
+    let y0 = if wa.y > monitor.y && wa.y < my1 { wa.y } else { monitor.y };
+    let x1 = if wx1 > x0 && wx1 < mx1 { wx1 } else { mx1 };
+    let y1 = if wy1 > y0 && wy1 < my1 { wy1 } else { my1 };
+    let clipped = Rect::new(x0, y0, (x1 - x0).max(0) as u32, (y1 - y0).max(0) as u32);
+    if clipped.width * 2 < monitor.width || clipped.height * 2 < monitor.height {
+        monitor
+    } else {
+        clipped
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn above_windows_keeps_clear_of_panels() {
+        let m = Rect::new(0, 0, 1920, 1080);
+        // A bottom panel and a left dock.
+        assert_eq!(clip_to(m, Rect::new(0, 0, 1920, 1040)), Rect::new(0, 0, 1920, 1040));
+        assert_eq!(clip_to(m, Rect::new(64, 0, 1856, 1080)), Rect::new(64, 0, 1856, 1080));
+        // The work area spans two monitors: only edges inside this one count.
+        assert_eq!(
+            clip_to(Rect::new(1920, 0, 1920, 1080), Rect::new(0, 0, 3840, 1040)),
+            Rect::new(1920, 0, 1920, 1040)
+        );
+        // Nonsense (a work area elsewhere, or tiny): the whole monitor.
+        assert_eq!(clip_to(m, Rect::new(5000, 0, 100, 100)), m);
+        assert_eq!(clip_to(m, Rect::new(0, 0, 300, 200)), m);
+    }
     use sonolux_core::config::{Anchor, Dimension, InstanceConfig};
     use sonolux_core::output::OutputInfo;
 
@@ -306,8 +353,8 @@ mod tests {
         let inst =
             InstanceConfig { anchor: Anchor::Bottom, height: Dimension::Px(100), ..Default::default() };
         let spec = SurfaceSpec::from_instance(&inst, None);
-        assert_eq!(desktop_px_rect(&spec, &monitor(1920, 1.0)), Rect::new(1920, 1340, 2560, 100));
+        assert_eq!(desktop_px_rect(&spec, &monitor(1920, 1.0), None), Rect::new(1920, 1340, 2560, 100));
         // 100 logical px at scale 2 = 200 physical.
-        assert_eq!(desktop_px_rect(&spec, &monitor(0, 2.0)), Rect::new(0, 1240, 2560, 200));
+        assert_eq!(desktop_px_rect(&spec, &monitor(0, 2.0), None), Rect::new(0, 1240, 2560, 200));
     }
 }

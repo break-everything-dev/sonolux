@@ -37,7 +37,7 @@ applied to 2 instances (desktop, fullscreen); use -i NAME to pick one
 $ sonolux next -i fullscreen       # only the full-screen view
 ```
 
-`-i` goes after the command (`sonolux set aurora -i desktop`), and every control command takes it: `next`, `prev`, `random`, `set`, `param`, `palette`, `opacity`, `pause`, `resume`, `toggle`. `--help` on any of them repeats the rule.
+`-i` goes after the command (`sonolux set aurora -i desktop`), and every control command takes it: `next`, `prev`, `random`, `set`, `param`, `palette`, `opacity`, `layer`, `pause`, `resume`, `toggle`. `--help` on any of them repeats the rule.
 
 ### Switching visualizations
 
@@ -79,6 +79,26 @@ $ sonolux param nosuch 1
 sonolux: preset "aurora" has no parameter "nosuch" (has: speed, brightness, curtains, scenery)
 ```
 
+### Where it sits: on top or on the desktop
+
+```console
+$ sonolux layer                    # where is each desktop visualizer?
+desktop: on top (layer = "top")
+$ sonolux layer desktop            # behind your windows, above the wallpaper
+$ sonolux layer top -i desktop     # on top of your windows (the default)
+```
+
+The values are `top` (on top), `desktop` (on the desktop; `bottom` means the same), `overlay` (above everything, even full-screen apps; X11 window managers treat it like `top`) and `background` (with the wallpaper). Plain words work too: `below`, `behind`, `above`, `wallpaper`, and even `sonolux layer on top` or `sonolux layer on the desktop`. Without `-i`, every desktop visualizer moves.
+
+The change applies at once: the visualizer moves while it runs, in the same process and with the same visualization. It lasts until that visualizer stops, also across `sonolux reload`, unless you change `layer` in the config file meanwhile: then the file wins. To keep it, set `layer` in your config (the control panel does this for you). Windows and full-screen views cannot be moved, because they stack like any window:
+
+```console
+$ sonolux layer desktop -i win
+sonolux: "win" is a window: windows and full screen stack like any window
+```
+
+See {doc}`desktop-mode` for what each layer means.
+
 ### Pausing
 
 ```console
@@ -96,6 +116,7 @@ $ sonolux fullscreen --fallback-run        # no daemon? run a standalone one ins
 $ sonolux start                            # start the first instance in your config
 $ sonolux start desktop                    # start an instance defined in your config
 $ sonolux start mini --mode window --preset bars    # or invent a new one on the spot
+$ sonolux start desktop --layer desktop             # start it behind your windows
 $ sonolux stop mini                        # close an instance
 ```
 
@@ -110,8 +131,10 @@ Audio     synthetic · built-in synthetic song (120 BPM) · playing
 Platform  headless · none
 
 INSTANCE  MODE     OUTPUTS  PRESET      PALETTE  STATE    FPS  OPACITY
-desktop   desktop  -        hyperspace  preset   playing  0    1.00
+desktop   on top   -        hyperspace  preset   playing  0    1.00
 ```
+
+For a desktop visualizer the MODE column says `on top`, `desktop` (on the desktop), `overlay` or `wallpaper`. The others show `window` or `fullscreen`. With `--json`, each instance also has a `layer` (older daemons do not send it).
 
 On a real desktop, a Graphics line follows the Platform line. For example `Graphics  GPU · AMD Radeon RX 6600 (radeonsi, navi23, LLVM 19.1.7, DRM 3.61)`. It says what draws: `GPU` with the card's name, or `software` with the reason (`render.gpu = software`, `fallback` after a GPU failure, or `no GPU in use` when the driver only offers a CPU renderer). An instance that cannot draw shows the state `no output`, with a line `<instance>: <problem>` under the table. In `--json` output the status has `graphics` (`requested`, `active`, `renderer`, `software`, `problem`) and each instance has `problem`. See {doc}`troubleshooting`.
 
@@ -153,6 +176,7 @@ $ sonolux run --audio-backend synthetic --mode window      # built-in test song
 | Option | Meaning |
 |---|---|
 | `--mode desktop\|window\|fullscreen` | How to show it. |
+| `--layer top\|desktop\|overlay\|background` | Desktop mode only: where it sits. The default is `top`. Also accepted by `sonolux start`. |
 | `--preset ID` | Show only this one instead of following the playlist. |
 | `--output NAME` | Monitor connector, `all` or `primary`. |
 | `-i, --instance NAME` | Use this instance from your config (or name the new one). |

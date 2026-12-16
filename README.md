@@ -8,7 +8,7 @@
 
 Your music has been playing in the dark this whole time. Sonolux fixes that.
 
-It turns whatever you are listening to into light: a **transparent layer on your desktop** that floats behind your windows and never steals a click, a **full-screen show** for parties and movie nights, or a modest window to keep an eye on while you work. It runs on **X11 and Wayland**, on **KDE Plasma and GNOME** (and sway-like compositors), and it tries hard to behave like a polite houseguest: it falls asleep when the music stops, and you can put it on a diet with a couple of settings.
+It turns whatever you are listening to into light: a **transparent layer on your desktop** that floats on top of your windows (click-through) or behind them on the desktop, and never steals a click, a **full-screen show** for parties and movie nights, or a modest window to keep an eye on while you work. It runs on **X11 and Wayland**, on **KDE Plasma and GNOME** (and sway-like compositors), and it tries hard to behave like a polite houseguest: it falls asleep when the music stops, and you can put it on a diet with a couple of settings.
 
 Sonolux is a clean-room, MIT-licensed successor to [GLava](https://github.com/jarcode-foss/glava), the beloved desktop visualizer. Same spirit, brand-new code.
 
@@ -16,7 +16,7 @@ Sonolux is a clean-room, MIT-licensed successor to [GLava](https://github.com/ja
 
 ## Highlights
 
-- **A desktop layer that does not get in the way.** Transparent, below your windows, on every workspace, out of Alt+Tab, never takes focus, and **click-through**: clicks go to whatever is behind it.
+- **A desktop layer that does not get in the way.** Transparent, on top of your windows (click-through) or behind them on the desktop, on every workspace, out of Alt+Tab, never takes focus, and **click-through**: clicks go to whatever is behind it.
 - **Full-screen mode** in the spirit of the old Windows Media Player and Winamp visualizers: colourful, always moving, speeding up and slowing down with the music.
 - **35 visualizations**: 7 classics (bars, waveform, radial, ...), 5 retro psychedelics, and 23 brand-new scenes (auroras, galaxies, wax lamps, neon cities, cymatics, ferrofluid, ...). 17 of them are desktop-ready.
 - **20 colour palettes**, or follow your desktop's accent colour, or let them drift.
@@ -87,7 +87,7 @@ To build the manual yourself: `python3 -m venv .venv && .venv/bin/pip install -r
 We would rather you hear it from us. Everything so far was tested in a **headless container with no GPU** (Mesa's software renderer), with simulated mouse and keyboard input.
 
 - **No real GPU has run Sonolux yet.** We have no frame-time, power or memory numbers from real graphics hardware. Software rendering works but is slow.
-- **Verified** (with injected clicks and keys): the transparent, below-windows, click-through desktop layer on X11 with Openbox, Xfwm4, Mutter, KWin and i3, on sway, on KDE's KWin Wayland (run nested in a virtual X display so real pointer clicks could be sent), and on GNOME's Mutter through XWayland; window and full-screen modes with keys and double-click; PipeWire, PulseAudio and MPD FIFO capture.
+- **Verified** (with injected clicks and keys): the transparent, click-through desktop layer, both "on top" and "on the desktop", on X11 with Openbox, Xfwm4, Mutter, KWin and i3, on sway, on KDE's KWin Wayland (run nested in a virtual X display so real pointer clicks could be sent), and on GNOME's Mutter through XWayland ("on top" and "on the desktop" were checked on sway, KWin Wayland, GNOME (Mutter) and Openbox, and switching while running on sway and GNOME); window and full-screen modes with keys and double-click; PipeWire, PulseAudio and MPD FIFO capture.
 - **Partly verified:** KWin on X11 (transparency could not be observed).
 - **Not verified:** real KDE Plasma and GNOME Shell sessions (including GNOME's desktop-icons extension), Hyprland, Cinnamon, MATE, HiDPI and fractional scaling (not implemented yet), multi-monitor on X11, real input devices and sound cards.
 - **GNOME has no layer-shell**, so desktop mode there runs through XWayland.

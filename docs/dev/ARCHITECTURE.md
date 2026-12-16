@@ -160,9 +160,9 @@ Backend selection (`PlatformOptions.backend = auto`):
 
 | Session | Desktop mode | Window / full-screen |
 |---|---|---|
-| Wayland + `zwlr_layer_shell_v1` (KDE, sway, Hyprland, ...) | layer-shell surface, layer `bottom`, empty input region | xdg toplevel (same backend) |
-| Wayland without layer-shell (GNOME/Mutter) | X11 window through XWayland (desktop type, input shape empty) | native Wayland toplevel |
-| X11 | ARGB window, `_NET_WM_STATE_BELOW/STICKY/SKIP_TASKBAR/SKIP_PAGER`, no input focus, XShape input region empty (click-through), optional override-redirect | normal X11 window |
+| Wayland + `zwlr_layer_shell_v1` (KDE, sway, Hyprland, ...) | layer-shell surface, layer `top` (default) or `bottom` ("desktop"), empty input region | xdg toplevel (same backend) |
+| Wayland without layer-shell (GNOME/Mutter) | X11 window through XWayland (dock type for top, desktop type for bottom; input shape empty) | native Wayland toplevel |
+| X11 | ARGB window, `_NET_WM_STATE_ABOVE` or `BELOW`, `STICKY`, `SKIP_TASKBAR/SKIP_PAGER`, no input focus, XShape input region empty (click-through), optional override-redirect | normal X11 window |
 
 Click-through is implemented by an **empty input region**, never by window
 type tricks: Wayland `wl_surface.set_input_region(empty)`, X11

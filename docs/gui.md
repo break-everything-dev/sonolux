@@ -43,12 +43,13 @@ Every visualization as a thumbnail. Click one to show it on every instance (or o
 An *instance* is one visualizer on one or more screens. Here you can
 
 * see each running instance, whether it is **Live**, **Paused** or **Resting** (quiet music), and pause or stop it. A red **No output** badge means the instance cannot draw; hover over it to read why ("Cannot draw: ...");
+* choose where each running desktop visualizer sits, in its **Position** row: *On top* (above your windows, click-through) or *On the desktop* (behind your windows). Hover over a chip to read what it does. A click applies at once, and for instances from your config file it is saved there too. If the layer is *Above everything* or *With the wallpaper*, neither chip is selected and the name is shown next to them. The placement line reads like "Along the bottom edge, 35% tall, on top";
 * start or remove instances **saved** in your config but not currently running;
 * **Add desktop instance**, which opens this dialog:
 
 ![The "Add a desktop instance" dialog with name, screen, position, size and layer](_static/gui/add-instance.png)
 
-  Pick a name (this is what `sonolux next --instance NAME` uses), the screen, where on the screen it sits (click one of the nine spots, or *Whole screen*), its size, and its layer. The layer choices are in plain words: *Behind windows* (the default and almost always what you want), *With the wallpaper*, *Above windows* and *Above everything*. More about these in {doc}`desktop-mode`.
+  Pick a name (this is what `sonolux next --instance NAME` uses), the screen, where on the screen it sits (click one of the nine spots, or *Whole screen*), its size, and its layer. The layer choices are in plain words: *On top* (the default: above your windows, click-through), *On the desktop* (behind your windows), *With the wallpaper* and *Above everything* (even full-screen video and games). More about these in {doc}`desktop-mode`.
 * open a **full screen** visualizer on any monitor.
 
 ### Tune

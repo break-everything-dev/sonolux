@@ -297,7 +297,7 @@ pub fn format_status(st: &StatusInfo) -> String {
     out
 }
 
-/// "GPU · <renderer>", "software (render.gpu) · <renderer>"...
+/// `GPU · RENDERER`, `software (render.gpu = software) · RENDERER`...
 fn format_graphics(g: &GraphicsStatus) -> String {
     let how = match (g.software, g.requested, g.active) {
         (false, _, _) => "GPU".to_owned(),

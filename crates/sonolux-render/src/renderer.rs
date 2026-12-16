@@ -5,10 +5,12 @@ use std::time::Duration;
 
 use glow::HasContext;
 use sonolux_core::audio::AudioFrame;
+use sonolux_core::config::BackgroundFit;
 use sonolux_core::preset::{ParamValue, PresetLibrary};
 
 use crate::audio_tex::AudioTextures;
 use crate::gl_util::{clear_bound, take_error};
+use crate::image::RgbaImage;
 use crate::osd::Osd;
 use crate::palette::{splitmix, PaletteSelector, PaletteState};
 use crate::post::{CompositeParams, MixMode, Post, SceneRef};
@@ -80,12 +82,25 @@ pub struct FrameInfo {
     /// Strength 0..1 of a soft dark halo drawn behind the content on
     /// transparent surfaces (keeps glow readable on light wallpapers). 0 = off.
     pub backdrop: f32,
+    /// Opacity of the background image (see [`Renderer::set_background`]),
+    /// separate from `opacity` so the visuals can fade out over silence
+    /// while the image stays.
+    pub background_opacity: f32,
 }
 
 impl FrameInfo {
     /// Convenience constructor: opaque, full opacity.
     pub fn new(time: f64, delta: f32, width: u32, height: u32) -> Self {
-        Self { time, delta, width, height, opacity: 1.0, transparent: false, backdrop: 0.0 }
+        Self {
+            time,
+            delta,
+            width,
+            height,
+            opacity: 1.0,
+            transparent: false,
+            backdrop: 0.0,
+            background_opacity: 1.0,
+        }
     }
 }
 
@@ -418,6 +433,7 @@ impl Renderer {
             opacity: info.opacity,
             transparent: info.transparent,
             backdrop: info.backdrop,
+            background_opacity: info.background_opacity,
         };
         let result = self.post.composite(gl, scene, &params, target, (info.width, info.height));
         self.osd.draw(gl, delta, (info.width, info.height), info.opacity);
@@ -482,6 +498,7 @@ impl Renderer {
             opacity: info.opacity,
             transparent: info.transparent,
             backdrop: info.backdrop,
+            background_opacity: info.background_opacity,
         };
         // SAFETY: crate-wide GL contract (see gl_util).
         unsafe { gl.bind_vertex_array(Some(self.vao)) };
@@ -493,6 +510,23 @@ impl Renderer {
             gl.bind_framebuffer(glow::FRAMEBUFFER, target);
         }
         result
+    }
+
+    /// Draw `image` (premultiplied RGBA, top row first) under the visuals,
+    /// fitted with `fit`; `None` removes it. The context must be current.
+    pub fn set_background(
+        &mut self,
+        image: Option<&RgbaImage>,
+        fit: BackgroundFit,
+    ) -> Result<(), RenderError> {
+        self.check_alive()?;
+        let gl = Arc::clone(&self.gl);
+        self.post.set_background(&gl, image, fit)
+    }
+
+    /// Change how the background image fills the output.
+    pub fn set_background_fit(&mut self, fit: BackgroundFit) {
+        self.post.set_background_fit(fit);
     }
 
     /// Release every GL object. The context must be current. The renderer

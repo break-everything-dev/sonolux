@@ -728,6 +728,9 @@ impl AppState {
                     }
                     let inst = &mut self.instances[idx].0;
                     let fixed_changed = old.preset != new_cfg.preset;
+                    if old.background_image != new_cfg.background_image {
+                        inst.background_error = None;
+                    }
                     inst.cfg = new_cfg.clone();
                     if fixed_changed {
                         if let Some(p) = new_cfg.preset.clone().filter(|p| self.library.get(p).is_some()) {
@@ -901,6 +904,7 @@ impl AppState {
                 Response::Ok
             }
             Request::SetLayer { instance, layer } => self.set_layer(&instance, layer, host),
+            Request::SetBackground { instance, image, fit } => self.set_background(&instance, image, fit),
             Request::StartInstance { instance } => match self.start(instance, host) {
                 Ok(()) => Response::Ok,
                 Err(e) => error(e.kind, e.message),
@@ -1011,6 +1015,32 @@ impl AppState {
     fn instance_statuses(&self) -> Vec<InstanceStatus> {
         let now = Instant::now();
         self.instances().map(|i| i.status(&self.library, now)).collect()
+    }
+
+    /// Set or remove instances' background image (this session only; the
+    /// renderers load it on their next frame).
+    fn set_background(
+        &mut self,
+        instance: &Option<String>,
+        image: Option<String>,
+        fit: Option<sonolux_core::config::BackgroundFit>,
+    ) -> Response {
+        if image.as_deref().is_some_and(|i| i.trim().is_empty()) {
+            return error(ErrorKind::InvalidArgument, "the image path is empty");
+        }
+        let targets = match self.targets(instance) {
+            Ok(t) => t,
+            Err(e) => return error(e.kind, e.message),
+        };
+        for idx in targets {
+            self.instances[idx].0.background_error = None;
+            let cfg = &mut self.instances[idx].0.cfg;
+            cfg.background_image.clone_from(&image);
+            if let Some(fit) = fit {
+                cfg.background_fit = fit;
+            }
+        }
+        Response::Ok
     }
 
     /// Move desktop-mode instances to `layer`: recreate their surfaces

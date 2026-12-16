@@ -163,6 +163,21 @@ pub enum Request {
         /// Opacity.
         opacity: f32,
     },
+    /// Set or remove instances' background image (a path or
+    /// `"wallpaper"`; `None` removes it). This changes the running
+    /// instances only; the CLI and the control panel save configured
+    /// instances to the config file instead.
+    SetBackground {
+        /// Target instance (`None`: every desktop-mode instance).
+        #[serde(default)]
+        instance: Option<String>,
+        /// The image, `None` for none.
+        #[serde(default)]
+        image: Option<String>,
+        /// How it fills the visualizer (unchanged when absent).
+        #[serde(default)]
+        fit: Option<crate::config::BackgroundFit>,
+    },
     /// Move desktop-mode instances to another stacking layer ("on top",
     /// "on the desktop"...). Their surfaces are recreated at once; the
     /// choice lasts until the instance stops, also across `reload`.
@@ -332,6 +347,14 @@ pub struct InstanceStatus {
     /// Absent from older daemons.
     #[serde(default)]
     pub layer: Option<crate::config::Layer>,
+    /// Its background image (path or `"wallpaper"`) and fit.
+    /// Absent from older daemons and without an image.
+    #[serde(default)]
+    pub background: Option<(String, crate::config::BackgroundFit)>,
+    /// Why the background image cannot be shown, if so. Absent from older
+    /// daemons.
+    #[serde(default)]
+    pub background_error: Option<String>,
 }
 
 /// Audio capture state.

@@ -60,6 +60,124 @@ fn write_page(cmd: &clap::Command, name: &str, dir: &Path, written: &mut Vec<Pat
     Ok(())
 }
 
+/// `sonolux pick-image`: ask the user for a picture with the desktop's own
+/// file chooser (the XDG desktop portal, else zenity or kdialog). Prints its
+/// path; prints nothing when the user cancels.
+pub fn pick_image(title: &str) -> Result<()> {
+    let picked = match portal_pick_image(title) {
+        Ok(picked) => picked,
+        Err(portal_error) => {
+            tracing::debug!("file chooser portal: {portal_error}");
+            dialog_pick_image(title)
+                .map_err(|e| anyhow!("no file chooser is available ({portal_error}; {e})"))?
+        }
+    };
+    if let Some(path) = picked {
+        println!("{}", path.display());
+    }
+    Ok(())
+}
+
+/// MIME types offered by the file chooser's "Images" filter.
+const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/webp", "image/jxl"];
+
+/// `org.freedesktop.portal.FileChooser.OpenFile`; `Ok(None)` when cancelled.
+fn portal_pick_image(title: &str) -> Result<Option<PathBuf>> {
+    use std::collections::HashMap;
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+
+    let conn = zbus::blocking::Connection::session()?;
+    let sender =
+        conn.unique_name().ok_or_else(|| anyhow!("no D-Bus name"))?.trim_start_matches(':').replace('.', "_");
+    let token = format!("sonolux_{}", std::process::id());
+    // Listen for the answer before asking (the portal may answer at once).
+    let request_path = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
+    let listen = |path: &str| -> Result<zbus::blocking::proxy::SignalIterator<'static>> {
+        let proxy = zbus::blocking::Proxy::new(
+            &conn,
+            "org.freedesktop.portal.Desktop",
+            path.to_owned(),
+            "org.freedesktop.portal.Request",
+        )?;
+        Ok(proxy.receive_signal("Response")?)
+    };
+    let mut responses = listen(&request_path)?;
+    let chooser = zbus::blocking::Proxy::new(
+        &conn,
+        "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.FileChooser",
+    )?;
+    let filter: Vec<(u32, &str)> = IMAGE_TYPES.iter().map(|t| (1u32, *t)).collect();
+    let filters = vec![("Images", filter)];
+    let mut options: HashMap<&str, Value<'_>> = HashMap::new();
+    options.insert("handle_token", Value::from(token.as_str()));
+    options.insert("modal", Value::from(true));
+    options.insert("filters", Value::from(filters.clone()));
+    options.insert("current_filter", Value::from(filters[0].clone()));
+    let handle: OwnedObjectPath = chooser.call("OpenFile", &("", title, options))?;
+    if handle.as_str() != request_path {
+        // An old portal that ignores handle_token.
+        responses = listen(handle.as_str())?;
+    }
+    let message = responses.next().ok_or_else(|| anyhow!("the file chooser went away"))?;
+    let (code, results): (u32, HashMap<String, OwnedValue>) = message.body().deserialize()?;
+    match code {
+        0 => {}
+        1 => return Ok(None),
+        _ => return Err(anyhow!("the file chooser failed")),
+    }
+    let uris: Vec<String> = results
+        .get("uris")
+        .and_then(|v| Vec::<String>::try_from(v.try_clone().ok()?).ok())
+        .unwrap_or_default();
+    let Some(uri) = uris.first() else { return Ok(None) };
+    crate::background::expand(uri).map(Some).map_err(|e| anyhow!(e))
+}
+
+/// zenity or kdialog; `Ok(None)` when cancelled.
+fn dialog_pick_image(title: &str) -> Result<Option<PathBuf>> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let tries: [(&str, Vec<String>); 2] = [
+        (
+            "zenity",
+            vec![
+                "--file-selection".into(),
+                format!("--title={title}"),
+                "--file-filter=Images | *.png *.jpg *.jpeg *.webp *.jxl".into(),
+            ],
+        ),
+        (
+            "kdialog",
+            vec![
+                "--title".into(),
+                title.into(),
+                "--getopenfilename".into(),
+                home,
+                "image/png image/jpeg image/webp image/jxl".into(),
+            ],
+        ),
+    ];
+    for (program, args) in tries {
+        let Some(bin) = super::find_in_path(program) else { continue };
+        let out = Command::new(bin).args(&args).stdin(std::process::Stdio::null()).output()?;
+        let path = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        if out.status.success() && !path.is_empty() {
+            return Ok(Some(PathBuf::from(path)));
+        }
+        // Both exit with 1 when cancelled, and also when they cannot show
+        // a window at all: then the next one may.
+        let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+        if stderr.contains("display") || stderr.contains("could not connect") || out.status.code() != Some(1)
+        {
+            tracing::debug!("{program}: {}", stderr.trim());
+            continue;
+        }
+        return Ok(None);
+    }
+    Err(anyhow!("neither zenity nor kdialog can show a window"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

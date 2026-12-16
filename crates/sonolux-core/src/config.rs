@@ -638,6 +638,56 @@ impl FromStr for Layer {
     }
 }
 
+/// How a background image fills a desktop visualizer
+/// (`background_fit`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BackgroundFit {
+    /// Fill the area, cropping what does not fit (like most wallpapers).
+    #[default]
+    Cover,
+    /// Show the whole image, with black bars where it does not fill.
+    Contain,
+    /// Stretch to the area's shape.
+    Stretch,
+    /// Unscaled, centred, black around it.
+    Center,
+}
+
+impl BackgroundFit {
+    /// The config-file spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cover => "cover",
+            Self::Contain => "contain",
+            Self::Stretch => "stretch",
+            Self::Center => "center",
+        }
+    }
+}
+
+impl fmt::Display for BackgroundFit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for BackgroundFit {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "cover" | "fill" | "crop" => Ok(Self::Cover),
+            "contain" | "fit" => Ok(Self::Contain),
+            "stretch" => Ok(Self::Stretch),
+            "center" | "centre" => Ok(Self::Center),
+            other => Err(format!("unknown fit {other:?}: use cover, contain, stretch or center")),
+        }
+    }
+}
+
+/// `background_image = "wallpaper"`: the desktop's own wallpaper.
+pub const DESKTOP_WALLPAPER: &str = "wallpaper";
+
 /// Where a desktop-mode instance sits on its output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -818,6 +868,12 @@ pub struct InstanceConfig {
     pub click_through: bool,
     /// Allow presets without transparency support in desktop mode.
     pub allow_opaque_presets: bool,
+    /// Desktop mode: an image drawn under the visuals (a path, or
+    /// `"wallpaper"` for the desktop's own wallpaper). The visualizer then
+    /// covers what is behind it, like a wallpaper.
+    pub background_image: Option<String>,
+    /// How the background image fills the visualizer.
+    pub background_fit: BackgroundFit,
     /// X11 only: window type strategy.
     pub x11_window_type: X11WindowType,
     /// Start this instance when the daemon starts.
@@ -856,6 +912,13 @@ impl InstanceConfig {
         if self.preset.as_deref().is_some_and(|id| id.trim().is_empty()) {
             p.push("preset must not be empty (leave it out to follow the playlist)".into());
         }
+        if self
+            .background_image
+            .as_deref()
+            .is_some_and(|i| i.trim().is_empty() || i.chars().any(char::is_control))
+        {
+            p.push("background_image must be a file path or \"wallpaper\" (leave it out for none)".into());
+        }
         p.0
     }
 }
@@ -876,6 +939,8 @@ impl Default for InstanceConfig {
             backdrop: 0.0,
             click_through: true,
             allow_opaque_presets: false,
+            background_image: None,
+            background_fit: BackgroundFit::Cover,
             x11_window_type: X11WindowType::Auto,
             autostart: true,
         }
@@ -942,6 +1007,21 @@ mod tests {
         assert!(cfg.save(&link).is_err());
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "[render\n");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn background_image_settings() {
+        let cfg = Config::from_toml(
+            "[[instance]]\nname = \"a\"\nbackground_image = \"~/Pictures/sea.jpg\"\nbackground_fit = \"contain\"\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.instances[0].background_image.as_deref(), Some("~/Pictures/sea.jpg"));
+        assert_eq!(cfg.instances[0].background_fit, BackgroundFit::Contain);
+        assert_eq!(InstanceConfig::default().background_image, None);
+        assert!(Config::from_toml("[[instance]]\nname = \"a\"\nbackground_image = \"\"\n").is_err());
+        assert!(Config::from_toml("[[instance]]\nname = \"a\"\nbackground_fit = \"tile\"\n").is_err());
+        assert_eq!("fill".parse::<BackgroundFit>(), Ok(BackgroundFit::Cover));
+        assert_eq!("Centre".parse::<BackgroundFit>(), Ok(BackgroundFit::Center));
     }
 
     #[test]

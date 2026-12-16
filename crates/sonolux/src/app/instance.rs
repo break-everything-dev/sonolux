@@ -174,6 +174,8 @@ pub struct Instance {
     failed_pinned: Option<String>,
     /// Why its surfaces cannot draw (a graphics error), shown by `status`.
     pub problem: Option<String>,
+    /// Why its background image cannot be shown, shown by `status`.
+    pub background_error: Option<String>,
     /// Layer chosen this session (`sonolux layer`, `start --layer`); it
     /// wins over the config file's until the instance stops or the file's
     /// layer is edited. `cfg.layer` always holds the layer in effect.
@@ -209,6 +211,7 @@ impl Instance {
             reverted_serial: None,
             failed_pinned: None,
             problem: None,
+            background_error: None,
             layer_override: None,
             config_layer: None,
             cfg,
@@ -280,6 +283,16 @@ impl Instance {
     pub fn effective_opacity(&self) -> f32 {
         let base = if self.uses_opacity() { self.opacity } else { 1.0 };
         base * self.idle.visibility()
+    }
+
+    /// Opacity of the background image: the user's opacity, without the
+    /// idle fade (the image stays while the visuals fade out over silence).
+    pub fn background_opacity(&self) -> f32 {
+        if self.uses_opacity() {
+            self.opacity
+        } else {
+            1.0
+        }
     }
 
     /// True when the instance needs no frames (paused, occluded or idle).
@@ -535,6 +548,8 @@ impl Instance {
             anchor: (self.cfg.mode == Mode::Desktop).then_some(self.cfg.anchor),
             problem: self.problem.clone(),
             layer: (self.cfg.mode == Mode::Desktop).then_some(self.cfg.layer),
+            background: self.cfg.background_image.clone().map(|i| (i, self.cfg.background_fit)),
+            background_error: self.cfg.background_image.as_ref().and(self.background_error.clone()),
         }
     }
 }

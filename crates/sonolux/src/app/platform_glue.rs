@@ -13,12 +13,13 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
-use sonolux_core::config::{Config, GpuMode, InstanceConfig, Mode, RenderConfig};
+use sonolux_core::config::{BackgroundFit, Config, GpuMode, InstanceConfig, Mode, RenderConfig};
 use sonolux_core::ipc::{ErrorKind, GraphicsStatus, Request, Response};
 use sonolux_core::output::OutputInfo;
 use sonolux_core::palette::Rgb;
@@ -39,6 +40,7 @@ use super::{
     LaunchOptions,
 };
 use crate::accent;
+use crate::background;
 use crate::commands::{ExitError, EXIT_NO_GRAPHICS};
 use crate::graphics::{self, GraphicsState, ProbeTarget, Prober, LOSS_WINDOW_SECS, MAX_LOSSES};
 
@@ -177,6 +179,32 @@ struct Surface {
     last_draw: Option<Instant>,
     /// Rate limit for render errors that repeat every frame.
     render_errors: ErrorThrottle,
+    /// Background image shown: (source, its [`BgEntry::serial`]).
+    background: Option<(String, u64)>,
+    background_fit: BackgroundFit,
+}
+
+/// How often background image sources are checked for a new file (an
+/// edited image, or another desktop wallpaper).
+const BACKGROUND_CHECK: Duration = Duration::from_secs(10);
+
+/// A file and its modification time when it was read.
+type FileStamp = (PathBuf, Option<std::time::SystemTime>);
+
+/// A background image source, decoded once for every surface that shows it.
+struct BgEntry {
+    state: BgState,
+    /// Changes whenever `state` does (surfaces compare it).
+    serial: u64,
+    /// A helper thread is reading or checking it.
+    busy: bool,
+    last_check: Instant,
+}
+
+enum BgState {
+    Loading,
+    Ready(Arc<background::Loaded>),
+    Failed(String),
 }
 
 /// The application handler.
@@ -208,6 +236,9 @@ struct Glue {
     /// Per instance: the last preset serial a renderer applied, and the
     /// error if loading that preset failed.
     applied_presets: HashMap<String, (u64, Option<String>)>,
+    /// Background images by source (as configured).
+    backgrounds: HashMap<String, BgEntry>,
+    background_serial: u64,
 }
 
 /// The graphics side of the visualizer: which mode it runs in, what the
@@ -404,6 +435,10 @@ impl Glue {
             surface.applied.palette = serials.palette;
             r.set_palette(palette_selector(inst.palette(), self.state.accent()));
         }
+        self.apply_background(id);
+        let Some(surface) = self.surfaces.get_mut(&id) else { return };
+        let Some(inst) = self.state.instance(&surface.instance) else { return };
+        let r = &mut surface.renderer;
         if surface.applied.osd != serials.osd {
             surface.applied.osd = serials.osd;
             // Desktop overlays stay clean: messages only on windows.
@@ -725,11 +760,162 @@ impl Glue {
         if graphics::debug::enabled() && !self.gfx.restarting && graphics::debug::take_reset() {
             self.context_lost("simulated GPU reset (SONOLUX_DEBUG_GPU)");
         }
+        self.check_backgrounds(now);
     }
 
     fn wake(&self) {
         if let Some(p) = &self.host.proxy {
             let _ = p.wake();
+        }
+    }
+
+    /// The background image source `name` wants (`None`: no image).
+    fn wanted_background(&self, name: &str) -> Option<(String, BackgroundFit)> {
+        let inst = self.state.instance(name)?;
+        let source = inst.cfg.background_image.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+        Some((source.to_owned(), inst.cfg.background_fit))
+    }
+
+    /// Give surface `id` the background image its instance wants, once it
+    /// is decoded (reading it starts here). The GL context must be current.
+    fn apply_background(&mut self, id: SurfaceId) {
+        let Some(name) = self.surfaces.get(&id).map(|s| s.instance.clone()) else { return };
+        let wanted = self.wanted_background(&name);
+        if let Some((source, _)) = &wanted {
+            if !self.backgrounds.contains_key(source) {
+                self.read_background(source, None);
+            }
+        }
+        let Some(surface) = self.surfaces.get_mut(&id) else { return };
+        let r = &mut surface.renderer;
+        let Some((source, fit)) = wanted else {
+            if surface.background.take().is_some() {
+                let _ = r.set_background(None, surface.background_fit);
+            }
+            return;
+        };
+        let Some(entry) = self.backgrounds.get(&source) else { return };
+        let current = surface.background.as_ref().is_some_and(|(s, n)| *s == source && *n == entry.serial);
+        if !current {
+            let image = match &entry.state {
+                // The previous image (if any) stays until the new one is ready.
+                BgState::Loading => None,
+                BgState::Ready(loaded) => Some(Some(&loaded.image)),
+                BgState::Failed(_) => Some(None),
+            };
+            if let Some(image) = image {
+                if let Err(e) = r.set_background(image, fit) {
+                    tracing::warn!("{name:?}: cannot show the background image: {e}");
+                }
+                surface.background = Some((source, entry.serial));
+                surface.background_fit = fit;
+            }
+        }
+        if surface.background_fit != fit {
+            r.set_background_fit(fit);
+            surface.background_fit = fit;
+        }
+    }
+
+    /// Read `source` on a helper thread; with `known`, only if its file
+    /// changed since it was read.
+    fn read_background(&mut self, source: &str, known: Option<FileStamp>) {
+        let Some(proxy) = self.host.proxy.clone() else { return };
+        let now = Instant::now();
+        let entry = self.backgrounds.entry(source.to_owned()).or_insert_with(|| BgEntry {
+            state: BgState::Loading,
+            serial: 0,
+            busy: false,
+            last_check: now,
+        });
+        if entry.busy {
+            return;
+        }
+        entry.busy = true;
+        entry.last_check = now;
+        let source = source.to_owned();
+        let spawned = std::thread::Builder::new().name("sonolux-image".into()).spawn(move || {
+            if let Some((path, modified)) = known {
+                let same = background::resolve(&source).ok().is_some_and(|p| {
+                    p == path && std::fs::metadata(&p).and_then(|m| m.modified()).ok() == modified
+                });
+                if same {
+                    let _ = proxy.send_event(AppEvent::BackgroundUnchanged(source));
+                    return;
+                }
+            }
+            let result = background::load(&source).map(Arc::new);
+            let _ = proxy.send_event(AppEvent::BackgroundLoaded(source, result));
+        });
+        if let Err(e) = spawned {
+            tracing::warn!("cannot read the background image: {e}");
+            entry.busy = false;
+        }
+    }
+
+    /// A helper thread finished reading `source`.
+    fn background_loaded(&mut self, source: String, result: Option<Result<Arc<background::Loaded>, String>>) {
+        let Some(entry) = self.backgrounds.get_mut(&source) else { return };
+        entry.busy = false;
+        let Some(result) = result else { return }; // unchanged
+        let unchanged_failure =
+            matches!((&entry.state, &result), (BgState::Failed(old), Err(new)) if old == new);
+        if !unchanged_failure {
+            self.background_serial += 1;
+            entry.serial = self.background_serial;
+            match &result {
+                Ok(loaded) => tracing::info!(
+                    "background image {} ({}x{})",
+                    loaded.path.display(),
+                    loaded.image.width,
+                    loaded.image.height
+                ),
+                Err(e) => tracing::warn!("background image {source:?}: {e}"),
+            }
+            entry.state = match result {
+                Ok(loaded) => BgState::Ready(loaded),
+                Err(e) => BgState::Failed(e),
+            };
+        }
+        let error = match &entry.state {
+            BgState::Failed(e) => Some(e.clone()),
+            _ => None,
+        };
+        let users: Vec<String> = self
+            .state
+            .instances()
+            .filter(|i| i.cfg.background_image.as_deref().map(str::trim) == Some(source.as_str()))
+            .map(|i| i.name().to_owned())
+            .collect();
+        for name in users {
+            if let Some(inst) = self.state.instance_mut(&name) {
+                inst.background_error.clone_from(&error);
+            }
+        }
+        // Idle and paused surfaces draw once to show it.
+        self.wake();
+    }
+
+    /// Forget images no instance shows, and look for changed files.
+    fn check_backgrounds(&mut self, now: Instant) {
+        let used: HashSet<String> = self
+            .state
+            .instances()
+            .filter_map(|i| i.cfg.background_image.as_deref().map(str::trim).map(str::to_owned))
+            .collect();
+        self.backgrounds.retain(|source, entry| used.contains(source) || entry.busy);
+        let due: Vec<(String, Option<FileStamp>)> = self
+            .backgrounds
+            .iter()
+            .filter(|(_, e)| !e.busy && now.saturating_duration_since(e.last_check) >= BACKGROUND_CHECK)
+            .filter_map(|(source, e)| match &e.state {
+                BgState::Loading => None,
+                BgState::Ready(l) => Some((source.clone(), Some((l.path.clone(), l.modified)))),
+                BgState::Failed(_) => Some((source.clone(), None)),
+            })
+            .collect();
+        for (source, known) in due {
+            self.read_background(&source, known);
         }
     }
 
@@ -822,6 +1008,8 @@ impl AppHandler<AppEvent> for Glue {
                         config_serial: self.state.config_serial(),
                         last_draw: None,
                         render_errors: ErrorThrottle::default(),
+                        background: None,
+                        background_fit: BackgroundFit::default(),
                     },
                 );
             }
@@ -895,8 +1083,14 @@ impl AppHandler<AppEvent> for Glue {
             }
             return DrawResult::Idle;
         };
-        let (resting, paused, opacity, backdrop) = match self.state.instance(&name) {
-            Some(i) => (i.is_resting(), i.paused || i.occluded, i.effective_opacity(), i.cfg.backdrop),
+        let (resting, paused, opacity, backdrop, background_opacity) = match self.state.instance(&name) {
+            Some(i) => (
+                i.is_resting(),
+                i.paused || i.occluded,
+                i.effective_opacity(),
+                i.cfg.backdrop,
+                i.background_opacity(),
+            ),
             None => {
                 ctx.clear();
                 return DrawResult::Idle;
@@ -913,6 +1107,8 @@ impl AppHandler<AppEvent> for Glue {
         // a broken one is reported to whoever asked for it.
         let preset_pending = serials.map(|s| s.preset) != applied.map(|s| s.preset);
         if paused && !osd_pending && !preset_pending {
+            // A new background image shows at once, under the frozen visuals.
+            self.apply_background(id);
             if let Some(surface) = self.surfaces.get_mut(&id) {
                 let size = ctx.size();
                 let info = FrameInfo {
@@ -923,6 +1119,7 @@ impl AppHandler<AppEvent> for Glue {
                     opacity,
                     transparent: surface.transparent,
                     backdrop,
+                    background_opacity,
                 };
                 let result = surface.renderer.present(self.audio.frame(), &info, None);
                 if result.is_err() {
@@ -954,6 +1151,7 @@ impl AppHandler<AppEvent> for Glue {
             opacity,
             transparent: surface.transparent,
             backdrop,
+            background_opacity,
         };
         let result = surface.renderer.render(self.audio.frame(), &info, None);
         log_render_result(&name, &mut surface.render_errors, result, now);
@@ -1008,6 +1206,8 @@ impl AppHandler<AppEvent> for Glue {
                 self.set_preset_request(request, reply);
             }
             AppEvent::GpuProbe(result) => self.probe_result(result),
+            AppEvent::BackgroundLoaded(source, result) => self.background_loaded(source, Some(result)),
+            AppEvent::BackgroundUnchanged(source) => self.background_loaded(source, None),
             event => handle_event(&mut self.state, &mut self.host, event),
         }
         if self.state.quit_requested() && self.ended.borrow_mut().take().is_some() {
@@ -1170,6 +1370,8 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) ->
         failed_surfaces: HashSet::new(),
         pending: Vec::new(),
         applied_presets: HashMap::new(),
+        backgrounds: HashMap::new(),
+        background_serial: 0,
     };
     match sonolux_platform::run(Vec::new(), platform_opts, glue) {
         Ok(()) => {}

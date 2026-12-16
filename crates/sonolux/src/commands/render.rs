@@ -216,7 +216,8 @@ impl Job<'_> {
         }
         let mut analyzer = Analyzer::new(&self.config.analysis, self.pcm.rate);
         let mut cursor = self.pcm.index(analyze_from);
-        let transparent = self.args.transparent;
+        // Over a picture, presets leave their own backdrop out.
+        let transparent = self.args.transparent || self.args.background_image.is_some();
         let started = Instant::now();
         for k in 1..=total {
             let t = analyze_from + k as f64 * dt;

@@ -40,6 +40,12 @@ pub struct InstanceSnapshot {
     /// The config file's layer when that choice was made.
     #[serde(default)]
     pub config_layer: Option<Layer>,
+    /// Stream instances: the process they belong to (see `Instance::stream_owner`).
+    #[serde(default)]
+    pub stream_owner: Option<u32>,
+    /// Stream instances: seconds without an `OpenStream` before they stop.
+    #[serde(default)]
+    pub stream_expire: Option<u32>,
 }
 
 /// Longest transition, seconds (the `render.transition_secs` limit).
@@ -176,6 +182,12 @@ pub struct Instance {
     pub problem: Option<String>,
     /// Why its background image cannot be shown, shown by `status`.
     pub background_error: Option<String>,
+    /// Stream instances: the process they belong to; they stop a little
+    /// after it ends (`sonolux wallpaper open --owner`).
+    pub stream_owner: Option<u32>,
+    /// Stream instances: they stop when no `OpenStream` came for this many
+    /// seconds (`sonolux wallpaper open --expire`).
+    pub stream_expire: Option<u32>,
     /// Layer chosen this session (`sonolux layer`, `start --layer`); it
     /// wins over the config file's until the instance stops or the file's
     /// layer is edited. `cfg.layer` always holds the layer in effect.
@@ -212,6 +224,8 @@ impl Instance {
             failed_pinned: None,
             problem: None,
             background_error: None,
+            stream_owner: None,
+            stream_expire: None,
             layer_override: None,
             config_layer: None,
             cfg,
@@ -378,6 +392,11 @@ impl Instance {
         self.playlist.advance().map(str::to_owned)
     }
 
+    /// The rotation's current entry, if any.
+    pub fn playlist_current(&self) -> Option<String> {
+        self.playlist.current().map(str::to_owned)
+    }
+
     /// Previous playlist entry, if any.
     pub fn previous(&mut self) -> Option<String> {
         self.playlist.previous().map(str::to_owned)
@@ -476,6 +495,8 @@ impl Instance {
             session_params: self.session_params.clone(),
             layer_override: self.layer_override,
             config_layer: self.config_layer,
+            stream_owner: self.stream_owner,
+            stream_expire: self.stream_expire,
         }
     }
 
@@ -499,6 +520,8 @@ impl Instance {
         self.paused = snap.paused;
         self.layer_override = snap.layer_override;
         self.config_layer = snap.config_layer;
+        self.stream_owner = snap.stream_owner;
+        self.stream_expire = snap.stream_expire;
     }
 
     /// The layer to use after the config file was (re)read with `file`

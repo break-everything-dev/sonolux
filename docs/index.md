@@ -24,6 +24,7 @@ New here? Read these three in order and you will be watching your music dance in
 | Click around instead of typing | {doc}`gui` |
 | Control everything from a terminal or a keyboard shortcut | {doc}`cli` and {doc}`background` |
 | Put the visualizer on the desktop | {doc}`desktop-mode` |
+| Make it your KDE Plasma wallpaper | {doc}`plasma-wallpaper` |
 | Go full screen | {doc}`fullscreen-mode` |
 | Browse all 35 visualizations | {doc}`visualizations/index` |
 | Change a setting | {doc}`configuration` |
@@ -43,6 +44,7 @@ gui
 cli
 background
 desktop-mode
+plasma-wallpaper
 fullscreen-mode
 ```
 

@@ -58,6 +58,7 @@ pub fn mode_label(mode: Mode) -> &'static str {
         Mode::Desktop => "Desktop layer",
         Mode::Window => "Window",
         Mode::Fullscreen => "Full screen",
+        Mode::Stream => "Wallpaper stream",
     }
 }
 

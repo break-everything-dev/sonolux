@@ -180,6 +180,8 @@ Monitors can be plugged and unplugged while Sonolux runs: layers on a removed mo
 
 ### KDE Plasma
 
+To make Sonolux the wallpaper itself (behind your desktop icons and widgets, chosen in Plasma's wallpaper settings), see {doc}`plasma-wallpaper`.
+
 * On **Wayland** Plasma supports the layer-shell protocol, so Sonolux draws a proper layer surface with an empty input region. That is verified at protocol level only; transparency and click-through could not be exercised on a real Plasma session.
 * On **X11** KWin needs its compositor on (the default). Sonolux uses a normal window kept *below* others, because Plasma's own desktop window would otherwise be raised over a "desktop"-type window whenever you click the desktop.
 * The layer is drawn above Plasma's wallpaper, so it can visually cover desktop icons and widgets, while clicks still pass through. Real plasmashell was not part of the tests.

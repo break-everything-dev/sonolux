@@ -28,6 +28,16 @@ Sonolux is brand new, and we would rather tell you exactly what has been tried t
 
 Versions used: Xvfb 21.1, XWayland 23.2, Mesa 25.2 (llvmpipe), picom 10.2, Openbox 3.6, Xfwm4 4.18, i3 4.23, KWin 5.27, Mutter 46.2, sway 1.9. The per-feature columns (occlusion, hotplug, idle CPU) and the commands to reproduce every run are in the developer document, [`dev/platform.md`](dev/platform.md#compatibility-matrix).
 
+## The KDE Plasma wallpaper
+
+| Part | Status |
+|---|---|
+| Streams (`mode = "stream"`) through PipeWire with WirePlumber | ✓ frames by node id and by `object.serial`, RGBA at the frame rate, new sizes (renegotiated), pictures, pausing, nobody watching, a consumer that cannot take the format, a node PipeWire removes, a PipeWire restart, streams from the config file, owner and expiry clean-up, and a window that keeps drawing meanwhile (`tools/verify-stream.sh`) |
+| Shown by KDE's PipeWire QML module | ✓ KPipeWire 5.27 (Qt 5) showed the stream; Plasma 6 uses KPipeWire 6 |
+| The wallpaper's own QML (`main.qml`, `Stream.qml`) | ~ ran on Qt 5 with small stand-ins for Plasma's wallpaper item and command engine: it started the daemon, got the stream, showed it with the picture and closed it again |
+| The settings dialog (`config.qml`) | ✗ only checked for syntax (Qt 6 `qmlformat`) |
+| A real Plasma 6 session | ✗ not checked yet |
+
 ## Audio
 
 | Source | Status |

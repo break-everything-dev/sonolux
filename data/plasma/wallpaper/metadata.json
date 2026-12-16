@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "The Sonolux authors"
+            }
+        ],
+        "Description": "Music visualizations as your wallpaper, drawn by Sonolux",
+        "Icon": "io.github.break_everything_dev.Sonolux",
+        "Id": "io.github.break_everything_dev.sonolux",
+        "License": "MIT",
+        "Name": "Sonolux",
+        "Version": "0.1.0",
+        "Website": "https://github.com/break-everything-dev/sonolux"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

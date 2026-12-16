@@ -23,11 +23,12 @@ use sonolux_core::config::{BackgroundFit, Config, GpuMode, InstanceConfig, Mode,
 use sonolux_core::ipc::{ErrorKind, GraphicsStatus, Request, Response};
 use sonolux_core::output::OutputInfo;
 use sonolux_core::palette::Rgb;
+use sonolux_core::preset::{ParamValue, PresetLibrary};
 use sonolux_platform::{
     detect_environment, list_outputs, AppHandler, BackendChoice, DrawResult, Key, PlatformOptions,
     PlatformProxy, Size, SurfaceContext, SurfaceId, SurfaceSpec,
 };
-use sonolux_render::{ErrorThrottle, FrameInfo, RenderSettings, Renderer, Transition};
+use sonolux_render::{ErrorThrottle, FrameInfo, PaletteSelector, RenderSettings, Renderer, Transition};
 
 use super::audio::AudioInput;
 use super::events::EventBus;
@@ -43,6 +44,11 @@ use crate::accent;
 use crate::background;
 use crate::commands::{ExitError, EXIT_NO_GRAPHICS};
 use crate::graphics::{self, GraphicsState, ProbeTarget, Prober, LOSS_WINDOW_SECS, MAX_LOSSES};
+
+mod stream_render;
+mod streams;
+
+pub use stream_render::Done as StreamDone;
 
 /// The windowing side of [`AppState`]: creates and destroys surfaces.
 #[derive(Debug, Default)]
@@ -105,6 +111,10 @@ impl Host for PlatformHost {
     }
 
     fn open(&mut self, cfg: &InstanceConfig) -> Result<Vec<String>, HostError> {
+        // Streams have no surfaces: the glue renders them (see `streams`).
+        if cfg.mode == Mode::Stream {
+            return Ok(vec!["pipewire".into()]);
+        }
         let mut specs = SurfaceSpec::for_instance(cfg, &self.outputs);
         if specs.is_empty() {
             let names: Vec<&str> = self.outputs.iter().map(|o| o.name.as_str()).collect();
@@ -173,15 +183,205 @@ struct Surface {
     transparent: bool,
     fullscreen: bool,
     mode: Mode,
-    applied: Serials,
-    library_serial: u64,
-    config_serial: u64,
+    shown: Shown,
     last_draw: Option<Instant>,
     /// Rate limit for render errors that repeat every frame.
     render_errors: ErrorThrottle,
-    /// Background image shown: (source, its [`BgEntry::serial`]).
+}
+
+/// What a renderer shows of its instance: the serials and the picture it
+/// has applied (see [`reconcile_renderer`]).
+#[derive(Debug, Default)]
+struct Shown {
+    applied: Serials,
+    library_serial: u64,
+    config_serial: u64,
+    /// Background picture source shown: (source, its [`BgEntry::serial`]).
     background: Option<(String, u64)>,
     background_fit: BackgroundFit,
+    /// A picture is really under the visuals (not one that failed to load).
+    picture: bool,
+}
+
+impl Shown {
+    /// For a renderer created with the current library and settings.
+    fn new(state: &AppState) -> Self {
+        Self {
+            library_serial: state.library_serial(),
+            config_serial: state.config_serial(),
+            ..Self::default()
+        }
+    }
+}
+
+/// What [`reconcile_renderer`] leaves for the glue to do.
+#[derive(Debug, Default)]
+struct Reconciled {
+    /// (preset that failed to load, why, preset still shown).
+    failure: Option<(String, String, String)>,
+    /// A background picture to start reading.
+    read: Option<String>,
+    /// The picture under the visuals changed.
+    picture_changed: bool,
+}
+
+/// What reconciliation changes on a renderer: a [`Renderer`] on this thread
+/// (windows), or operations for the stream thread (see `streams`).
+trait Target {
+    fn set_library(&mut self, library: Arc<PresetLibrary>);
+    fn set_settings(&mut self, settings: RenderSettings);
+    /// The result now (`Some`), or later (`None`: the stream thread reports it).
+    fn set_preset(&mut self, id: &str, transition: Transition, serial: u64) -> Option<Result<(), String>>;
+    fn current_preset(&self) -> &str;
+    fn set_param(&mut self, name: &str, value: ParamValue);
+    fn set_palette(&mut self, selector: PaletteSelector);
+    fn set_background(&mut self, picture: Option<&Arc<background::Loaded>>, fit: BackgroundFit);
+    fn set_background_fit(&mut self, fit: BackgroundFit);
+    fn show_osd(&mut self, title: &str, subtitle: &str, secs: f32);
+}
+
+impl Target for Renderer {
+    fn set_library(&mut self, library: Arc<PresetLibrary>) {
+        Renderer::set_library(self, library);
+    }
+    fn set_settings(&mut self, settings: RenderSettings) {
+        Renderer::set_settings(self, settings);
+    }
+    fn set_preset(&mut self, id: &str, transition: Transition, _serial: u64) -> Option<Result<(), String>> {
+        Some(Renderer::set_preset(self, id, transition).map_err(|e| e.to_string()))
+    }
+    fn current_preset(&self) -> &str {
+        Renderer::current_preset(self)
+    }
+    fn set_param(&mut self, name: &str, value: ParamValue) {
+        if let Err(e) = Renderer::set_param(self, name, value) {
+            tracing::debug!("{e}");
+        }
+    }
+    fn set_palette(&mut self, selector: PaletteSelector) {
+        Renderer::set_palette(self, selector);
+    }
+    fn set_background(&mut self, picture: Option<&Arc<background::Loaded>>, fit: BackgroundFit) {
+        if let Err(e) = Renderer::set_background(self, picture.map(|p| &p.image), fit) {
+            tracing::warn!("cannot show the background picture: {e}");
+        }
+    }
+    fn set_background_fit(&mut self, fit: BackgroundFit) {
+        Renderer::set_background_fit(self, fit);
+    }
+    fn show_osd(&mut self, title: &str, subtitle: &str, secs: f32) {
+        Renderer::show_osd(self, title, subtitle, Duration::from_secs_f32(secs));
+    }
+}
+
+/// The background picture `name` wants (`None`: none).
+fn wanted_background(state: &AppState, name: &str) -> Option<(String, BackgroundFit)> {
+    let inst = state.instance(name)?;
+    let source = inst.cfg.background_image.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+    Some((source.to_owned(), inst.cfg.background_fit))
+}
+
+/// Bring renderer `r` up to date with `instance`: library, settings,
+/// preset, parameters, palette, background picture and, with `osd`, the
+/// on-screen message. A local renderer's GL context must be current.
+fn reconcile_renderer(
+    state: &AppState,
+    backgrounds: &HashMap<String, BgEntry>,
+    applied_presets: &mut HashMap<String, (u64, Option<String>)>,
+    instance: &str,
+    osd: bool,
+    shown: &mut Shown,
+    r: &mut dyn Target,
+) -> Reconciled {
+    let mut out = Reconciled::default();
+    let Some(inst) = state.instance(instance) else { return out };
+    let serials = inst.serials();
+    if shown.library_serial != state.library_serial() {
+        shown.library_serial = state.library_serial();
+        r.set_library(state.library().clone());
+    }
+    if shown.config_serial != state.config_serial() {
+        shown.config_serial = state.config_serial();
+        r.set_settings(settings_for(state.config(), inst.palette(), state.accent()));
+    }
+    if shown.applied.preset != serials.preset {
+        shown.applied.preset = serials.preset;
+        shown.applied.params = 0;
+        let preset = inst.preset();
+        // After a fall-back the renderer already shows this preset.
+        let already = inst.reverted_serial() == Some(serials.preset) && r.current_preset() == preset;
+        if !preset.is_empty() && !already {
+            if let Some(result) = r.set_preset(preset, render_transition(inst.transition), serials.preset) {
+                let error = result.err();
+                if let Some(e) = &error {
+                    out.failure = Some((preset.to_owned(), e.clone(), r.current_preset().to_owned()));
+                }
+                applied_presets.insert(instance.to_owned(), (serials.preset, error));
+            }
+        }
+    }
+    if shown.applied.params != serials.params {
+        shown.applied.params = serials.params;
+        for (name, value) in inst.param_overrides() {
+            r.set_param(name, value.clone());
+        }
+    }
+    if shown.applied.palette != serials.palette {
+        shown.applied.palette = serials.palette;
+        r.set_palette(palette_selector(inst.palette(), state.accent()));
+    }
+    let picture = (shown.background.clone(), shown.background_fit);
+    out.read = apply_background_to(state, backgrounds, instance, shown, r);
+    out.picture_changed = picture != (shown.background.clone(), shown.background_fit);
+    if shown.applied.osd != serials.osd {
+        shown.applied.osd = serials.osd;
+        // Desktop overlays stay clean: messages only on windows.
+        if osd && serials.osd > 0 {
+            let message = inst.osd();
+            r.show_osd(&message.title, &message.subtitle, message.secs);
+        }
+    }
+    out
+}
+
+/// Give renderer `r` the background picture `instance` wants once it is
+/// decoded; returns the picture to start reading when nobody has yet. A
+/// local renderer's GL context must be current.
+fn apply_background_to(
+    state: &AppState,
+    backgrounds: &HashMap<String, BgEntry>,
+    instance: &str,
+    shown: &mut Shown,
+    r: &mut dyn Target,
+) -> Option<String> {
+    let Some((source, fit)) = wanted_background(state, instance) else {
+        if shown.background.take().is_some() {
+            r.set_background(None, shown.background_fit);
+        }
+        shown.picture = false;
+        return None;
+    };
+    let Some(entry) = backgrounds.get(&source) else { return Some(source) };
+    let current = shown.background.as_ref().is_some_and(|(s, n)| *s == source && *n == entry.serial);
+    if !current {
+        let picture = match &entry.state {
+            // The previous picture (if any) stays until the new one is ready.
+            BgState::Loading => None,
+            BgState::Ready(loaded) => Some(Some(loaded)),
+            BgState::Failed(_) => Some(None),
+        };
+        if let Some(picture) = picture {
+            r.set_background(picture, fit);
+            shown.background = Some((source, entry.serial));
+            shown.background_fit = fit;
+            shown.picture = picture.is_some();
+        }
+    }
+    if shown.background_fit != fit {
+        r.set_background_fit(fit);
+        shown.background_fit = fit;
+    }
+    None
 }
 
 /// How often background image sources are checked for a new file (an
@@ -239,6 +439,8 @@ struct Glue {
     /// Background images by source (as configured).
     backgrounds: HashMap<String, BgEntry>,
     background_serial: u64,
+    /// Stream instances and their PipeWire connection.
+    streams: streams::Streams,
 }
 
 /// The graphics side of the visualizer: which mode it runs in, what the
@@ -396,61 +598,27 @@ impl Glue {
     /// Bring a surface's renderer in line with its instance.
     fn reconcile(&mut self, id: SurfaceId) {
         let Some(surface) = self.surfaces.get_mut(&id) else { return };
-        let Some(inst) = self.state.instance(&surface.instance) else { return };
-        let serials = inst.serials();
-        let r = &mut surface.renderer;
-        if surface.library_serial != self.state.library_serial() {
-            surface.library_serial = self.state.library_serial();
-            r.set_library(self.state.library().clone());
+        let instance = surface.instance.clone();
+        let out = reconcile_renderer(
+            &self.state,
+            &self.backgrounds,
+            &mut self.applied_presets,
+            &instance,
+            !surface.transparent,
+            &mut surface.shown,
+            &mut surface.renderer,
+        );
+        self.reconciled(&instance, out);
+    }
+
+    /// Act on what [`reconcile_renderer`] found.
+    fn reconciled(&mut self, instance: &str, out: Reconciled) {
+        if let Some(source) = out.read {
+            self.read_background(&source, None);
         }
-        if surface.config_serial != self.state.config_serial() {
-            surface.config_serial = self.state.config_serial();
-            r.set_settings(settings_for(self.state.config(), inst.palette(), self.state.accent()));
-        }
-        let mut failure = None;
-        if surface.applied.preset != serials.preset {
-            surface.applied.preset = serials.preset;
-            surface.applied.params = 0;
-            let preset = inst.preset();
-            // After a fall-back the renderer already shows this preset.
-            let already = inst.reverted_serial() == Some(serials.preset) && r.current_preset() == preset;
-            if !preset.is_empty() && !already {
-                let result = r.set_preset(preset, render_transition(inst.transition));
-                let error = result.err().map(|e| e.to_string());
-                self.applied_presets.insert(surface.instance.clone(), (serials.preset, error));
-                if let Some(e) = self.applied_presets.get(&surface.instance).and_then(|(_, e)| e.clone()) {
-                    failure = Some((preset.to_owned(), e, r.current_preset().to_owned()));
-                }
-            }
-        }
-        if surface.applied.params != serials.params {
-            surface.applied.params = serials.params;
-            for (name, value) in inst.param_overrides() {
-                if let Err(e) = r.set_param(name, value.clone()) {
-                    tracing::debug!("{}: {e}", inst.name());
-                }
-            }
-        }
-        if surface.applied.palette != serials.palette {
-            surface.applied.palette = serials.palette;
-            r.set_palette(palette_selector(inst.palette(), self.state.accent()));
-        }
-        self.apply_background(id);
-        let Some(surface) = self.surfaces.get_mut(&id) else { return };
-        let Some(inst) = self.state.instance(&surface.instance) else { return };
-        let r = &mut surface.renderer;
-        if surface.applied.osd != serials.osd {
-            surface.applied.osd = serials.osd;
-            // Desktop overlays stay clean: messages only on windows.
-            if !surface.transparent && serials.osd > 0 {
-                let osd = inst.osd();
-                r.show_osd(&osd.title, &osd.subtitle, Duration::from_secs_f32(osd.secs));
-            }
-        }
-        // Each preset change is tried once per surface, so this cannot spam.
-        if let Some((preset, message, showing)) = failure {
-            let name = surface.instance.clone();
-            self.state.preset_failed(&name, &preset, &message, &showing);
+        // Each preset change is tried once per renderer, so this cannot spam.
+        if let Some((preset, message, showing)) = out.failure {
+            self.state.preset_failed(instance, &preset, &message, &showing);
         }
     }
 
@@ -544,6 +712,8 @@ impl Glue {
                 *self.start_error.borrow_mut() = Some(anyhow!(e.message));
                 self.host.quit();
             }
+        } else if self.opts.daemon && self.opts.no_instances {
+            self.state.hold_configured();
         } else if self.opts.daemon {
             self.state.start_configured(&mut self.host);
         }
@@ -769,51 +939,20 @@ impl Glue {
         }
     }
 
-    /// The background image source `name` wants (`None`: no image).
-    fn wanted_background(&self, name: &str) -> Option<(String, BackgroundFit)> {
-        let inst = self.state.instance(name)?;
-        let source = inst.cfg.background_image.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
-        Some((source.to_owned(), inst.cfg.background_fit))
-    }
-
-    /// Give surface `id` the background image its instance wants, once it
+    /// Give surface `id` the background picture its instance wants, once it
     /// is decoded (reading it starts here). The GL context must be current.
     fn apply_background(&mut self, id: SurfaceId) {
-        let Some(name) = self.surfaces.get(&id).map(|s| s.instance.clone()) else { return };
-        let wanted = self.wanted_background(&name);
-        if let Some((source, _)) = &wanted {
-            if !self.backgrounds.contains_key(source) {
-                self.read_background(source, None);
-            }
-        }
         let Some(surface) = self.surfaces.get_mut(&id) else { return };
-        let r = &mut surface.renderer;
-        let Some((source, fit)) = wanted else {
-            if surface.background.take().is_some() {
-                let _ = r.set_background(None, surface.background_fit);
-            }
-            return;
-        };
-        let Some(entry) = self.backgrounds.get(&source) else { return };
-        let current = surface.background.as_ref().is_some_and(|(s, n)| *s == source && *n == entry.serial);
-        if !current {
-            let image = match &entry.state {
-                // The previous image (if any) stays until the new one is ready.
-                BgState::Loading => None,
-                BgState::Ready(loaded) => Some(Some(&loaded.image)),
-                BgState::Failed(_) => Some(None),
-            };
-            if let Some(image) = image {
-                if let Err(e) = r.set_background(image, fit) {
-                    tracing::warn!("{name:?}: cannot show the background image: {e}");
-                }
-                surface.background = Some((source, entry.serial));
-                surface.background_fit = fit;
-            }
-        }
-        if surface.background_fit != fit {
-            r.set_background_fit(fit);
-            surface.background_fit = fit;
+        let instance = surface.instance.clone();
+        let read = apply_background_to(
+            &self.state,
+            &self.backgrounds,
+            &instance,
+            &mut surface.shown,
+            &mut surface.renderer,
+        );
+        if let Some(source) = read {
+            self.read_background(&source, None);
         }
     }
 
@@ -952,6 +1091,9 @@ impl AppHandler<AppEvent> for Glue {
             }
         }
         self.start_instances();
+        // Stream instances from the config or a restart have no surface to
+        // bring them up: start their streams now.
+        self.sync_streams();
         self.ensure_accent_watcher();
         self.relay.connect(sink);
         self.update_prober();
@@ -1003,13 +1145,9 @@ impl AppHandler<AppEvent> for Glue {
                         transparent: ctx.transparent(),
                         fullscreen: ctx.mode() == Mode::Fullscreen,
                         mode,
-                        applied: Serials::default(),
-                        library_serial: self.state.library_serial(),
-                        config_serial: self.state.config_serial(),
+                        shown: Shown::new(&self.state),
                         last_draw: None,
                         render_errors: ErrorThrottle::default(),
-                        background: None,
-                        background_fit: BackgroundFit::default(),
                     },
                 );
             }
@@ -1101,7 +1239,7 @@ impl AppHandler<AppEvent> for Glue {
         // platform only asks while idle when it must present (configure,
         // resize, expose, a new surface...), so re-present the frozen frame.
         let serials = self.state.instance(&name).map(|i| i.serials());
-        let applied = self.surfaces.get(&id).map(|s| s.applied);
+        let applied = self.surfaces.get(&id).map(|s| s.shown.applied);
         let osd_pending = serials.map(|s| s.osd) != applied.map(|s| s.osd);
         // A preset chosen while paused is loaded (and shown) right away, so
         // a broken one is reported to whoever asked for it.
@@ -1117,7 +1255,8 @@ impl AppHandler<AppEvent> for Glue {
                     width: size.width,
                     height: size.height,
                     opacity,
-                    transparent: surface.transparent,
+                    // Over a picture, presets leave their own backdrop out.
+                    transparent: surface.transparent || surface.shown.picture,
                     backdrop,
                     background_opacity,
                 };
@@ -1149,7 +1288,8 @@ impl AppHandler<AppEvent> for Glue {
             width: size.width,
             height: size.height,
             opacity,
-            transparent: surface.transparent,
+            // Over a picture, presets leave their own backdrop out.
+            transparent: surface.transparent || surface.shown.picture,
             backdrop,
             background_opacity,
         };
@@ -1205,6 +1345,12 @@ impl AppHandler<AppEvent> for Glue {
             AppEvent::Request(request @ Request::SetPreset { .. }, reply) => {
                 self.set_preset_request(request, reply);
             }
+            AppEvent::Request(request @ Request::OpenStream { .. }, reply) => {
+                self.open_stream_request(request, reply);
+            }
+            AppEvent::Stream(event) => self.hub_event(event, Instant::now()),
+            AppEvent::StreamDone(done) => self.stream_done(done, Instant::now()),
+            AppEvent::StreamRetry => self.stream_retry(Instant::now()),
             AppEvent::GpuProbe(result) => self.probe_result(result),
             AppEvent::BackgroundLoaded(source, result) => self.background_loaded(source, Some(result)),
             AppEvent::BackgroundUnchanged(source) => self.background_loaded(source, None),
@@ -1213,6 +1359,7 @@ impl AppHandler<AppEvent> for Glue {
         if self.state.quit_requested() && self.ended.borrow_mut().take().is_some() {
             tracing::info!("quitting instead of restarting");
         }
+        self.sync_streams();
         self.check_gpu_setting();
         self.ensure_accent_watcher();
         let _ = proxy.wake();
@@ -1372,6 +1519,7 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) ->
         applied_presets: HashMap::new(),
         backgrounds: HashMap::new(),
         background_serial: 0,
+        streams: streams::Streams::default(),
     };
     match sonolux_platform::run(Vec::new(), platform_opts, glue) {
         Ok(()) => {}

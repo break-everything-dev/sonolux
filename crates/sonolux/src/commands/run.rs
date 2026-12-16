@@ -59,6 +59,7 @@ fn mode_name(mode: Mode) -> &'static str {
         Mode::Desktop => "desktop",
         Mode::Window => "window",
         Mode::Fullscreen => "fullscreen",
+        Mode::Stream => "stream",
     }
 }
 
@@ -158,6 +159,7 @@ pub fn run(global: &GlobalArgs, args: &RunArgs, graphics: Boot) -> Result<()> {
         overrides: overrides(global, args),
         window_size: args.size,
         graphics,
+        no_instances: false,
     })
 }
 
@@ -188,6 +190,7 @@ pub fn daemon(global: &GlobalArgs, args: &DaemonArgs, graphics: Boot) -> Result<
         overrides: ConfigOverrides { gpu: global.gpu, ..ConfigOverrides::default() },
         window_size: None,
         graphics,
+        no_instances: args.no_instances,
     })
 }
 
@@ -214,6 +217,9 @@ fn detach(global: &GlobalArgs, args: &DaemonArgs) -> Result<()> {
     }
     if args.watch {
         cmd.arg("--watch");
+    }
+    if args.no_instances {
+        cmd.arg("--no-instances");
     }
     if let Some(c) = &global.config {
         cmd.arg("--config").arg(c);

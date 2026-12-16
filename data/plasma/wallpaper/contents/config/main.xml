@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="Visualization" type="String">
+      <label>Visualization to show; empty rotates through the playlist</label>
+      <default></default>
+    </entry>
+    <entry name="Palette" type="String">
+      <label>Palette: preset, auto, accent, a colour or a palette id</label>
+      <default>preset</default>
+    </entry>
+    <entry name="Image" type="String">
+      <label>Picture under the visuals (file URL); empty for none</label>
+      <default></default>
+    </entry>
+    <entry name="Fit" type="String">
+      <label>How the picture fills the screen: cover, contain, stretch or center</label>
+      <default>cover</default>
+    </entry>
+    <entry name="Halo" type="Double">
+      <label>Dark halo behind the visuals, 0 to 1</label>
+      <default>0</default>
+    </entry>
+    <entry name="Scale" type="Double">
+      <label>Rendering resolution relative to the screen (lower is lighter)</label>
+      <default>1</default>
+    </entry>
+  </group>
+</kcfg>

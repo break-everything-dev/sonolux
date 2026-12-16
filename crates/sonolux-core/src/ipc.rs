@@ -163,6 +163,25 @@ pub enum Request {
         /// Opacity.
         opacity: f32,
     },
+    /// Start (or update) a [`crate::config::Mode::Stream`] instance and
+    /// answer with its PipeWire node once it can be connected to
+    /// ([`Response::Stream`]). An instance of that name that already
+    /// streams is updated: its size, pinned preset and background picture
+    /// follow `instance` (a new size gives a new node).
+    OpenStream {
+        /// The instance (its mode is set to `stream`).
+        instance: Box<crate::config::InstanceConfig>,
+        /// Palette selector to use, if any.
+        #[serde(default)]
+        palette: Option<String>,
+        /// Process the stream belongs to: when it ends, the instance stops.
+        #[serde(default)]
+        owner: Option<u32>,
+        /// Stop the instance when no `OpenStream` for it came for this
+        /// many seconds (its viewer sends one now and then while it lives).
+        #[serde(default)]
+        expire: Option<u32>,
+    },
     /// Set or remove instances' background image (a path or
     /// `"wallpaper"`; `None` removes it). This changes the running
     /// instances only; the CLI and the control panel save configured
@@ -446,6 +465,9 @@ pub enum Response {
         /// Config keys whose new value only applies after a restart.
         restart_needed: Vec<String>,
     },
+    /// Reply to [`Request::OpenStream`]: the stream is ready for a
+    /// consumer to connect to.
+    Stream(StreamInfo),
     /// The request failed.
     Error {
         /// Category.
@@ -453,6 +475,23 @@ pub enum Response {
         /// Message for humans.
         message: String,
     },
+}
+
+/// A stream instance ready to be connected to ([`Response::Stream`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamInfo {
+    /// Instance name.
+    pub instance: String,
+    /// PipeWire node id (connect to it, or better to `serial`).
+    pub node: u32,
+    /// PipeWire `object.serial` of the node, when known (never reused,
+    /// unlike node ids).
+    #[serde(default)]
+    pub serial: Option<u64>,
+    /// Frame width in pixels.
+    pub width: u32,
+    /// Frame height in pixels.
+    pub height: u32,
 }
 
 /// Pushed to subscribed clients.

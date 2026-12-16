@@ -174,6 +174,7 @@ fn mode_icon(mode: Mode) -> Icon {
         Mode::Desktop => Icon::DesktopLayer,
         Mode::Window => Icon::Window,
         Mode::Fullscreen => Icon::Fullscreen,
+        Mode::Stream => Icon::Screens,
     }
 }
 

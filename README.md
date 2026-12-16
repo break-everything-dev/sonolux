@@ -17,6 +17,7 @@ Sonolux is a clean-room, MIT-licensed successor to [GLava](https://github.com/ja
 ## Highlights
 
 - **A desktop layer that does not get in the way.** Transparent, on top of your windows (click-through) or behind them on the desktop, on every workspace, out of Alt+Tab, never takes focus, and **click-through**: clicks go to whatever is behind it.
+- **Your KDE Plasma wallpaper**, if you like: pick "Sonolux" in Plasma's wallpaper settings, with a picture under the visuals if you want one (streamed through PipeWire; see the docs for what was tested).
 - **Full-screen mode** in the spirit of the old Windows Media Player and Winamp visualizers: colourful, always moving, speeding up and slowing down with the music.
 - **35 visualizations**: 7 classics (bars, waveform, radial, ...), 5 retro psychedelics, and 23 brand-new scenes (auroras, galaxies, wax lamps, neon cities, cymatics, ferrofluid, ...). 17 of them are desktop-ready.
 - **20 colour palettes**, or follow your desktop's accent colour, or let them drift.
@@ -73,7 +74,7 @@ The manual is built with Sphinx (sources in [`docs/`](docs/), ready for Read the
 - [Installation](docs/installation.md) and [Getting started](docs/getting-started.md)
 - [Using the control panel](docs/gui.md) and [the command line](docs/cli.md)
 - [Running in the background](docs/background.md), including keyboard shortcuts for KDE and GNOME
-- [Desktop mode](docs/desktop-mode.md) and [full-screen mode](docs/fullscreen-mode.md)
+- [Desktop mode](docs/desktop-mode.md), [the KDE Plasma wallpaper](docs/plasma-wallpaper.md) and [full-screen mode](docs/fullscreen-mode.md)
 - [The gallery of all 35 visualizations](docs/visualizations/index.md) with every parameter
 - [Configuration reference](docs/configuration.md), [audio setup](docs/audio.md) and [performance tuning](docs/performance.md)
 - [Writing your own visualizations](docs/custom-presets.md)

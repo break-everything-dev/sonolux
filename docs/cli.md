@@ -113,6 +113,18 @@ $ sonolux background none -i desktop
 
 The picture changes at once. For instances defined in your config file it is saved there (`background_image`, `background_fit`); others keep it until they stop. A file that does not exist or is not a picture Sonolux can read is refused, with the reason. See {doc}`desktop-mode`.
 
+### The KDE Plasma wallpaper
+
+```console
+$ sonolux wallpaper install                 # then pick "Sonolux" in Plasma's wallpaper settings
+$ sonolux wallpaper uninstall
+$ sonolux --json wallpaper open test --size 1280x720 --background ~/Pictures/sky.jpg
+{"instance":"test","node":87,"serial":1204,"width":1280,"height":720}
+$ sonolux wallpaper close test
+```
+
+`open` starts (or updates) a `stream` instance: a visualizer without a window, sent as a PipeWire video stream. It answers with the node to show it from, and starts the daemon (with `--no-instances`) when it is not running. Its options are `--size`, `--preset`, `--palette`, `--background`, `--fit` and `--backdrop`, plus two that end the stream by itself: `--owner PID` (or `parent`) stops it 15 seconds after that process ends, and `--expire SECS` stops it when no `open` repeated it in time. The wallpaper uses both. See {doc}`plasma-wallpaper`.
+
 ### Pausing
 
 ```console
@@ -206,6 +218,7 @@ In a window or full screen, the {doc}`keys <fullscreen-mode>` work too.
 $ sonolux daemon                   # in this terminal
 $ sonolux daemon --detach          # return immediately, keep running
 $ sonolux daemon --headless        # no windows at all, for tests and CI
+$ sonolux daemon --no-instances    # without the visualizers of the config file
 ```
 
 Only one daemon runs per user (a second one exits with code 4). It keeps running even with no visible instance, so `sonolux fullscreen` and `sonolux start` work at any time. Normally you do not start it by hand; see {doc}`background`.

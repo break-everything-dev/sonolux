@@ -77,6 +77,7 @@ impl SurfaceSpec {
     ///   match, one surface on a compositor-chosen output.
     /// * **window**: exactly one surface, placed on the first selected output
     ///   (primary preferred) or wherever the window manager wants.
+    /// * **stream**: none (the application renders it without a window).
     pub fn for_instance(instance: &InstanceConfig, outputs: &[OutputInfo]) -> Vec<Self> {
         let mut selected: Vec<&OutputInfo> =
             outputs.iter().filter(|o| selector_matches(&instance.output, o)).collect();
@@ -98,6 +99,7 @@ impl SurfaceSpec {
                 }
             }
             Mode::Window => vec![Self::from_instance(instance, selected.first().copied())],
+            Mode::Stream => Vec::new(),
         }
     }
 

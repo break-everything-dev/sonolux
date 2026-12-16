@@ -566,6 +566,29 @@ pub enum Mode {
     Window,
     /// Opaque full-screen visualizer.
     Fullscreen,
+    /// No window at all: a PipeWire video stream that another program
+    /// shows, such as the Sonolux wallpaper for KDE Plasma. `width` and
+    /// `height` in pixels set its size (default 1920x1080).
+    Stream,
+}
+
+/// Default size of a stream instance (when `width`/`height` are not pixels).
+pub const DEFAULT_STREAM_SIZE: (u32, u32) = (1920, 1080);
+
+/// Largest stream side, in pixels.
+pub const MAX_STREAM_SIDE: u32 = 8192;
+
+impl InstanceConfig {
+    /// The size of a [`Mode::Stream`] instance: `width` and `height` when
+    /// they are pixel sizes, else [`DEFAULT_STREAM_SIZE`]; at least 16 and
+    /// at most [`MAX_STREAM_SIDE`] pixels each way.
+    pub fn stream_size(&self) -> (u32, u32) {
+        let side = |d: Dimension, default: u32| match d {
+            Dimension::Px(px) => px.clamp(16, MAX_STREAM_SIDE),
+            _ => default,
+        };
+        (side(self.width, DEFAULT_STREAM_SIZE.0), side(self.height, DEFAULT_STREAM_SIZE.1))
+    }
 }
 
 /// Stacking layer for desktop-mode instances.

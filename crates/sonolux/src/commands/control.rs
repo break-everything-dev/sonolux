@@ -534,6 +534,7 @@ fn mode_name(mode: Mode) -> &'static str {
         Mode::Desktop => "desktop",
         Mode::Window => "window",
         Mode::Fullscreen => "fullscreen",
+        Mode::Stream => "stream",
     }
 }
 

@@ -141,6 +141,8 @@ mod tests {
                 session_params: Default::default(),
                 layer_override: Some(sonolux_core::config::Layer::Bottom),
                 config_layer: Some(sonolux_core::config::Layer::Top),
+                stream_owner: Some(4242),
+                stream_expire: Some(120),
             }]),
             stopped_by_user: vec!["window".into()],
         };

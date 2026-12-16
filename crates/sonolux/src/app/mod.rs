@@ -18,7 +18,7 @@ pub mod state;
 
 mod audio;
 mod headless;
-mod platform_glue;
+pub(crate) mod platform_glue;
 mod signals;
 mod watch;
 
@@ -69,6 +69,12 @@ pub enum AppEvent {
     BackgroundLoaded(String, Result<Arc<crate::background::Loaded>, String>),
     /// A background image source was checked and has not changed.
     BackgroundUnchanged(String),
+    /// News from the PipeWire stream thread (see [`crate::stream::Hub`]).
+    Stream(crate::stream::HubEvent),
+    /// The stream render thread finished something.
+    StreamDone(platform_glue::StreamDone),
+    /// Time to try PipeWire (or a stream it removed) again.
+    StreamRetry,
 }
 
 /// Delivers an [`AppEvent`] to the main loop; `false` if the loop is gone.
@@ -116,7 +122,12 @@ pub fn handle_event(state: &mut AppState, host: &mut dyn Host, event: AppEvent) 
         AppEvent::PresetsChanged => state.reload_presets(),
         AppEvent::AccentChanged(rgb) => state.set_accent(rgb),
         // Only the platform glue probes and draws; late results elsewhere are moot.
-        AppEvent::GpuProbe(_) | AppEvent::BackgroundLoaded(..) | AppEvent::BackgroundUnchanged(_) => {}
+        AppEvent::GpuProbe(_)
+        | AppEvent::BackgroundLoaded(..)
+        | AppEvent::BackgroundUnchanged(_)
+        | AppEvent::Stream(_)
+        | AppEvent::StreamDone(_)
+        | AppEvent::StreamRetry => {}
     }
 }
 
@@ -145,6 +156,8 @@ pub struct LaunchOptions {
     pub window_size: Option<(u32, u32)>,
     /// Graphics mode, and what an in-place restart handed over.
     pub graphics: crate::graphics::Boot,
+    /// `daemon --no-instances`: leave the configured instances stopped.
+    pub no_instances: bool,
 }
 
 /// How the visualizer process ended.

@@ -162,6 +162,30 @@ impl ConfigEditor {
         }
     }
 
+    /// Set (or with `None`, remove) an instance's background image and,
+    /// when given, its fit. The implicit default instance is written out
+    /// first. Returns `false` if no instance has that name.
+    pub fn set_background(
+        &mut self,
+        name: &str,
+        image: Option<String>,
+        fit: Option<crate::config::BackgroundFit>,
+    ) -> bool {
+        if self.edited.instances.is_empty() {
+            self.edited.instances = self.edited.effective_instances();
+        }
+        match self.edited.instances.iter_mut().find(|i| i.name == name) {
+            Some(instance) => {
+                instance.background_image = image;
+                if let Some(fit) = fit {
+                    instance.background_fit = fit;
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Remove an instance from the config.
     pub fn remove_instance(&mut self, name: &str) {
         if self.edited.instances.is_empty() {

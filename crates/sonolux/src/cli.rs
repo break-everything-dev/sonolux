@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
-use sonolux_core::config::{AudioBackendKind, GpuMode, Layer, Mode};
+use sonolux_core::config::{AudioBackendKind, BackgroundFit, GpuMode, Layer, Mode};
 use sonolux_core::preset::ParamValue;
 
 const AFTER_HELP: &str = "\
@@ -209,6 +209,39 @@ pub enum Command {
         layer: Vec<String>,
         #[command(flatten)]
         target: Target,
+    },
+    /// Show a picture under the visuals: an image file, your desktop's
+    /// wallpaper, or none. Without a value, show each instance's.
+    #[command(after_help = concat!(
+        "Examples:\n  sonolux background ~/Pictures/mountains.jpg\n  \
+         sonolux background wallpaper        your desktop's wallpaper (follows changes)\n  \
+         sonolux background --fit contain    the whole picture, with bars around it\n  \
+         sonolux background none\n\n\
+         Fits:\n  cover     fills the visualizer, cropping the edges (the default)\n  \
+         contain   the whole picture, black bars where it does not fill\n  \
+         stretch   fills, ignoring the picture's proportions\n  \
+         center    actual size, in the middle\n\n\
+         Images: PNG, JPEG, WebP and JPEG XL. Saved in the config file for\n\
+         instances defined there; other instances keep it until they stop.\n\n",
+        targeting!()
+    ))]
+    Background {
+        /// An image file, `wallpaper` for your desktop's, or `none`.
+        #[arg(value_name = "IMAGE")]
+        image: Option<String>,
+        /// How the picture fills the visualizer: cover, contain, stretch or center.
+        #[arg(long, value_name = "FIT")]
+        fit: Option<BackgroundFit>,
+        #[command(flatten)]
+        target: Target,
+    },
+    /// Internal: let the user choose an image (the control panel's
+    /// "Choose…"). Prints the file's path, or nothing when cancelled.
+    #[command(hide = true)]
+    PickImage {
+        /// Title of the file chooser.
+        #[arg(long, default_value = "Choose a background picture")]
+        title: String,
     },
     /// Open the full-screen visualizer (Esc closes it).
     Fullscreen(FullscreenArgs),
@@ -513,10 +546,17 @@ pub struct RenderArgs {
     /// Render as a transparent desktop layer (keeps alpha in PNG output).
     #[arg(long)]
     pub transparent: bool,
-    /// With --transparent: a soft dark halo behind the content, 0 (off) to 1,
-    /// as the desktop `backdrop` setting does.
-    #[arg(long, value_name = "0..1", default_value_t = 0.0, value_parser = parse_unit_interval, requires = "transparent")]
+    /// With --transparent or --background-image: a soft dark halo behind
+    /// the content, 0 (off) to 1, as the `backdrop` setting does.
+    #[arg(long, value_name = "0..1", default_value_t = 0.0, value_parser = parse_unit_interval)]
     pub backdrop: f32,
+    /// An image under the visuals (PNG, JPEG, WebP or JPEG XL; `wallpaper`
+    /// for the desktop's), as the `background_image` setting does.
+    #[arg(long, value_name = "IMAGE")]
+    pub background_image: Option<String>,
+    /// How the background image fills the frame: cover, contain, stretch or center.
+    #[arg(long, value_name = "FIT", default_value = "cover", requires = "background_image")]
+    pub background_fit: BackgroundFit,
     /// Output path: a directory, a .png, or a .mp4/.webm/.gif video.
     #[arg(long, value_name = "PATH", required_unless_present = "thumbnails")]
     pub out: Option<PathBuf>,

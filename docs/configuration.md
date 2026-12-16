@@ -107,6 +107,8 @@ Write one `[[instance]]` table per visualizer. With none, Sonolux runs a single 
 | `margin` | four integers | `[0, 0, 0, 0]` | Desktop mode margins in pixels, `[top, right, bottom, left]`, each within -10000 to 10000. Applies to anchored edges only. |
 | `opacity` | float | `1.0` | Overall opacity, 0 to 1 (desktop mode). |
 | `backdrop` | float | `0.0` | Desktop mode: strength, 0 to 1, of a soft dark halo drawn behind the visuals so glowing visualizations stay readable on a light wallpaper. 0 turns it off. See {doc}`desktop-mode`. |
+| `background_image` | string | unset | A picture under the visuals: an image file (PNG, JPEG, WebP or JPEG XL; `~/` and `file://` work, and relative paths are relative to the config folder), or `"wallpaper"` for your desktop's own wallpaper (KDE Plasma and GNOME; it follows changes). Works in every mode. A file that changes is shown again within about ten seconds. See {doc}`desktop-mode`. |
+| `background_fit` | string | `"cover"` | How the picture fills the visualizer: `"cover"` (fills it, cropping the edges), `"contain"` (the whole picture, with black bars), `"stretch"` (fills it, ignoring the proportions) or `"center"` (actual size). `"fill"` and `"crop"` mean `"cover"`; `"fit"` means `"contain"`. |
 | `click_through` | boolean | `true` | Let clicks pass through to whatever is behind (desktop mode). |
 | `allow_opaque_presets` | boolean | `false` | Also allow visualizations that are not desktop-ready (they paint an opaque rectangle), in the rotation and from `sonolux set`. Without it, a desktop instance refuses them with an error. |
 | `x11_window_type` | string | `"auto"` | X11 only: `"auto"`, `"desktop"`, `"normal-below"`, `"dock"` or `"override-redirect"`. See {doc}`desktop-mode`. |

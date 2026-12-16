@@ -99,6 +99,20 @@ sonolux: "win" is a window: windows and full screen stack like any window
 
 See {doc}`desktop-mode` for what each layer means.
 
+### A picture under the visuals
+
+```console
+$ sonolux background                          # what each visualizer shows under the visuals
+desktop: no background picture
+$ sonolux background ~/Pictures/sky.jpg       # PNG, JPEG, WebP or JPEG XL
+desktop: ~/Pictures/sky.jpg (cover)
+$ sonolux background wallpaper                # your desktop's wallpaper (Plasma, GNOME)
+$ sonolux background --fit contain            # cover, contain, stretch or center
+$ sonolux background none -i desktop
+```
+
+The picture changes at once. For instances defined in your config file it is saved there (`background_image`, `background_fit`); others keep it until they stop. A file that does not exist or is not a picture Sonolux can read is refused, with the reason. See {doc}`desktop-mode`.
+
 ### Pausing
 
 ```console
@@ -208,6 +222,7 @@ $ sonolux render --preset aurora --times 4,14,25.5 --out frames/      # stills a
 $ sonolux render --all --times 4,14 --size 480x270 --out strips/      # every visualization
 $ sonolux render --preset bars --transparent --out transparent.png    # keep the alpha channel
 $ sonolux render --preset aurora --transparent --backdrop 0.6 --out halo.png    # with the desktop dark halo
+$ sonolux render --preset bars --background-image sky.jpg --background-fit contain --out on-sky.png
 $ sonolux render --preset bars --palette ocean --param bars=24 --out blue.png
 $ sonolux render --thumbnails                                          # the gallery thumbnails
 ```

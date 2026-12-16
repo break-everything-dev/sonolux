@@ -112,6 +112,36 @@ backdrop = 0.6
 
 Only the shapes get a shadow; the rest of the strip stays fully transparent, and clicks still pass through. The control panel has a "Dark halo" slider on the Instances page (and in the add-instance dialog); `sonolux reload` applies a change to the config file. The cost is small (a few blurs of a 160-pixel-high image). Try it offline with `sonolux render --preset aurora --transparent --backdrop 0.6 --out a.png`.
 
+### A picture under the visuals
+
+Give a visualizer a picture to draw on: your own photo, or your desktop's wallpaper. Together with *on the desktop* this turns Sonolux into a living wallpaper, and it works on windows and full screen too.
+
+```console
+$ sonolux background ~/Pictures/mountains.jpg     # a picture of your own
+$ sonolux background wallpaper                    # your desktop's wallpaper
+$ sonolux background --fit contain                # show the whole picture
+$ sonolux background none
+```
+
+Or in the config file:
+
+```toml
+[[instance]]
+name = "desktop"
+anchor = "fill"
+layer = "desktop"
+background_image = "wallpaper"
+background_fit = "cover"
+```
+
+Sonolux reads PNG, JPEG, WebP and JPEG XL pictures, scales very large ones down to 4096 pixels, and keeps one copy in memory however many screens show it. `wallpaper` asks Plasma (its desktop configuration) or GNOME (`org.gnome.desktop.background`, the dark variant when you prefer dark) which picture is in use, including wallpaper packages and GNOME's day/night slide shows, and notices when you change it. Edit a picture file and the new version shows within about ten seconds.
+
+The fits are those of a wallpaper: **cover** fills the visualizer and crops the edges (the default), **contain** shows the whole picture with black bars, **stretch** fills it ignoring the proportions, and **center** shows it at its actual size. The picture follows `opacity`, but not the fade-out over silence: when the music stops, the visuals fade away and the picture stays. The dark halo (`backdrop`) also works over a picture.
+
+`sonolux background` changes the running visualizer at once, and saves the picture in the config file for instances defined there; visualizers started on the fly keep it until they stop. `sonolux background` with no value shows each one's picture, and `sonolux status --json` has `background` and, when the picture cannot be read, `background_error`. Try one offline with `sonolux render --preset aurora --background-image ~/Pictures/mountains.jpg --out a.png`.
+
+The control panel has a **Picture** row on the Instances page: *None*, *My wallpaper*, or *Choose…*, which opens your desktop's file chooser.
+
 ### Click-through
 
 `click_through = true` (the default) makes the layer completely transparent to the mouse. Sonolux does this by giving the surface an **empty input region**, the same way on every platform, and it re-applies it when a window manager rebuilds its window frames. The development team checked it by injecting real clicks on several X11 window managers, sway and GNOME's Mutter; see {doc}`compatibility` for exactly what was tried and what was not.

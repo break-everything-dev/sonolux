@@ -160,6 +160,7 @@ fn info(i: u32, transparent: bool) -> FrameInfo {
         opacity: 1.0,
         transparent,
         backdrop: 0.0,
+        background_opacity: 1.0,
     }
 }
 

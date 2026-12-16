@@ -12,14 +12,21 @@
 //! The optional **backdrop** (transparent surfaces only) blurs the scene's
 //! coverage at a small fixed resolution and composites a dark, soft halo
 //! *under* the content, so additive glow stays readable on light wallpapers.
+//!
+//! An optional **background image** (premultiplied, mipmapped) goes under
+//! everything: the composite is "visuals over halo over image", fitted to
+//! the output (cover, contain, stretch or center). It keeps its own opacity,
+//! so the visuals can fade out over silence while the image stays.
 
 use glow::HasContext;
 
 use crate::gl_util::{bind_texture_unit, engine_program, uniform, RenderTarget, Sampling};
+use crate::image::RgbaImage;
 use crate::runtime::{apply_blend, SCENE_FORMAT};
 use crate::settings::PostValues;
 use crate::shader::FULLSCREEN_VERTEX;
 use crate::RenderError;
+use sonolux_core::config::BackgroundFit;
 use sonolux_core::preset::Blend;
 
 /// Bloom pyramid depth. Level 0 is half the scene resolution.
@@ -195,6 +202,10 @@ uniform float uGrain;
 uniform float uChroma;
 uniform float uFrameNo;
 uniform vec2 uOutSize;
+uniform sampler2D uBg;
+uniform float uBgOpacity; // 0 = no background image
+uniform vec4 uBgXform;    // output uv -> image uv: (uv - 0.5) * xy + 0.5
+uniform float uBgBars;    // 1: outside the image is black (contain, center)
 
 float max3(vec3 c) { return max(c.r, max(c.g, c.b)); }
 
@@ -246,11 +257,14 @@ void main() {
         light *= 1.0 - uVignette * smoothstep(0.25, 1.05, length(p));
     }
     light = rolloff(light);
-    float a = uTransparent > 0.5 ? clamp(max(s.a, max3(light)), 0.0, 1.0) : 1.0;
+    // Coverage: transparent surfaces, and anything over a background image,
+    // need to know how much the visuals hide what is under them.
+    bool layered = uTransparent > 0.5 || uBgOpacity > 0.0;
+    float a = layered ? clamp(max(s.a, max3(light)), 0.0, 1.0) : 1.0;
     // Backdrop: a soft black shadow under the content. Premultiplied over:
     // black adds no colour, only alpha, so rgb <= alpha still holds.
     float total = a;
-    if (uTransparent > 0.5 && uBackdrop > 0.0) {
+    if (layered && uBackdrop > 0.0) {
         float cover = texture(uHalo, uv).r;
         float shade = (1.0 - exp(-cover * (3.0 + 9.0 * uBackdrop))) * (0.25 + 0.65 * uBackdrop);
         total = a + (1.0 - a) * shade;
@@ -266,7 +280,15 @@ void main() {
     // Triangular dither hides 8-bit banding in soft glows.
     light += (n1 + n2 - 1.0) / 255.0 * step(1.0 / 255.0, a);
     light = clamp(light, 0.0, a);
-    fragColor = vec4(light, total) * uOpacity;
+    vec4 c = vec4(light, total) * uOpacity;
+    if (uBgOpacity > 0.0) {
+        vec2 buv = (uv - 0.5) * uBgXform.xy + 0.5;
+        bool inside = all(greaterThanEqual(buv, vec2(0.0))) && all(lessThanEqual(buv, vec2(1.0)));
+        // Rows are stored top first: flip to GL's bottom-up texture space.
+        vec4 bg = inside || uBgBars < 0.5 ? texture(uBg, vec2(buv.x, 1.0 - buv.y)) : vec4(0.0, 0.0, 0.0, 1.0);
+        c += bg * uBgOpacity * (1.0 - c.a);
+    }
+    fragColor = c;
 }
 ";
 
@@ -278,6 +300,30 @@ pub(crate) struct CompositeParams {
     pub transparent: bool,
     /// Dark halo strength 0..1 (transparent surfaces only).
     pub backdrop: f32,
+    /// Opacity of the background image, if there is one.
+    pub background_opacity: f32,
+}
+
+/// A background image uploaded to the GPU.
+#[derive(Debug)]
+struct Background {
+    tex: glow::Texture,
+    size: (u32, u32),
+    fit: BackgroundFit,
+}
+
+/// Output uv to image uv scale for `fit`, and whether the area outside the
+/// image shows black bars.
+pub(crate) fn fit_transform(fit: BackgroundFit, out: (u32, u32), image: (u32, u32)) -> ([f32; 2], bool) {
+    let (ow, oh) = (out.0.max(1) as f32, out.1.max(1) as f32);
+    let (iw, ih) = (image.0.max(1) as f32, image.1.max(1) as f32);
+    let scale = match fit {
+        BackgroundFit::Stretch => return ([1.0, 1.0], false),
+        BackgroundFit::Cover => (ow / iw).max(oh / ih),
+        BackgroundFit::Contain => (ow / iw).min(oh / ih),
+        BackgroundFit::Center => 1.0,
+    };
+    ([ow / (iw * scale), oh / (ih * scale)], fit != BackgroundFit::Cover)
 }
 
 #[derive(Debug)]
@@ -320,6 +366,7 @@ pub(crate) struct Post {
     halo: Vec<RenderTarget>,
     halo_for: (u32, u32),
     mix_target: Option<RenderTarget>,
+    background: Option<Background>,
     frame: u32,
 }
 
@@ -370,6 +417,9 @@ impl Post {
                 "uFrameNo",
                 "uOutSize",
                 "uBackdrop",
+                "uBgOpacity",
+                "uBgXform",
+                "uBgBars",
             ],
         )?;
         let halo_cover = Program::new(gl, "backdrop-cover", COVER_FS, &["uSrc", "uStep"])?;
@@ -384,6 +434,7 @@ impl Post {
         sampler(&composite, "uScene", 0);
         sampler(&composite, "uBloomTex", 1);
         sampler(&composite, "uHalo", 2);
+        sampler(&composite, "uBg", 3);
         Ok(Self {
             prefilter,
             down,
@@ -397,8 +448,63 @@ impl Post {
             halo: Vec::new(),
             halo_for: (0, 0),
             mix_target: None,
+            background: None,
             frame: 0,
         })
+    }
+
+    /// Upload (or with `None`, drop) the background image. `image` holds
+    /// premultiplied RGBA, top row first.
+    pub fn set_background(
+        &mut self,
+        gl: &glow::Context,
+        image: Option<&RgbaImage>,
+        fit: BackgroundFit,
+    ) -> Result<(), RenderError> {
+        if let Some(old) = self.background.take() {
+            // SAFETY: crate-wide GL contract (see gl_util).
+            unsafe { gl.delete_texture(old.tex) };
+        }
+        let Some(image) = image.filter(|i| i.width > 0 && i.height > 0) else { return Ok(()) };
+        // SAFETY: crate-wide GL contract (see gl_util); `data` holds
+        // width * height * 4 bytes.
+        unsafe {
+            let tex = gl.create_texture().map_err(RenderError::Gl)?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA8 as i32,
+                image.width as i32,
+                image.height as i32,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(&image.data)),
+            );
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+            // Mipmaps: a large photo scaled down to a screen stays smooth.
+            gl.generate_mipmap(glow::TEXTURE_2D);
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_MIN_FILTER,
+                glow::LINEAR_MIPMAP_LINEAR as i32,
+            );
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            self.background = Some(Background { tex, size: (image.width, image.height), fit });
+        }
+        Ok(())
+    }
+
+    /// Change how the background image fills the output.
+    pub fn set_background_fit(&mut self, fit: BackgroundFit) {
+        if let Some(b) = &mut self.background {
+            b.fit = fit;
+        }
     }
 
     /// Blend two scenes into the internal mix target and return it.
@@ -482,7 +588,8 @@ impl Post {
             self.ensure_levels(gl, scene.size)?;
             self.run_bloom(gl, scene);
         }
-        let backdrop = if params.transparent { params.backdrop.clamp(0.0, 1.0) } else { 0.0 };
+        let layered = params.transparent || self.background.is_some();
+        let backdrop = if layered { params.backdrop.clamp(0.0, 1.0) } else { 0.0 };
         let halo = backdrop > 0.0;
         if halo {
             self.ensure_halo(gl, scene.size)?;
@@ -497,6 +604,7 @@ impl Post {
         bind_texture_unit(gl, 0, Some(scene.tex));
         bind_texture_unit(gl, 1, if bloom { self.levels.first().map(|l| l.tex) } else { None });
         bind_texture_unit(gl, 2, if halo { self.halo.first().map(|l| l.tex) } else { None });
+        bind_texture_unit(gl, 3, self.background.as_ref().map(|b| b.tex));
         let c = &self.composite;
         let pv = &params.post;
         // SAFETY: crate-wide GL contract (see gl_util).
@@ -515,9 +623,19 @@ impl Post {
             gl.uniform_1_f32(c.loc(7), (self.frame % 65_536) as f32);
             gl.uniform_2_f32(c.loc(8), out_size.0 as f32, out_size.1 as f32);
             gl.uniform_1_f32(c.loc(9), if self.halo.is_empty() { 0.0 } else { backdrop });
+            match &self.background {
+                Some(b) => {
+                    let (scale, bars) = fit_transform(b.fit, out_size, b.size);
+                    gl.uniform_1_f32(c.loc(10), params.background_opacity.clamp(0.0, 1.0).max(1e-6));
+                    gl.uniform_4_f32(c.loc(11), scale[0], scale[1], 0.0, 0.0);
+                    gl.uniform_1_f32(c.loc(12), if bars { 1.0 } else { 0.0 });
+                }
+                None => gl.uniform_1_f32(c.loc(10), 0.0),
+            }
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
             gl.use_program(None);
         }
+        bind_texture_unit(gl, 3, None);
         bind_texture_unit(gl, 2, None);
         bind_texture_unit(gl, 1, None);
         bind_texture_unit(gl, 0, None);
@@ -634,6 +752,10 @@ impl Post {
     }
 
     pub fn destroy(&mut self, gl: &glow::Context) {
+        if let Some(b) = self.background.take() {
+            // SAFETY: crate-wide GL contract (see gl_util).
+            unsafe { gl.delete_texture(b.tex) };
+        }
         self.delete_levels(gl);
         self.delete_halo(gl);
         self.release_mix_target(gl);
@@ -649,5 +771,22 @@ impl Post {
             // SAFETY: crate-wide GL contract (see gl_util).
             unsafe { gl.delete_program(p.program) };
         }
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+
+    #[test]
+    fn fits_map_the_output_onto_the_image() {
+        // A 2:1 output and a square image.
+        let ([x, y], bars) = fit_transform(BackgroundFit::Cover, (200, 100), (100, 100));
+        assert_eq!(((x, y), bars), ((1.0, 0.5), false), "cover crops top and bottom");
+        let ([x, y], bars) = fit_transform(BackgroundFit::Contain, (200, 100), (100, 100));
+        assert_eq!(((x, y), bars), ((2.0, 1.0), true), "contain shows bars left and right");
+        assert_eq!(fit_transform(BackgroundFit::Stretch, (200, 100), (100, 100)), ([1.0, 1.0], false));
+        let ([x, y], bars) = fit_transform(BackgroundFit::Center, (200, 100), (100, 100));
+        assert_eq!(((x, y), bars), ((2.0, 1.0), true));
     }
 }

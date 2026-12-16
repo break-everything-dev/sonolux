@@ -5,7 +5,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
-use sonolux_core::config::{Anchor, Config, GpuMode, InstanceConfig, Layer, Mode};
+use sonolux_core::config::{Anchor, BackgroundFit, Config, GpuMode, InstanceConfig, Layer, Mode};
+use sonolux_core::config_edit::ConfigEditor;
 use sonolux_core::ipc::{
     AudioState, Client, ErrorKind, Event, GraphicsStatus, InstanceStatus, IpcError, PaletteInfo, PresetInfo,
     Request, Response, StatusInfo,
@@ -157,6 +158,174 @@ pub fn layer_show(global: &GlobalArgs, instance: Option<&str>) -> Result<()> {
     for i in shown {
         let layer = i.layer.unwrap_or_default();
         println!("{}: {} (layer = \"{layer}\")", i.name, layer.describe());
+    }
+    Ok(())
+}
+
+/// What `sonolux background` is given, as the daemon and the config file
+/// get it: `wallpaper`, or a checked image path (`~/...` under the home
+/// folder). The desktop wallpaper is looked up here too, so a desktop
+/// without one is reported right away.
+pub fn background_source(given: &str) -> Result<String> {
+    let given = given.trim();
+    if crate::background::is_desktop_wallpaper(given) {
+        let path = crate::background::desktop_wallpaper().map_err(|e| anyhow!(e))?;
+        crate::background::probe(&path).map_err(|e| anyhow!("your desktop wallpaper: {e}"))?;
+        return Ok(sonolux_core::config::DESKTOP_WALLPAPER.to_owned());
+    }
+    let path = crate::background::expand(given).map_err(|e| anyhow!(e))?;
+    let path = std::path::absolute(&path).with_context(|| format!("cannot use {given}"))?;
+    let path = if path.is_dir() {
+        crate::background::resolve(&path.to_string_lossy()).map_err(|e| anyhow!(e))?
+    } else {
+        path
+    };
+    if !path.exists() {
+        return Err(anyhow!("{} does not exist", path.display()));
+    }
+    crate::background::probe(&path).map_err(|e| anyhow!(e))?;
+    Ok(super::pretty_path(&path))
+}
+
+/// `sonolux background`: set (or show) instances' background picture.
+/// Running instances change at once; configured ones are saved too.
+pub fn background(
+    global: &GlobalArgs,
+    image: Option<&str>,
+    fit: Option<BackgroundFit>,
+    instance: Option<&str>,
+) -> Result<()> {
+    let mut client = connect(global)?;
+    let Response::Instances(all) = request(&mut client, Request::ListInstances)? else {
+        return Err(anyhow!("unexpected reply from the daemon"));
+    };
+    let path = config_path(global);
+    let mut editor = ConfigEditor::load(&path).ok();
+    let configured: Vec<InstanceConfig> =
+        editor.as_ref().map(|e| e.edited.effective_instances()).unwrap_or_default();
+    let running: Vec<&InstanceStatus> = all.iter().filter(|i| instance.is_none_or(|n| i.name == n)).collect();
+    let saved_only = instance.filter(|n| running.is_empty() && configured.iter().any(|c| c.name == *n));
+    if let Some(name) = instance {
+        if running.is_empty() && saved_only.is_none() {
+            return Err(anyhow!("no instance named {name:?} (see `sonolux list instances`)"));
+        }
+    }
+    if image.is_none() && fit.is_none() {
+        return background_show(
+            global,
+            &running,
+            saved_only.and_then(|n| configured.iter().find(|c| c.name == n)),
+        );
+    }
+    if running.is_empty() && saved_only.is_none() {
+        return Err(anyhow!("nothing is running; start Sonolux first"));
+    }
+    // Some(None) removes the picture; None keeps each instance's.
+    let wanted: Option<Option<String>> = match image {
+        None => None,
+        Some(s) if ["none", "off", ""].contains(&s.trim().to_ascii_lowercase().as_str()) => Some(None),
+        Some(s) => Some(Some(background_source(s)?)),
+    };
+    for inst in &running {
+        let new = wanted.clone().unwrap_or_else(|| inst.background.as_ref().map(|(i, _)| i.clone()));
+        let response = request(
+            &mut client,
+            Request::SetBackground { instance: Some(inst.name.clone()), image: new, fit },
+        )?;
+        if let Response::Error { message, .. } = response {
+            return Err(anyhow!("{}: {message}", inst.name));
+        }
+    }
+    // Keep it for configured instances.
+    let mut saved = Vec::new();
+    if let Some(editor) = &mut editor {
+        let names: Vec<String> = match saved_only {
+            Some(n) => vec![n.to_owned()],
+            None => running.iter().map(|i| i.name.clone()).collect(),
+        };
+        for name in names {
+            let Some(cfg) = configured.iter().find(|c| c.name == name) else { continue };
+            let new = wanted.clone().unwrap_or_else(|| cfg.background_image.clone());
+            if editor.set_background(&name, new, fit) {
+                saved.push(name);
+            }
+        }
+        editor.save().map_err(|e| anyhow!("{e}"))?;
+    }
+    if global.quiet {
+        return Ok(());
+    }
+    let Response::Instances(all) = request(&mut client, Request::ListInstances)? else {
+        return Err(anyhow!("unexpected reply from the daemon"));
+    };
+    let affected: Vec<&InstanceStatus> =
+        all.iter().filter(|i| instance.is_none_or(|n| i.name == n)).collect();
+    let saved_cfg = saved_only
+        .and_then(|n| editor.as_ref()?.edited.effective_instances().into_iter().find(|c| c.name == n));
+    background_show(global, &affected, saved_cfg.as_ref())?;
+    if !global.json {
+        if let Some(note) = targeting_note(instance, &affected) {
+            eprintln!("note: {note}");
+        }
+        if saved_only.is_some() {
+            println!("Saved in {}; it shows when that instance starts.", super::pretty_path(&path));
+        }
+    }
+    Ok(())
+}
+
+fn background_line(image: Option<&str>, fit: BackgroundFit) -> String {
+    match image {
+        None => "no background picture".to_owned(),
+        Some(i) if crate::background::is_desktop_wallpaper(i) => format!("your desktop wallpaper ({fit})"),
+        Some(i) => format!("{} ({fit})", printable(i)),
+    }
+}
+
+fn background_show(
+    global: &GlobalArgs,
+    running: &[&InstanceStatus],
+    saved: Option<&InstanceConfig>,
+) -> Result<()> {
+    if global.json {
+        let mut out: Vec<_> = running
+            .iter()
+            .map(|i| {
+                serde_json::json!({
+                    "instance": i.name,
+                    "image": i.background.as_ref().map(|(img, _)| img),
+                    "fit": i.background.as_ref().map(|(_, f)| f),
+                    "error": i.background_error,
+                })
+            })
+            .collect();
+        if let Some(c) = saved {
+            out.push(serde_json::json!({
+                "instance": c.name, "image": c.background_image, "fit": c.background_fit,
+                "error": null, "running": false,
+            }));
+        }
+        return print_json(&out);
+    }
+    if running.is_empty() && saved.is_none() {
+        println!("Nothing is running.");
+    }
+    for i in running {
+        let (image, fit) = match &i.background {
+            Some((image, fit)) => (Some(image.as_str()), *fit),
+            None => (None, BackgroundFit::default()),
+        };
+        println!("{}: {}", i.name, background_line(image, fit));
+        if let Some(e) = &i.background_error {
+            println!("  cannot show it: {}", printable(e));
+        }
+    }
+    if let Some(c) = saved {
+        println!(
+            "{} (not running): {}",
+            c.name,
+            background_line(c.background_image.as_deref(), c.background_fit)
+        );
     }
     Ok(())
 }
@@ -823,6 +992,8 @@ mod tests {
                 anchor: None,
                 problem: None,
                 layer: None,
+                background: None,
+                background_error: None,
             }],
         };
         let text = format_status(&st);
@@ -883,6 +1054,8 @@ mod tests {
             anchor: None,
             problem: None,
             layer: None,
+            background: None,
+            background_error: None,
         };
         let clean = sanitize(Response::Instances(vec![st]));
         let Response::Instances(clean_list) = &clean else { unreachable!() };
@@ -909,6 +1082,8 @@ mod tests {
             anchor: None,
             problem: None,
             layer: None,
+            background: None,
+            background_error: None,
         }
     }
 

@@ -65,6 +65,10 @@ pub enum AppEvent {
     AccentChanged(sonolux_core::palette::Rgb),
     /// A background check of the GPU finished (see [`crate::graphics::Prober`]).
     GpuProbe(Result<crate::graphics::ProbeReport, String>),
+    /// A background image was read (or could not be), for this source.
+    BackgroundLoaded(String, Result<Arc<crate::background::Loaded>, String>),
+    /// A background image source was checked and has not changed.
+    BackgroundUnchanged(String),
 }
 
 /// Delivers an [`AppEvent`] to the main loop; `false` if the loop is gone.
@@ -111,8 +115,8 @@ pub fn handle_event(state: &mut AppState, host: &mut dyn Host, event: AppEvent) 
         },
         AppEvent::PresetsChanged => state.reload_presets(),
         AppEvent::AccentChanged(rgb) => state.set_accent(rgb),
-        // Only the platform glue probes; a late result elsewhere is moot.
-        AppEvent::GpuProbe(_) => {}
+        // Only the platform glue probes and draws; late results elsewhere are moot.
+        AppEvent::GpuProbe(_) | AppEvent::BackgroundLoaded(..) | AppEvent::BackgroundUnchanged(_) => {}
     }
 }
 

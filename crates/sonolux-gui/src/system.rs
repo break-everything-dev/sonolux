@@ -147,6 +147,49 @@ pub fn open_path(path: &Path) {
     }
 }
 
+/// What a file chooser answered: the file, `None` when cancelled, or a message.
+pub type Picked = Result<Option<String>, String>;
+
+/// Ask the user for a picture with `sonolux pick-image` (the desktop's own
+/// file chooser) on a background thread. `done` gets the chosen file (as
+/// `~/...` under the home folder), `None` when the user cancelled, or a
+/// message; then `notify` is called.
+pub fn spawn_pick_image(done: Sender<Result<Option<String>, String>>, notify: impl Fn() + Send + 'static) {
+    let spawned = std::thread::Builder::new().name("sonolux-pick".into()).spawn(move || {
+        let bin = sonolux_bin();
+        let result = plain_env(&mut Command::new(&bin))
+            .arg("pick-image")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("Couldn't run {}: {e}", bin.display()))
+            .and_then(|out| {
+                if out.status.success() {
+                    let path = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                    Ok((!path.is_empty()).then(|| home_relative(&path)))
+                } else {
+                    let stderr = String::from_utf8_lossy(&out.stderr);
+                    let last = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+                    Err(last.trim_start_matches("sonolux: ").to_owned())
+                }
+            });
+        let _ = done.send(result);
+        notify();
+    });
+    if let Err(e) = spawned {
+        tracing::error!("cannot start a thread for the file chooser: {e}");
+    }
+}
+
+/// `/home/me/x` as `~/x` (shorter in the config file and on screen).
+pub fn home_relative(path: &str) -> String {
+    match std::env::var("HOME") {
+        Ok(home) if !home.is_empty() && path.starts_with(&format!("{}/", home.trim_end_matches('/'))) => {
+            format!("~{}", &path[home.trim_end_matches('/').len()..])
+        }
+        _ => path.to_owned(),
+    }
+}
+
 /// Settings of the control panel itself (`gui.toml` next to `config.toml`).
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]

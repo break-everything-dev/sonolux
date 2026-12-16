@@ -249,6 +249,8 @@ impl Mock {
             anchor: None,
             problem: None,
             layer: (mode == Mode::Desktop).then_some(Layer::Top),
+            background: None,
+            background_error: None,
         }
     }
 
@@ -376,6 +378,15 @@ impl Mock {
                 for name in self.targets(&instance)? {
                     if let Some(i) = self.instances.iter_mut().find(|i| i.name == name) {
                         i.opacity = opacity;
+                    }
+                }
+                Response::Ok
+            }
+            Request::SetBackground { instance, image, fit } => {
+                for name in self.targets(&instance)? {
+                    if let Some(i) = self.instances.iter_mut().find(|i| i.name == name) {
+                        let fit = fit.or(i.background.as_ref().map(|(_, f)| *f)).unwrap_or_default();
+                        i.background = image.clone().map(|img| (img, fit));
                     }
                 }
                 Response::Ok

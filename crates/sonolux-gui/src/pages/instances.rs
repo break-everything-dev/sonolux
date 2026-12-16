@@ -3,7 +3,11 @@
 use eframe::egui::{
     self, pos2, vec2, Align, CornerRadius, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
 };
-use sonolux_core::config::{Anchor, Dimension, InstanceConfig, Layer, Mode};
+use std::sync::mpsc::Receiver;
+
+use sonolux_core::config::{
+    Anchor, BackgroundFit, Dimension, InstanceConfig, Layer, Mode, DESKTOP_WALLPAPER,
+};
 use sonolux_core::ipc::{InstanceStatus, Request};
 
 use super::{instance_state, mode_label, outputs_label};
@@ -20,6 +24,8 @@ pub struct InstancesUi {
     pub form: Option<NewInstance>,
     /// Output picked for full screen (`None` = primary).
     pub fullscreen_output: Option<String>,
+    /// A file chooser open for this instance's background picture.
+    pub picking: Option<(String, Receiver<crate::system::Picked>)>,
 }
 
 impl InstancesUi {
@@ -177,6 +183,7 @@ impl SonoluxApp {
             not_running(self, ui, tokens);
             return;
         }
+        self.check_picker();
         let mut open = false;
         page_header(ui, tokens, "Instances", "Each instance shows Sonolux on one or more screens.", |ui| {
             open = widgets::button(ui, tokens, Kind::Primary, Some(Icon::Plus), "Add desktop instance")
@@ -246,8 +253,9 @@ impl SonoluxApp {
                         self.layer_choice(ui, tokens, inst);
                         self.backdrop_slider(ui, tokens, &inst.name);
                     }
+                    self.background_choice(ui, tokens, inst);
                 });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                     if widgets::small_icon_button(ui, tokens, Icon::Stop, "Stop this instance").clicked() {
                         self.send(
                             Request::StopInstance { name: inst.name.clone() },
@@ -297,6 +305,128 @@ impl SonoluxApp {
         if let Ok(editor) = &mut self.config {
             if editor.set_layer(&name, layer) {
                 self.save_config(true);
+            }
+        }
+    }
+
+    /// "Picture": none, the desktop wallpaper or a chosen file under the
+    /// visuals, and how it fills. Applied at once and saved in the config
+    /// when the instance comes from there.
+    fn background_choice(&mut self, ui: &mut Ui, tokens: &Tokens, inst: &InstanceStatus) {
+        let current = inst.background.as_ref().map(|(image, _)| image.as_str());
+        let fit = inst.background.as_ref().map_or(BackgroundFit::default(), |(_, f)| *f);
+        let wallpaper = current.is_some_and(|i| i.eq_ignore_ascii_case(DESKTOP_WALLPAPER));
+        let picking = self.instances_ui.picking.as_ref().is_some_and(|(n, _)| *n == inst.name);
+        let mut picked: Option<(Option<String>, BackgroundFit)> = None;
+        let mut choose = false;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Picture").font(font::body()).color(tokens.text_dim))
+                .on_hover_text("A picture under the visuals: your wallpaper, or any image.");
+            if widgets::chip(ui, tokens, "None", current.is_none()).clicked() && current.is_some() {
+                picked = Some((None, fit));
+            }
+            if widgets::chip(ui, tokens, "My wallpaper", wallpaper)
+                .on_hover_text("Your desktop's wallpaper; follows it when it changes.")
+                .clicked()
+                && !wallpaper
+            {
+                picked = Some((Some(DESKTOP_WALLPAPER.to_owned()), fit));
+            }
+            let file = current.filter(|_| !wallpaper);
+            if widgets::chip(ui, tokens, if picking { "Choosing…" } else { "Choose…" }, file.is_some())
+                .on_hover_text("Choose a PNG, JPEG, WebP or JPEG XL picture.")
+                .clicked()
+                && !picking
+            {
+                choose = true;
+            }
+            if let Some(file) = file {
+                let name =
+                    std::path::Path::new(file).file_name().map_or(file.into(), |n| n.to_string_lossy());
+                ui.add(
+                    egui::Label::new(RichText::new(name).font(font::caption()).color(tokens.text_dim))
+                        .truncate(),
+                )
+                .on_hover_text(file);
+            }
+        });
+        if current.is_some() {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Fit").font(font::body()).color(tokens.text_dim));
+                for (choice, label, help) in [
+                    (BackgroundFit::Cover, "Fill", "Fills the visualizer, cropping the edges."),
+                    (BackgroundFit::Contain, "Whole picture", "Shows all of it, with black bars."),
+                    (BackgroundFit::Stretch, "Stretch", "Fills it, ignoring the picture's proportions."),
+                    (BackgroundFit::Center, "Center", "Actual size, in the middle."),
+                ] {
+                    if widgets::chip(ui, tokens, label, fit == choice).on_hover_text(help).clicked()
+                        && fit != choice
+                    {
+                        picked = Some((current.map(str::to_owned), choice));
+                    }
+                }
+            });
+        }
+        if let Some(e) = inst.background_error.as_ref().filter(|_| current.is_some()) {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!("Can't show the picture: {e}"))
+                        .font(font::caption())
+                        .color(tokens.bad),
+                )
+                .truncate(),
+            )
+            .on_hover_text(e);
+        }
+        if choose {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let repaint = ui.ctx().clone();
+            crate::system::spawn_pick_image(tx, move || repaint.request_repaint());
+            self.instances_ui.picking = Some((inst.name.clone(), rx));
+        }
+        if let Some((image, fit)) = picked {
+            self.set_background(&inst.name, image, fit);
+        }
+    }
+
+    /// A file chooser opened by [`Self::background_choice`] answered.
+    fn check_picker(&mut self) {
+        let Some((name, rx)) = &self.instances_ui.picking else { return };
+        let Ok(result) = rx.try_recv() else { return };
+        let name = name.clone();
+        self.instances_ui.picking = None;
+        match result {
+            Ok(Some(path)) => {
+                let fit = self
+                    .state
+                    .instances()
+                    .iter()
+                    .find(|i| i.name == name)
+                    .and_then(|i| i.background.as_ref().map(|(_, f)| *f))
+                    .unwrap_or_default();
+                self.set_background(&name, Some(path), fit);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                self.toast(format!("Couldn't open a file chooser. {e}"), crate::state::ToastKind::Error)
+            }
+        }
+    }
+
+    fn set_background(&mut self, name: &str, image: Option<String>, fit: BackgroundFit) {
+        let ack = match &image {
+            None => format!("{name}: no picture."),
+            Some(i) if i == DESKTOP_WALLPAPER => format!("{name}: your wallpaper."),
+            Some(_) => format!("{name}: new picture."),
+        };
+        self.send(
+            Request::SetBackground { instance: Some(name.to_owned()), image: image.clone(), fit: Some(fit) },
+            format!("picture {name}"),
+            Some(ack),
+        );
+        if let Ok(editor) = &mut self.config {
+            if editor.set_background(name, image, Some(fit)) {
+                self.save_config(false);
             }
         }
     }

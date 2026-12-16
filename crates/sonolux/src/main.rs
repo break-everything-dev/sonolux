@@ -5,6 +5,7 @@
 
 mod accent;
 mod app;
+mod background;
 mod cli;
 mod commands;
 mod graphics;
@@ -217,6 +218,10 @@ fn dispatch(cli: &Cli, boot: graphics::Boot) -> Result<()> {
                 Report::Layer,
             )
         }
+        Command::Background { image, fit, target } => {
+            control::background(g, image.as_deref(), *fit, target.instance.as_deref())
+        }
+        Command::PickImage { title } => commands::misc::pick_image(title),
         Command::Fullscreen(args) => {
             // After an in-place restart this process is the visualizer:
             // asking "the daemon" would ask itself.

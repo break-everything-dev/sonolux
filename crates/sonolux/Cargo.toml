@@ -33,7 +33,9 @@ tracing-subscriber.workspace = true
 thiserror.workspace = true
 clap_complete = "4"
 # JPEG encoder for gallery thumbnails (24-bit, no banding, small files).
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# JPEG XL desktop wallpapers (GNOME 46+ ships them).
+jxl-oxide = { version = "0.12", default-features = false, features = ["image"] }
 clap_mangen = "0.2"
 libc = "0.2"
 serde_ignored = "0.1"

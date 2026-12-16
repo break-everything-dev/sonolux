@@ -532,6 +532,8 @@ mod tests {
                 anchor: None,
                 problem: None,
                 layer: None,
+                background: None,
+                background_error: None,
             }],
         }
     }

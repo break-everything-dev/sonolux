@@ -27,6 +27,7 @@ All notable changes to Sonolux are recorded here. The format follows [Keep a Cha
 * `sonolux status` shows `on top`, `desktop`, `overlay` or `wallpaper` for desktop visualizers, and `--json` has a `layer` for each instance.
 * On X11, "on top" keeps clear of panels and docks (the work area), and without a window manager (or with a tiling one) it raises itself again over windows opened after it.
 * The control panel now always writes `layer` into new `[[instance]]` tables, so a future change of the default cannot move your visualizers.
+* Background pictures: `background_image` (an image file, or `"wallpaper"` for your desktop's wallpaper on Plasma and GNOME) and `background_fit` (`cover`, `contain`, `stretch`, `center`) draw a picture under the visuals, in every mode. `sonolux background` changes it while Sonolux runs (and saves it for configured instances), the control panel has a *Picture* row with a file chooser, and `sonolux render` takes `--background-image` and `--background-fit`. PNG, JPEG, WebP and JPEG XL pictures are read; edited files and a changed desktop wallpaper show up by themselves.
 
 ### Fixed
 

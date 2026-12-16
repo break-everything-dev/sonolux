@@ -235,6 +235,7 @@ impl Job<'_> {
                 opacity: 1.0,
                 transparent,
                 backdrop: self.args.backdrop,
+                background_opacity: 1.0,
             };
             self.renderer.render_frame_into(frame, &info, &mut self.image).map_err(|e| anyhow!("{e}"))?;
             if k > first_saved {
@@ -635,7 +636,22 @@ pub fn run(global: &GlobalArgs, args: &RenderArgs, boot: &Boot) -> Result<()> {
         bail!("--start {start} is past the end of the audio ({:.1} s)", pcm.duration());
     }
     let starts: Vec<f64> = targets.iter().map(|(id, _)| start_for(id)).collect();
-    let renderer = headless_renderer(size, library.clone(), settings, boot)?;
+    if args.backdrop > 0.0 && !args.transparent && args.background_image.is_none() {
+        bail!("--backdrop needs --transparent or --background-image");
+    }
+    let background = match &args.background_image {
+        Some(source) => {
+            Some(crate::background::load(source).map_err(|e| anyhow!("--background-image: {e}"))?)
+        }
+        None => None,
+    };
+    let mut renderer = headless_renderer(size, library.clone(), settings, boot)?;
+    if let Some(bg) = &background {
+        renderer
+            .renderer()
+            .set_background(Some(&bg.image), args.background_fit)
+            .map_err(|e| anyhow!("{e}"))?;
+    }
     let progress = std::io::stderr().is_terminal() && !global.quiet;
     let mut job =
         Job { args, pcm, config, library, renderer, image: RgbaImage::new(size.0, size.1), size, progress };

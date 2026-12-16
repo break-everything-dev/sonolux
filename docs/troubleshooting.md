@@ -72,11 +72,30 @@ You need a daemon, or a `sonolux run` in a terminal, for control commands. Start
 
 ## It uses too much CPU or GPU
 
-See {doc}`performance`. The short version: `fps = 30`, `render_scale = 0.75`, and a lighter playlist. If `sonolux doctor` reports `llvmpipe`, rendering is happening in software: install your GPU's OpenGL driver.
+See {doc}`performance`. The short version: `fps = 30`, `render_scale = 0.75`, and a lighter playlist. If `sonolux doctor` reports `llvmpipe`, rendering is happening on the CPU: either you chose `gpu = "software"` or your GPU's OpenGL driver is missing (see {ref}`gpu-fallback`). To keep the load off the GPU on purpose, set `render.gpu = "software"` and lower `desktop_fps`; see {ref}`keep-it-off-the-gpu`.
 
-## It crashes at start with an OpenGL error
+## It says "no output", or `sonolux run` exits with status 7
 
-Sonolux needs OpenGL 3.3 core (or OpenGL ES 3.0). `sonolux doctor` prints "cannot create an OpenGL 3.3 context" with a hint: install Mesa (`libegl1`, `libgl1-mesa-dri` on Debian and Ubuntu) or your GPU's drivers.
+Sonolux needs OpenGL 3.3 core. OpenGL ES is not supported. If the GPU cannot draw, Sonolux switches to the CPU by itself (see below). Exit status 7 means that nothing can draw, not even on the CPU: `sonolux run` and `sonolux render` stop with it, and so does the daemon when OpenGL cannot start at all (the systemd service tries again a few times, in case a driver update was under way, then gives up). A running daemon whose windows or layers cannot draw keeps going instead: those instances show the state `no output` in `sonolux status`, with a line under the table saying why. The Graphics section of `sonolux doctor` says what fails and how to fix it: usually, install Mesa (`libegl-mesa0`, `libgl1-mesa-dri` on Debian and Ubuntu) or your GPU's drivers. If you set `gpu = "software"`, Mesa's CPU renderer must be installed too.
+
+(gpu-fallback)=
+## `sonolux status` says it draws on the CPU
+
+Look at the Graphics line:
+
+```console
+$ sonolux status
+Graphics  software (fallback) · llvmpipe (LLVM 20.1.2, 256 bits)
+          the GPU failed (...); drawing on the CPU until it works again
+```
+
+* **`software (render.gpu = software)`**: you asked for this. Set `gpu = "auto"` (or switch on *Use the graphics card* in the control panel) to use the GPU again.
+* **`software (fallback)`**: `gpu` is `auto`, but the GPU could not draw (no OpenGL context, a broken or missing driver). The visualizer restarted itself on the CPU and kept going. The setting stays `auto`. While it is on the CPU, Sonolux checks in the background whether the GPU works again: after 30 seconds, 1, 2 and 5 minutes, then every 10 minutes (if the GPU has failed again each time it was tried, only when a graphics device appears or disappears in `/dev/dri`), and a few seconds after such a device change. When the GPU works, it switches back by itself. The line under it says what failed.
+* **`software (no GPU in use)`**: `gpu` is `auto`, but the driver only offers a CPU renderer. This is normal in a virtual machine. On a real machine, install your GPU's driver.
+
+If the GPU resets (a hang, or a driver crash), Sonolux notices instead of leaving a frozen or garbled picture, and restarts in place. If the GPU resets three times within ten minutes, it moves to the CPU and tries the GPU again later, waiting longer each time.
+
+`sonolux render` does the same: if the GPU cannot render, it prints "sonolux: the GPU cannot render (...); rendering on the CPU instead" and carries on.
 
 ## Scary-looking messages that are harmless
 

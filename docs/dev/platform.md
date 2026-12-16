@@ -251,7 +251,8 @@ blank surface, with the real reason buried in a log. Config selection
 therefore only accepts configs that support desktop GL, and context
 creation fails with "OpenGL 3.3 core profile is required (OpenGL ES-only
 drivers are not supported)": the surface is closed (`surface_closed`)
-and the error is logged at `error` level.
+and the error is logged at `error` level. See {doc}`graphics` for how the
+app reacts (fall-back to software rendering).
 
 ### GL, vsync and frame pacing on X11
 

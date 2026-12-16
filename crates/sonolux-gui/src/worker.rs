@@ -531,6 +531,7 @@ mod tests {
                 allow_opaque_presets: false,
                 anchor: None,
                 problem: None,
+                layer: None,
             }],
         }
     }

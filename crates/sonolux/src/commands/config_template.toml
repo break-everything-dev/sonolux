@@ -99,8 +99,10 @@ mode = "desktop"
 output = "all"
 # Fixed visualization id; unset = follow the playlist.
 # preset = "bars"
-# Desktop mode: "background", "bottom" (recommended), "top" or "overlay".
-layer = "bottom"
+# Desktop mode, where it sits: "top" (on top of your windows, click-through,
+# stepping aside for full-screen apps) or "desktop" (behind every window,
+# like a widget). Also "overlay" (above everything) and "background".
+layer = "top"
 # Desktop mode placement: fill, top, bottom, left, right, center,
 # top-left, top-right, bottom-left, bottom-right.
 anchor = "bottom"

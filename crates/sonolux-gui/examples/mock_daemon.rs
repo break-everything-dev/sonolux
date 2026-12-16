@@ -22,7 +22,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use sonolux_core::config::{InstanceConfig, Mode};
+use sonolux_core::config::{InstanceConfig, Layer, Mode};
 use sonolux_core::ipc::{
     read_message, write_message, AudioState, ClientMessage, ErrorKind, Event, InstanceStatus, PaletteInfo,
     PresetInfo, Request, Response, ServerMessage, StatusInfo,
@@ -248,6 +248,7 @@ impl Mock {
             allow_opaque_presets: false,
             anchor: None,
             problem: None,
+            layer: (mode == Mode::Desktop).then_some(Layer::Top),
         }
     }
 
@@ -375,6 +376,16 @@ impl Mock {
                 for name in self.targets(&instance)? {
                     if let Some(i) = self.instances.iter_mut().find(|i| i.name == name) {
                         i.opacity = opacity;
+                    }
+                }
+                Response::Ok
+            }
+            Request::SetLayer { instance, layer } => {
+                for name in self.targets(&instance)? {
+                    if let Some(i) =
+                        self.instances.iter_mut().find(|i| i.name == name && i.mode == Mode::Desktop)
+                    {
+                        i.layer = Some(layer);
                     }
                 }
                 Response::Ok

@@ -133,8 +133,12 @@ mode = "desktop"
 output = "all"
 # Pin one visualization. Leave it out to follow the playlist.
 # preset = "aurora"
-# Desktop mode: "background", "bottom" (recommended), "top" or "overlay".
-layer = "bottom"
+# Desktop mode, where it sits:
+#   "top"      on top of your windows (clicks go through it); steps aside for
+#              full-screen apps. The default.
+#   "desktop"  on the desktop, behind every window, like a widget
+#   also "overlay" (above everything, full-screen apps too) and "background"
+layer = "top"
 # Desktop mode: fill, top, bottom, left, right, center, top-left, top-right,
 # bottom-left or bottom-right.
 anchor = "bottom"

@@ -15,12 +15,13 @@
     <p>
       Sonolux, from Latin sonus "sound" and lux "light": sound made light. It is a
       music visualizer for Linux that draws your music as a transparent,
-      click-through layer on the desktop, in a window, or full screen.
+      click-through layer over your windows or on the desktop, in a window, or
+      full screen.
     </p>
     <p>Highlights:</p>
     <ul>
       <li>35 visualizations, from classic spectrum bars to auroras, galaxies and wax lamps</li>
-      <li>A desktop layer that sits behind your windows and never blocks a click</li>
+      <li>A transparent layer on top of your windows, or behind them like a desktop widget, that never blocks a click</li>
       <li>An opaque full-screen mode for parties and movie nights</li>
       <li>A small control panel, a command line, and a light background service</li>
       <li>Works on X11 and Wayland, on KDE Plasma, GNOME and wlroots compositors</li>

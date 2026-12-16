@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
-use sonolux_core::config::{AudioBackendKind, GpuMode, Mode};
+use sonolux_core::config::{AudioBackendKind, GpuMode, Layer, Mode};
 use sonolux_core::preset::ParamValue;
 
 const AFTER_HELP: &str = "\
@@ -34,7 +34,7 @@ or `sonolux service enable`. Run `sonolux <command> --help` for details.";
     version,
     about = "Sonolux: sound made light. A music visualizer for the Linux desktop.",
     long_about = "Sonolux draws music as light: as a transparent, click-through layer on \
-                  your desktop, in a window, or full screen. It works on X11 and Wayland \
+                  top of your windows or on the desktop, in a window, or full screen. It works on X11 and Wayland \
                   (KDE, GNOME, wlroots).",
     after_help = AFTER_HELP,
     propagate_version = true,
@@ -79,6 +79,10 @@ fn parse_gpu(s: &str) -> Result<GpuMode, String> {
 }
 
 fn parse_backend(s: &str) -> Result<sonolux_platform::BackendChoice, String> {
+    s.parse()
+}
+
+fn parse_layer(s: &str) -> Result<Layer, String> {
     s.parse()
 }
 
@@ -184,6 +188,25 @@ pub enum Command {
         /// Opacity from 0 (invisible) to 1 (opaque).
         #[arg(value_parser = parse_unit_interval)]
         value: f32,
+        #[command(flatten)]
+        target: Target,
+    },
+    /// Put desktop visualizers on top of your windows, or on the desktop
+    /// behind them. Without a value, show where each one is.
+    #[command(after_help = concat!(
+        "Layers:\n  top       on top of your windows (click-through), below full-screen apps; the default\n  \
+         desktop   on the desktop, behind every window, like a widget\n  \
+         overlay   above everything, full-screen apps included (on Wayland; X11\n            \
+         window managers treat it like top)\n  \
+         background  with the wallpaper (some desktops cover it)\n\n\
+         Lasts until the visualizer stops, or until you change `layer` in the\n\
+         config file; set `layer` there to keep it.\n\n",
+        targeting!()
+    ))]
+    Layer {
+        /// top, desktop, overlay or background (also "on top", "on the desktop").
+        #[arg(value_name = "LAYER", num_args = 0..)]
+        layer: Vec<String>,
         #[command(flatten)]
         target: Target,
     },
@@ -344,6 +367,10 @@ pub struct RunArgs {
     /// Monitor: a connector name like DP-1, `all` or `primary`.
     #[arg(long, value_name = "NAME")]
     pub output: Option<String>,
+    /// Desktop mode: `top` (on top of your windows) or `desktop` (behind
+    /// them); also `overlay`, `background`.
+    #[arg(long, value_name = "LAYER", value_parser = parse_layer)]
+    pub layer: Option<Layer>,
     /// Use this instance from the config (or name the new one).
     #[arg(short, long, value_name = "NAME")]
     pub instance: Option<String>,
@@ -407,6 +434,10 @@ pub struct StartArgs {
     /// Fixed preset (default: playlist).
     #[arg(long, value_name = "ID")]
     pub preset: Option<String>,
+    /// Desktop mode: `top` (on top of your windows) or `desktop` (behind
+    /// them); also `overlay`, `background`.
+    #[arg(long, value_name = "LAYER", value_parser = parse_layer)]
+    pub layer: Option<Layer>,
     #[command(flatten)]
     pub target: Target,
 }
@@ -695,6 +726,26 @@ mod tests {
             matches!(parse(&["subscribe", "--timeout", "1.5"]).command, Command::Subscribe(ref s) if s.timeout == Some(1.5))
         );
         assert!(fails(&["opacity", "nan"]));
+    }
+
+    #[test]
+    fn layers_take_plain_words() {
+        let layer_of = |args: &[&str]| match parse(args).command {
+            Command::Layer { layer, .. } => layer.join(" ").parse::<Layer>().ok(),
+            _ => None,
+        };
+        assert_eq!(layer_of(&["layer", "desktop"]), Some(Layer::Bottom));
+        assert_eq!(layer_of(&["layer", "on", "the", "desktop"]), Some(Layer::Bottom));
+        assert_eq!(layer_of(&["layer", "on", "top"]), Some(Layer::Top));
+        assert!(matches!(parse(&["layer", "top", "-i", "bar"]).command,
+            Command::Layer { ref target, .. } if target.instance.as_deref() == Some("bar")));
+        assert!(matches!(parse(&["layer"]).command, Command::Layer { ref layer, .. } if layer.is_empty()));
+        assert!(
+            matches!(parse(&["run", "--layer", "desktop"]).command, Command::Run(ref r) if r.layer == Some(Layer::Bottom))
+        );
+        assert!(
+            matches!(parse(&["start", "--layer", "top"]).command, Command::Start(ref s) if s.layer == Some(Layer::Top))
+        );
     }
 
     #[test]

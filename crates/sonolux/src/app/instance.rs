@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use sonolux_core::config::{Config, InstanceConfig, Mode};
+use sonolux_core::config::{Config, InstanceConfig, Layer, Mode};
 use sonolux_core::ipc::InstanceStatus;
 use sonolux_core::playlist::Playlist;
 use sonolux_core::preset::{ParamValue, PresetLibrary};
@@ -34,6 +34,12 @@ pub struct InstanceSnapshot {
     pub paused: bool,
     /// Parameter values set this session, per preset.
     pub session_params: HashMap<String, BTreeMap<String, ParamValue>>,
+    /// Layer chosen this session (`sonolux layer`), over the config's.
+    #[serde(default)]
+    pub layer_override: Option<Layer>,
+    /// The config file's layer when that choice was made.
+    #[serde(default)]
+    pub config_layer: Option<Layer>,
 }
 
 /// Longest transition, seconds (the `render.transition_secs` limit).
@@ -168,6 +174,13 @@ pub struct Instance {
     failed_pinned: Option<String>,
     /// Why its surfaces cannot draw (a graphics error), shown by `status`.
     pub problem: Option<String>,
+    /// Layer chosen this session (`sonolux layer`, `start --layer`); it
+    /// wins over the config file's until the instance stops or the file's
+    /// layer is edited. `cfg.layer` always holds the layer in effect.
+    pub layer_override: Option<Layer>,
+    /// The config file's layer when the override was chosen: a different
+    /// value on reload means the file was edited since, and the file wins.
+    pub config_layer: Option<Layer>,
 }
 
 impl Instance {
@@ -196,6 +209,8 @@ impl Instance {
             reverted_serial: None,
             failed_pinned: None,
             problem: None,
+            layer_override: None,
+            config_layer: None,
             cfg,
         };
         let first = match inst.cfg.preset.clone() {
@@ -446,6 +461,8 @@ impl Instance {
             opacity: self.opacity,
             paused: self.paused,
             session_params: self.session_params.clone(),
+            layer_override: self.layer_override,
+            config_layer: self.config_layer,
         }
     }
 
@@ -467,6 +484,22 @@ impl Instance {
         }
         self.opacity = snap.opacity;
         self.paused = snap.paused;
+        self.layer_override = snap.layer_override;
+        self.config_layer = snap.config_layer;
+    }
+
+    /// The layer to use after the config file was (re)read with `file`
+    /// as this instance's layer: a session choice stays unless the file's
+    /// layer was edited since it was made.
+    pub fn layer_after_reload(&mut self, file: Layer) -> Layer {
+        match self.layer_override {
+            Some(chosen) if self.config_layer == Some(file) && chosen != file => chosen,
+            _ => {
+                self.layer_override = None;
+                self.config_layer = None;
+                file
+            }
+        }
     }
 
     /// Effective parameter values (defaults + overrides) for status reports.
@@ -501,6 +534,7 @@ impl Instance {
             allow_opaque_presets: self.cfg.allow_opaque_presets,
             anchor: (self.cfg.mode == Mode::Desktop).then_some(self.cfg.anchor),
             problem: self.problem.clone(),
+            layer: (self.cfg.mode == Mode::Desktop).then_some(self.cfg.layer),
         }
     }
 }

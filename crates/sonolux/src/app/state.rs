@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sonolux_core::audio::AudioFrame;
-use sonolux_core::config::{AudioBackendKind, Config, GpuMode, InstanceConfig, Mode, RenderConfig};
+use sonolux_core::config::{AudioBackendKind, Config, GpuMode, InstanceConfig, Layer, Mode, RenderConfig};
 use sonolux_core::ipc::{
     AudioState, ErrorKind, Event, GraphicsStatus, InstanceStatus, PaletteInfo, PresetInfo, Request, Response,
     StatusInfo,
@@ -371,7 +371,21 @@ impl AppState {
     /// Start one instance (e.g. from `sonolux run`).
     pub fn start(&mut self, cfg: InstanceConfig, host: &mut dyn Host) -> Result<(), HostError> {
         let origin = if self.opts.daemon { self.origin_for(&cfg.name) } else { Origin::AdHoc };
-        self.start_instance(cfg, origin, host)
+        // `sonolux start NAME --layer ...` for a configured instance: the
+        // layer asked for is a session choice, which a reload must keep.
+        let file_layer =
+            self.config.effective_instances().into_iter().find(|c| c.name == cfg.name).map(|c| c.layer);
+        let (name, layer) = (cfg.name.clone(), cfg.layer);
+        self.start_instance(cfg, origin, host)?;
+        if let (Origin::Config, Some(file)) = (origin, file_layer) {
+            if file != layer {
+                if let Some(inst) = self.instance_mut(&name) {
+                    inst.layer_override = Some(layer);
+                    inst.config_layer = Some(file);
+                }
+            }
+        }
+        Ok(())
     }
 
     fn start_instance(
@@ -559,7 +573,10 @@ impl AppState {
     pub fn set_occluded(&mut self, name: &str, occluded: bool) {
         let enabled = self.config.render.pause_on_fullscreen_app;
         if let Some(inst) = self.instance_mut(name) {
-            inst.occluded = occluded && enabled && inst.cfg.mode == Mode::Desktop;
+            // An overlay stays visible over full-screen apps (where the
+            // system allows it): pausing it would freeze the picture on screen.
+            inst.occluded =
+                occluded && enabled && inst.cfg.mode == Mode::Desktop && inst.cfg.layer != Layer::Overlay;
         }
     }
 
@@ -694,6 +711,11 @@ impl AppState {
                 Some(new_cfg) => {
                     let Some(idx) = self.index_of(&name) else { continue };
                     let old = self.instances[idx].0.cfg.clone();
+                    // A layer chosen this session wins over the file, unless
+                    // the file's layer was edited since.
+                    let mut new_cfg = new_cfg.clone();
+                    new_cfg.layer = self.instances[idx].0.layer_after_reload(new_cfg.layer);
+                    let new_cfg = &new_cfg;
                     if needs_new_surfaces(&old, new_cfg) {
                         host.close(&name);
                         match host.open(new_cfg) {
@@ -878,6 +900,7 @@ impl AppState {
                 }
                 Response::Ok
             }
+            Request::SetLayer { instance, layer } => self.set_layer(&instance, layer, host),
             Request::StartInstance { instance } => match self.start(instance, host) {
                 Ok(()) => Response::Ok,
                 Err(e) => error(e.kind, e.message),
@@ -988,6 +1011,66 @@ impl AppState {
     fn instance_statuses(&self) -> Vec<InstanceStatus> {
         let now = Instant::now();
         self.instances().map(|i| i.status(&self.library, now)).collect()
+    }
+
+    /// Move desktop-mode instances to `layer`: recreate their surfaces
+    /// there and remember the choice over the config's.
+    fn set_layer(&mut self, instance: &Option<String>, layer: Layer, host: &mut dyn Host) -> Response {
+        let targets = match self.targets(instance) {
+            Ok(t) => t,
+            Err(e) => return error(e.kind, e.message),
+        };
+        let desktop: Vec<usize> =
+            targets.into_iter().filter(|i| self.instances[*i].0.cfg.mode == Mode::Desktop).collect();
+        if desktop.is_empty() {
+            let message = match instance {
+                Some(name) => format!("{name:?} is a window: windows and full screen stack like any window"),
+                None => {
+                    "no desktop visualizer is running (windows and full screen stack like any window)".into()
+                }
+            };
+            return error(ErrorKind::Unsupported, message);
+        }
+        let file_layers: Vec<(String, Layer)> =
+            self.config.effective_instances().into_iter().map(|c| (c.name, c.layer)).collect();
+        let mut failures = Vec::new();
+        for idx in desktop {
+            let inst = &mut self.instances[idx].0;
+            let file = file_layers.iter().find(|(n, _)| n == inst.name()).map(|(_, l)| *l);
+            // Remember the choice over the file's (for a reload), unless it
+            // is what the file says anyway.
+            if inst.layer_override.is_none() {
+                inst.config_layer = file;
+            }
+            inst.layer_override = if inst.config_layer == Some(layer) { None } else { Some(layer) };
+            if inst.layer_override.is_none() {
+                inst.config_layer = None;
+            }
+            if inst.cfg.layer == layer {
+                continue;
+            }
+            inst.cfg.layer = layer;
+            let (name, cfg) = (inst.name().to_owned(), inst.cfg.clone());
+            tracing::info!("instance {name:?}: now {}", layer.describe());
+            host.close(&name);
+            // Keep going through the other instances whatever happens here.
+            let outputs = match host.open(&cfg) {
+                Ok(outputs) => outputs,
+                // Its monitor is unplugged: it comes back there with it.
+                Err(e) if e.kind == ErrorKind::NotFound => Vec::new(),
+                Err(e) => {
+                    tracing::error!("instance {name:?}: {}", e.message);
+                    failures.push(format!("{name}: {}", e.message));
+                    Vec::new()
+                }
+            };
+            self.instances[idx].0.outputs = outputs;
+        }
+        if failures.is_empty() {
+            Response::Ok
+        } else {
+            error(ErrorKind::Internal, failures.join("; "))
+        }
     }
 
     /// Full status report.
@@ -1381,6 +1464,99 @@ pub(crate) mod tests {
             assert!(matches!(r, Response::Error { kind: ErrorKind::InvalidArgument, .. }), "{r:?}");
         }
         assert_eq!(host.opened, vec!["desktop"], "nothing else was opened");
+    }
+
+    #[test]
+    fn layer_switches_live_and_outlasts_a_reload() {
+        let dir = std::env::temp_dir().join(format!("sonolux-layer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "[[instance]]\nname = \"desktop\"\n").unwrap();
+        let mut cfg = config();
+        cfg.instances = vec![InstanceConfig::default()];
+        let mut state = state_with(cfg, true);
+        state.opts.config_path = path.clone();
+        let mut host = FakeHost::default();
+        state.start_configured(&mut host);
+        let window = InstanceConfig { name: "win".into(), mode: Mode::Window, ..InstanceConfig::default() };
+        state.start(window, &mut host).unwrap();
+        let layer_of =
+            |s: &AppState| s.instance("desktop").unwrap().status(s.library(), Instant::now()).layer;
+        assert_eq!(layer_of(&state), Some(Layer::Top), "on top by default");
+
+        // All instances: the desktop one moves (its surfaces are recreated),
+        // the window is left alone.
+        let r = state.handle(Request::SetLayer { instance: None, layer: Layer::Bottom }, &mut host);
+        assert_eq!(r, Response::Ok);
+        assert_eq!(layer_of(&state), Some(Layer::Bottom));
+        assert_eq!(host.closed, vec!["desktop"]);
+        assert_eq!(host.opened, vec!["desktop", "win", "desktop"]);
+        assert_eq!(state.instance("win").unwrap().status(state.library(), Instant::now()).layer, None);
+
+        // A reload (the control panel saving any setting) keeps the choice.
+        std::fs::write(&path, "[[instance]]\nname = \"desktop\"\nopacity = 0.8\n").unwrap();
+        state.handle(Request::ReloadConfig, &mut host);
+        assert_eq!(layer_of(&state), Some(Layer::Bottom));
+        assert_eq!(host.closed, vec!["desktop"], "not reopened");
+
+        // Same layer again: nothing to do. A window cannot be moved.
+        assert_eq!(
+            state.handle(Request::SetLayer { instance: None, layer: Layer::Bottom }, &mut host),
+            Response::Ok
+        );
+        assert_eq!(host.closed.len(), 1);
+        let r =
+            state.handle(Request::SetLayer { instance: Some("win".into()), layer: Layer::Top }, &mut host);
+        assert!(matches!(r, Response::Error { kind: ErrorKind::Unsupported, .. }), "{r:?}");
+
+        // Editing the file's layer afterwards wins (and ends the choice).
+        std::fs::write(&path, "[[instance]]\nname = \"desktop\"\nlayer = \"overlay\"\n").unwrap();
+        state.handle(Request::ReloadConfig, &mut host);
+        assert_eq!(layer_of(&state), Some(Layer::Overlay));
+        assert_eq!(state.instance("desktop").unwrap().layer_override, None);
+        // The control panel's way: choose, then save the same in the file.
+        state.handle(Request::SetLayer { instance: None, layer: Layer::Bottom }, &mut host);
+        std::fs::write(&path, "[[instance]]\nname = \"desktop\"\nlayer = \"desktop\"\n").unwrap();
+        state.handle(Request::ReloadConfig, &mut host);
+        assert_eq!(layer_of(&state), Some(Layer::Bottom));
+        assert_eq!(state.instance("desktop").unwrap().layer_override, None, "the file says so now");
+        state.handle(Request::SetLayer { instance: None, layer: Layer::Top }, &mut host);
+
+        // It survives an in-place restart too.
+        let (snapshots, stopped) = state.snapshot();
+        let mut fresh = state_with(config(), true);
+        fresh.restore(&snapshots, &stopped, &mut FakeHost::default());
+        assert_eq!(layer_of(&fresh), Some(Layer::Top));
+        assert_eq!(fresh.instance("desktop").unwrap().layer_override, Some(Layer::Top));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn layer_choices_from_start_and_failures_elsewhere() {
+        let mut cfg = config();
+        cfg.instances = vec![
+            InstanceConfig::default(),
+            InstanceConfig { name: "side".into(), autostart: false, ..InstanceConfig::default() },
+        ];
+        let mut state = state_with(cfg, true);
+        let mut host = FakeHost::default();
+        state.start_configured(&mut host);
+        // `sonolux start side --layer desktop`: a choice over the file's.
+        let side = InstanceConfig { name: "side".into(), layer: Layer::Bottom, ..InstanceConfig::default() };
+        state.start(side, &mut host).unwrap();
+        let inst = state.instance("side").unwrap();
+        assert_eq!((inst.cfg.layer, inst.layer_override), (Layer::Bottom, Some(Layer::Bottom)));
+
+        // One instance cannot be reopened: the others still move, and the
+        // reply says what failed.
+        host.fail_open = true;
+        let r = state.handle(Request::SetLayer { instance: None, layer: Layer::Overlay }, &mut host);
+        assert!(
+            matches!(&r, Response::Error { message, .. } if message.contains("desktop") && message.contains("side")),
+            "{r:?}"
+        );
+        assert_eq!(host.closed, vec!["desktop", "side"], "both were tried");
+        assert!(state.instances().all(|i| i.cfg.layer == Layer::Overlay && i.outputs.is_empty()));
     }
 
     #[test]

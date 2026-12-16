@@ -139,6 +139,8 @@ mod tests {
                 opacity: 0.5,
                 paused: true,
                 session_params: Default::default(),
+                layer_override: Some(sonolux_core::config::Layer::Bottom),
+                config_layer: Some(sonolux_core::config::Layer::Top),
             }]),
             stopped_by_user: vec!["window".into()],
         };

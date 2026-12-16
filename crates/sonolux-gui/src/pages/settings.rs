@@ -431,7 +431,7 @@ fn performance_card(
             ui,
             tokens,
             "Desktop frame rate",
-            "For the layer behind your windows. Lower saves power. Applies after a restart.",
+            "For the transparent layer, on top or on the desktop. Lower saves power. Applies after a restart.",
             |ui| {
                 let mut fps = r.desktop_fps as f32;
                 let resp =

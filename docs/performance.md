@@ -46,7 +46,7 @@ Desktop layers are capped at `desktop_fps` (default 30), and windows and full sc
 
 ```toml
 [render]
-desktop_fps = 30   # the layer behind your windows
+desktop_fps = 30   # the transparent desktop layer
 fps = 30           # windows and full screen
 ```
 

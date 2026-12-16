@@ -4,7 +4,7 @@
 
 <img class="sx-hero" src="_static/hero.webp" width="1280" height="360" alt="Eight Sonolux visualizations side by side: aurora, pulse ring, galaxy, synthwave horizon, neon skyline, wax lamp, mandala and cymatics">
 
-Sonolux turns the music you play into light. Put it on your desktop as a transparent layer behind your windows (it never steals a click), open it full screen for a party or a movie night, or leave it in a window while you work. It runs on X11 and Wayland, on KDE Plasma and GNOME, and it is meant to sip resources, not gulp them.
+Sonolux turns the music you play into light. Put it on your desktop as a transparent layer on top of your windows (it never steals a click) or behind them on the desktop, open it full screen for a party or a movie night, or leave it in a window while you work. It runs on X11 and Wayland, on KDE Plasma and GNOME, and it is meant to sip resources, not gulp them.
 
 It is MIT-licensed and free of charge, and it is a clean-room successor to the much-loved GLava.
 

@@ -3,7 +3,7 @@
 The platform crate owns everything between the renderer and the display
 server: surfaces, OpenGL contexts, frame pacing, input (keys, double-click,
 pointer auto-hide), output enumeration and hotplug, and the hints that make a
-desktop visualizer behave: **transparent, below your windows, on every
+desktop visualizer behave: **transparent, on top of your windows (or behind them, your choice), on every
 workspace, out of taskbars and Alt+Tab, never focused, and click-through**.
 
 Click-through is the feature users notice when it breaks, so it gets the
@@ -117,7 +117,7 @@ driver turns into `AppHandler` calls after each dispatch.
 Desktop surface setup (verified with `WAYLAND_DEBUG=1` on sway and KWin):
 
 ```
-get_layer_surface(surface, output, layer=bottom(1), "sonolux-<instance>")
+get_layer_surface(surface, output, layer=top(2) by default, bottom(1) for "desktop", "sonolux-<instance>")
 set_anchor(bottom|left|right)  set_size(0, h)  set_margin(t, r, b, l)
 set_exclusive_zone(0)          set_keyboard_interactivity(none)
 wl_compositor.create_region() → wl_surface.set_input_region(<empty region>)
@@ -134,9 +134,10 @@ commit → configure → ack_configure → EGL surface at the configured size
   Plasma's own desktop window, which paints the wallpaper, so a background
   layer surface can end up *hidden behind the wallpaper*; `bottom` →
   `BelowLayer`, above Plasma's desktop and below normal windows; `top` →
-  `AboveLayer`; `overlay` → `OverlayLayer`. Hence the default `bottom`. On
-  sway/wlroots `background` sits with swaybg; `bottom` is again the safe
-  choice.
+  `AboveLayer`; `overlay` → `OverlayLayer`. Hence `bottom` ("on the desktop") rather than
+  `background`. The default is `top` ("on top"). On sway/wlroots
+  `background` sits with swaybg; `bottom` is again the safe choice behind
+  windows. The exclusive zone is 0, so the strip keeps clear of panels.
 * **Frame pacing**: a `wl_surface.frame` callback is requested *before*
   each swap (same commit); EGL swap interval is 0 so `eglSwapBuffers` never
   blocks. A hidden surface gets no callbacks and costs nothing. The fps cap
@@ -191,7 +192,7 @@ VisibilityNotify arrives, so mapping behind its back does not stick.
 |---|---|---|
 | KWin | normal + `BELOW` | Plasma's desktop (plasmashell) is itself a `DESKTOP` window; KWin raises it inside the desktop layer when you click the desktop, hiding a desktop-type visualizer. The "below" layer is above the desktop layer. |
 | Xfwm4, Openbox, Marco, Muffin, Metacity, unknown stacking WMs | normal + `BELOW` | same issue with xfdesktop, pcmanfm, caja, nemo desktop windows |
-| Mutter / GNOME Shell | `DESKTOP` | GNOME draws its wallpaper itself (no desktop window); Mutter neither reparents nor constrains desktop windows; a normal window the size of the screen could be auto-maximised. Mutter puts override-redirect windows in its *top* layer, so that is never used there. |
+| Mutter / GNOME Shell | `DOCK` + `ABOVE` for top/overlay; `DESKTOP` for background/bottom | Mutter always keeps desktop-type windows at the very bottom, so "on top" needs a dock window, which Mutter keeps above normal windows and drops below full-screen ones. GNOME draws its wallpaper itself (no desktop window); Mutter neither reparents nor constrains desktop windows; a normal window the size of the screen could be auto-maximised. Mutter puts override-redirect windows in its *top* layer, so that is never used there. |
 | i3, bspwm, awesome, dwm, xmonad, herbstluftwm, qtile, ... | override-redirect | a tiling WM would tile a managed window (i3 does not special-case `DESKTOP`) |
 | none (no EWMH WM) | override-redirect | nothing would honour EWMH hints |
 
@@ -340,6 +341,7 @@ crates/sonolux-platform/scripts/verify-sway.sh
 crates/sonolux-platform/scripts/verify-gnome.sh            # Mutter headless + XWayland
 crates/sonolux-platform/scripts/verify-kwin-wayland.sh     # protocol level: layer surface, decorations, modes
 crates/sonolux-platform/scripts/verify-kwin-input.sh       # real clicks: KWin nested in Xvfb + xdotool (needs cargo build -p sonolux too)
+tools/verify-layers.sh                                      # sway, real binary: on top, click-through, live switching (20 checks)
 ```
 
 Each script starts its own servers on a random display / private
@@ -356,7 +358,7 @@ Sandbox notes: `kwin_wayland` has a file capability that cannot be exec'd in
 the container; a copy without it runs (`cp /usr/bin/kwin_wayland
 /tmp/x/kwin_wayland`). Mutter's RemoteDesktop session belongs to the D-Bus
 connection that created it, so input injection needs one long-lived
-connection (`verify-gnome.sh` embeds a small Python/Gio helper).
+connection (`verify-gnome.sh` embeds a small Python/Gio helper). It also runs the real `sonolux` binary: "on top" is a dock window above a normal window with clicks passing through, `sonolux layer desktop` moves it below, and `sonolux layer top` brings the dock back.
 
 ## Known limitations
 

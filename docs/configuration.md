@@ -58,7 +58,7 @@ Details and troubleshooting are in {doc}`audio`.
 |---|---|---|---|
 | `gpu` | string | `"auto"` | What draws the visualization. `"auto"` uses the graphics card your desktop uses, and falls back to the CPU by itself if the card cannot draw. `"software"` always draws on the CPU (Mesa's llvmpipe) and leaves the GPU alone. See {ref}`keep-it-off-the-gpu`. |
 | `fps` | integer | `60` | Frame-rate cap for window and full-screen instances, 1 to 360. |
-| `desktop_fps` | integer | `30` | Frame-rate cap for desktop-mode instances (the layer behind your windows), 1 to 360. 30 halves the cost of an always-on layer. |
+| `desktop_fps` | integer | `30` | Frame-rate cap for desktop-mode instances (the transparent layer), 1 to 360. 30 halves the cost of an always-on layer. |
 | `vsync` | boolean | `true` | Wait for the display's vertical sync. |
 | `render_scale` | float | `1.0` | Render resolution relative to the surface, 0.1 to 2.0. Lower is cheaper; the result is scaled up. |
 | `silence_timeout` | float | `10.0` | Seconds of silence before fading out and idling, up to 86400. `0` disables idling. |
@@ -97,10 +97,10 @@ Write one `[[instance]]` table per visualizer. With none, Sonolux runs a single 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | string | `"desktop"` | Name used by the CLI (`sonolux next --instance desktop`). |
-| `mode` | string | `"desktop"` | `"desktop"` (transparent, click-through, behind windows), `"window"` (a normal resizable window) or `"fullscreen"` (opaque). |
+| `mode` | string | `"desktop"` | `"desktop"` (transparent, click-through, on top of your windows or on the desktop, see `layer`), `"window"` (a normal resizable window) or `"fullscreen"` (opaque). |
 | `output` | string | `"all"` | `"all"`, `"primary"`, or a connector name such as `"DP-1"`. See `sonolux list outputs`. |
 | `preset` | string | unset | Pin one visualization. Unset follows the playlist. |
-| `layer` | string | `"bottom"` | Desktop mode: `"background"`, `"bottom"` (recommended), `"top"` or `"overlay"`. |
+| `layer` | string | `"top"` | Desktop mode stacking. `"top"` (the default) is on top of your windows, click-through. `"bottom"` is on the desktop: above the wallpaper, behind every window. `"overlay"` is above everything, even full-screen apps. `"background"` is with the wallpaper. Plain words work too: `"desktop"`, `"below"` and `"behind"` mean `"bottom"`; `"above"` and `"on-top"` mean `"top"`; `"wallpaper"` means `"background"`. See {doc}`desktop-mode`. |
 | `anchor` | string | `"bottom"` | Desktop mode placement: `"fill"`, `"top"`, `"bottom"`, `"left"`, `"right"`, `"center"`, `"top-left"`, `"top-right"`, `"bottom-left"`, `"bottom-right"`. |
 | `width` | size | `"full"` | Desktop mode. Pixels (`300` or `"300px"`, at most 16384), a percentage (`"35%"`) or `"full"`. Ignored for `top` and `bottom` anchors. |
 | `height` | size | `"35%"` | Desktop mode. Same forms as `width`. Ignored for `left` and `right` anchors. |

@@ -6,25 +6,25 @@ Sonolux is brand new, and we would rather tell you exactly what has been tried t
 
 ## Desktop mode, by environment
 
-| Environment | Opens and is placed correctly | Transparent | Stays below windows | Click-through | Window and full screen |
-|---|---|---|---|---|---|
-| X11: Openbox + picom | ✓ | ✓ | ✓ | ✓ | ✓ |
-| X11: Xfwm4 (its own compositor) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| X11: Mutter (GNOME's window manager) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| X11: KWin (KDE) | ✓ | ~ [1] | ✓ | ✓ | ✓ |
-| X11: i3 + picom | ✓ | ✓ | ✓ | ~ [2] | ✓ |
-| X11: no window manager + picom | ✓ | ✓ | ✓ | ~ [2] | ✗ |
-| Wayland: sway (and wlroots) | ✓ | ✓ | ✓ | ~ [3] | ✓ |
-| Wayland: KDE Plasma (KWin) | ✓ | ✓ [5] | ✓ [5] | ✓ [5] | ~ [5] |
-| Wayland: GNOME (Mutter, via XWayland) | ✓ | ✗ [4] | ✓ | ~ [3] | ✓ |
-| GNOME Shell (the full shell) | ✗ | ✗ | ✗ | ✗ | ✗ |
-| Hyprland, other wlroots compositors | ✗ | ✗ | ✗ | ✗ | ✗ |
+| Environment | Opens and is placed correctly | Transparent | On the desktop (behind windows) | On top | Click-through | Window and full screen |
+|---|---|---|---|---|---|---|
+| X11: Openbox + picom | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| X11: Xfwm4 (its own compositor) | ✓ | ✓ | ✓ | not re-checked [6] | ✓ | ✓ |
+| X11: Mutter (GNOME's window manager) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| X11: KWin (KDE) | ✓ | ~ [1] | ✓ | not re-checked [6] | ✓ | ✓ |
+| X11: i3 + picom | ✓ | ✓ | ✓ | not re-checked [6] | ~ [2] | ✓ |
+| X11: no window manager + picom | ✓ | ✓ | ✓ | not re-checked [6] | ~ [2] | ✗ |
+| Wayland: sway (and wlroots) | ✓ | ✓ | ✓ | ✓ | ~ [3] | ✓ |
+| Wayland: KDE Plasma (KWin) | ✓ | ✓ [5] | ✓ [5] | ✓ [5] | ✓ [5] | ~ [5] |
+| Wayland: GNOME (Mutter, via XWayland) | ✓ | ✗ [4] | ✓ | ✓ | ~ [3] | ✓ |
+| GNOME Shell (the full shell) | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| Hyprland, other wlroots compositors | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
 
 1. KWin's OpenGL compositor could not start in the container, so blending with the background could not be observed. Placement, hints, stacking, click-through and occlusion were checked with KWin as the window manager.
 2. Without a desktop window behind it there is nothing to receive clicks, so click-through was verified with the layer on the `top` layer above a normal window instead.
-3. The default layer sits *below* windows, so click-through was verified on the stricter `top` layer, where the visualizer is above a window, with injected clicks reaching the window behind it.
+3. Click-through was verified with the visualizer on the `top` layer (the default), above a window, with injected clicks reaching the window behind it.
 4. There was no way to take screenshots of headless Mutter on Wayland, so what it draws could not be seen.
-5. KWin was run nested inside a virtual X display, which made screenshots and real pointer clicks possible. With click-through on, every click reached the window behind the visualizer (3 of 3, in three separate runs); with it off, the visualizer took them all. The visualizer blended translucently over a window, the default layer stayed hidden under windows, and windows and full screen map correctly (keys were not injected). This is KWin's own Wayland server, but not a full Plasma desktop on real hardware.
+5. KWin was run nested inside a virtual X display, which made screenshots and real pointer clicks possible. With click-through on, every click reached the window behind the visualizer (3 of 3, in three separate runs); with it off, the visualizer took them all. The visualizer blended translucently over a window, the `bottom` layer ("on the desktop") stayed hidden under windows, the `top` layer was drawn above a window, and windows and full screen map correctly (keys were not injected). This is KWin's own Wayland server, but not a full Plasma desktop on real hardware.
 
 Versions used: Xvfb 21.1, XWayland 23.2, Mesa 25.2 (llvmpipe), picom 10.2, Openbox 3.6, Xfwm4 4.18, i3 4.23, KWin 5.27, Mutter 46.2, sway 1.9. The per-feature columns (occlusion, hotplug, idle CPU) and the commands to reproduce every run are in the developer document, [`dev/platform.md`](dev/platform.md#compatibility-matrix).
 
@@ -49,11 +49,13 @@ Versions used: Xvfb 21.1, XWayland 23.2, Mesa 25.2 (llvmpipe), picom 10.2, Openb
 * **Hyprland, Cinnamon, MATE, XFCE with real panels**, and other desktops.
 
 ## Known limitations
+6. Both choices were checked on sway, KWin Wayland, GNOME (Mutter) and Openbox, and switching while running on sway and GNOME. Other window managers were checked earlier for the layer behind windows only; "on top" uses the same window hints there but was not tried again.
 
+* On GNOME, "on top" uses a dock-type window, because Mutter always keeps desktop-type windows at the bottom. "On the desktop" keeps the desktop-type window.
 * GNOME has no layer-shell protocol, so desktop mode runs through XWayland, and a process that shows desktop layers runs all its windows there, including full-screen ones.
 * No fractional scaling yet (see above).
 * On KWin X11, "Show Desktop" hides the layer like any window (use `x11_window_type = "desktop"` if you prefer it to stay, at the cost of a stacking quirk with Plasma's desktop).
-* On KDE Wayland, `layer = "background"` can be hidden behind Plasma's wallpaper; use `bottom`.
+* On KDE Wayland, `layer = "background"` can be hidden behind Plasma's wallpaper; use `bottom` (or `desktop`).
 * On Wayland, applications cannot be told that a layer is fully covered; hidden layers simply stop receiving frame callbacks (the compositor stops asking for frames), which has the same effect. On X11, full-screen applications are detected and the layer pauses.
 * Desktop-ready visualizations are 17 of 36; the rest need an opaque canvas.
 

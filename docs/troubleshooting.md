@@ -14,7 +14,7 @@ Add `-vv` to any command (or run the daemon in a terminal with `sonolux daemon -
 * **Is the music playing and audible to Sonolux?** After 10 seconds of silence the layer fades out on purpose. See {doc}`audio`.
 * **"no display found".** Sonolux needs a graphical session. From a systemd service the session variables must be known to the user manager: `systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE`, then `systemctl --user restart sonolux`.
 * **The visualization is not desktop-ready.** Pinned to an opaque one (such as `cymatics`)? Desktop layers only use desktop-ready visualizations unless `allow_opaque_presets = true`. Check the {doc}`gallery <visualizations/index>`.
-* **KDE Plasma and `layer = "background"`.** That layer can be hidden *behind* Plasma's wallpaper. Use `layer = "bottom"` (the default).
+* **KDE Plasma and `layer = "background"`.** That layer can be hidden *behind* Plasma's wallpaper. Use `layer = "desktop"` (or the default, `"top"`).
 * **It is there but it is a black rectangle.** See the next point.
 
 ## The desktop layer is black instead of transparent
@@ -34,7 +34,7 @@ Click-through is the thing Sonolux works hardest at, so this deserves a bug repo
 
 ## It is on top of my windows (or underneath them)
 
-`layer` decides: `bottom` (default) is above the wallpaper and below windows; `top` is above windows; `overlay` above everything. On X11 the window manager decides how to treat the window type; see `x11_window_type` in {doc}`desktop-mode`. "Show desktop" hides the layer on KDE X11 like any window; try `x11_window_type = "desktop"` if that bothers you.
+`layer` decides. `top` (the default) puts it on top of your windows, click-through; `desktop` (same as `bottom`) puts it behind every window, above the wallpaper. `overlay` is above everything, even full-screen apps. To switch while it runs, use `sonolux layer desktop` or `sonolux layer top`, or the *Position* chips on the Instances page of the control panel. To keep the choice, set `layer` in the config. On X11 the window manager decides how to treat the window type; see `x11_window_type` in {doc}`desktop-mode`. "Show desktop" hides the layer on KDE X11 like any window; try `x11_window_type = "desktop"` if that bothers you.
 
 ## GNOME
 
@@ -45,9 +45,9 @@ Click-through is the thing Sonolux works hardest at, so this deserves a bug repo
 
 ## KDE Plasma
 
-* On Wayland, use `layer = "bottom"` and `anchor`/`height` as you like; `background` can end up behind the wallpaper.
+* On Wayland, use `layer = "top"` or `"desktop"` and `anchor`/`height` as you like; `background` can end up behind the wallpaper.
 * On X11, KWin's compositor must be on for transparency.
-* If the visualizer covers your desktop icons or widgets, that is the layering at work (it is above the wallpaper layer, below windows). Clicks still go through, but you can make it smaller with `height`, move it with `anchor`, or lower `opacity`.
+* If the visualizer covers your desktop icons or widgets, that is the layering at work (it is above the wallpaper layer). Use `layer = "desktop"` to put it behind your windows instead. Clicks still go through, but you can make it smaller with `height`, move it with `anchor`, or lower `opacity`.
 * **Shortcuts**: System Settings, Keyboard, Shortcuts, add a command. See {doc}`background`.
 * A real Plasma session was not available during testing; reports are very welcome.
 
@@ -120,7 +120,7 @@ Sonolux hides what it can, but a few messages come from graphics libraries and l
 
 **Will it block my mouse or keyboard?** The desktop layer never takes keyboard focus and passes mouse clicks through. Full-screen and window modes are normal windows and do take input (keys: {doc}`fullscreen-mode`).
 
-**Can I use it as an animated wallpaper?** Sort of: a desktop instance with `anchor = "fill"` covers the whole screen behind your windows. Remember it is an overlay on top of the real wallpaper, and desktop-ready visualizations keep their background transparent.
+**Can I use it as an animated wallpaper?** Sort of: a desktop instance with `layer = "desktop"` and `anchor = "fill"` covers the whole screen behind your windows. (With the default, `layer = "top"`, it would cover your windows.) Remember it is an overlay on top of the real wallpaper, and desktop-ready visualizations keep their background transparent.
 
 **Can I run two at once?** Yes: add more `[[instance]]` tables, one per monitor or position ({doc}`desktop-mode`).
 

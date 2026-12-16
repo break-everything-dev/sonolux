@@ -40,7 +40,7 @@ Start the background service. It launches the visualizer now and again at every 
 $ sonolux service enable
 ```
 
-By default you get a transparent strip along the bottom 35 % of every monitor, behind your windows, and clicks pass straight through it. From here on, steer it from anywhere:
+By default you get a transparent strip along the bottom 35 % of every monitor, on top of your windows, and clicks pass straight through it to the window underneath. Full-screen apps such as video and games cover it. If you would rather have it behind your windows, like a desktop widget, run `sonolux layer desktop`. From here on, steer it from anywhere:
 
 ```console
 $ sonolux next            # next visualization

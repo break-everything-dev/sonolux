@@ -516,6 +516,7 @@ mod tests {
             audio_state: AudioState::Playing,
             platform: "headless".into(),
             compositor: "none".into(),
+            graphics: None,
             instances: vec![InstanceStatus {
                 name: "desktop".into(),
                 mode: Mode::Desktop,
@@ -529,6 +530,7 @@ mod tests {
                 opacity: 1.0,
                 allow_opaque_presets: false,
                 anchor: None,
+                problem: None,
             }],
         }
     }

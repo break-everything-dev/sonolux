@@ -181,7 +181,9 @@ impl<E: Send + 'static, H: AppHandler<E>> Driver<E, H> {
             None => {
                 let config = if s.spec.transparent() { &wl.transparent_config } else { &wl.opaque_config };
                 let Some(config) = config.clone() else {
-                    tracing::error!("{id}: no suitable EGL config: {GL_REQUIRED}");
+                    let error = format!("no suitable EGL config: {GL_REQUIRED}");
+                    tracing::error!("{id}: {error}");
+                    handler.surface_failed(id, &error);
                     self.destroy(id);
                     return;
                 };
@@ -213,6 +215,7 @@ impl<E: Send + 'static, H: AppHandler<E>> Driver<E, H> {
                     }
                     Err(e) => {
                         tracing::error!("{id}: cannot create GL surface: {e}");
+                        handler.surface_failed(id, &e.to_string());
                         self.destroy(id);
                     }
                 }
@@ -231,8 +234,12 @@ impl<E: Send + 'static, H: AppHandler<E>> Driver<E, H> {
         let Driver { wl, handler, next_idle_tick, opts, .. } = self;
         let Some(s) = wl.surfaces.get_mut(&id) else { return };
         let Some(gl) = s.gl.as_ref() else { return };
-        if let Err(e) = gl.make_current() {
+        let current = gl.make_current();
+        if let Err(e) = &current {
             tracing::warn!("{id}: make_current failed: {e}");
+            if let Some(reason) = gl.loss(&current, false) {
+                handler.graphics_lost(id, &reason);
+            }
             return;
         }
         let mut ctx = SurfaceContext {
@@ -261,8 +268,13 @@ impl<E: Send + 'static, H: AppHandler<E>> Driver<E, H> {
             }
         }
         s.force_draw = false;
-        if let Err(e) = gl.swap() {
+        let swapped = gl.swap();
+        if let Err(e) = &swapped {
             tracing::warn!("{id}: swap failed: {e}");
+        }
+        if let Some(reason) = gl.loss(&swapped, true) {
+            tracing::error!("{id}: {reason}");
+            handler.graphics_lost(id, &reason);
         }
         s.timer.drawn(now);
     }

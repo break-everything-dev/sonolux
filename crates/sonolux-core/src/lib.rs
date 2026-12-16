@@ -7,6 +7,7 @@
 //!   renderer consumes.
 //! * [`config`]: the user configuration schema (`config.toml`).
 //! * [`config_edit`]: comment-preserving edits of `config.toml`.
+//! * [`graphics`]: software rendering on request (`render.gpu`).
 //! * [`preset`]: preset manifests and the [`preset::PresetLibrary`] loader.
 //! * [`palette`]: colour palettes with perceptual (OKLab) interpolation.
 //! * [`ipc`]: the daemon's JSON-lines protocol and framing helpers.
@@ -18,6 +19,7 @@
 pub mod audio;
 pub mod config;
 pub mod config_edit;
+pub mod graphics;
 pub mod ipc;
 pub mod output;
 pub mod palette;

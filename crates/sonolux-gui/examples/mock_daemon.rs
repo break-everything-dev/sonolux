@@ -200,6 +200,7 @@ impl Mock {
             audio_state: if silent { AudioState::Silent } else { AudioState::Playing },
             platform: "x11".into(),
             compositor: "mock".into(),
+            graphics: None,
             instances: self
                 .instances
                 .iter()
@@ -246,6 +247,7 @@ impl Mock {
             opacity: 1.0,
             allow_opaque_presets: false,
             anchor: None,
+            problem: None,
         }
     }
 

@@ -5,11 +5,14 @@
 //! * [`scheduler`] / [`idle`]: pure timing logic (auto-advance, silence).
 //! * `headless`: a main loop without any surfaces (`daemon --headless`).
 //! * `platform_glue`: the `sonolux_platform::AppHandler` that renders.
+//! * [`restart`]: replacing the process with a fresh copy that keeps the
+//!   instances (graphics mode changes, GPU recovery).
 
 pub mod events;
 pub mod idle;
 pub mod instance;
 pub mod ipc_server;
+pub mod restart;
 pub mod scheduler;
 pub mod state;
 
@@ -60,6 +63,8 @@ pub enum AppEvent {
     PresetsChanged,
     /// The desktop accent colour is known or changed.
     AccentChanged(sonolux_core::palette::Rgb),
+    /// A background check of the GPU finished (see [`crate::graphics::Prober`]).
+    GpuProbe(Result<crate::graphics::ProbeReport, String>),
 }
 
 /// Delivers an [`AppEvent`] to the main loop; `false` if the loop is gone.
@@ -73,10 +78,18 @@ pub fn dispatcher(sink: EventSink) -> Dispatcher {
     Arc::new(move |request| {
         let (tx, rx) = mpsc::channel();
         if !sink(AppEvent::Request(request, tx)) {
-            return error(ErrorKind::Internal, "the daemon is shutting down");
+            return error(ErrorKind::Internal, sonolux_core::ipc::SHUTTING_DOWN);
         }
-        rx.recv_timeout(REQUEST_TIMEOUT)
-            .unwrap_or_else(|_| error(ErrorKind::Internal, "the daemon did not answer in time"))
+        match rx.recv_timeout(REQUEST_TIMEOUT) {
+            Ok(response) => response,
+            // The loop ended (quit or restart) with the request still queued.
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                error(ErrorKind::Internal, sonolux_core::ipc::SHUTTING_DOWN)
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                error(ErrorKind::Internal, "the daemon did not answer in time")
+            }
+        }
     })
 }
 
@@ -98,6 +111,8 @@ pub fn handle_event(state: &mut AppState, host: &mut dyn Host, event: AppEvent) 
         },
         AppEvent::PresetsChanged => state.reload_presets(),
         AppEvent::AccentChanged(rgb) => state.set_accent(rgb),
+        // Only the platform glue probes; a late result elsewhere is moot.
+        AppEvent::GpuProbe(_) => {}
     }
 }
 
@@ -124,6 +139,22 @@ pub struct LaunchOptions {
     pub overrides: ConfigOverrides,
     /// `--size` for window mode.
     pub window_size: Option<(u32, u32)>,
+    /// Graphics mode, and what an in-place restart handed over.
+    pub graphics: crate::graphics::Boot,
+}
+
+/// How the visualizer process ended.
+#[derive(Debug)]
+pub enum Ended {
+    /// It quit.
+    Quit,
+    /// It must start again in place ([`restart::exec`]).
+    Restart {
+        /// What the new image needs.
+        handoff: Box<restart::Handoff>,
+        /// The control socket and its lock, kept open for the new image.
+        ipc: Option<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)>,
+    },
 }
 
 /// User preset directories, in override order.
@@ -134,13 +165,19 @@ pub fn user_preset_dirs() -> Vec<PathBuf> {
 /// Run until quit: install signal handlers, bind and serve the socket (so a
 /// second daemon fails fast and early requests wait for the loop), then run
 /// the main loop; on the way out tell subscribers and remove the socket.
-pub fn launch(opts: LaunchOptions) -> Result<()> {
+/// [`Ended::Restart`] asks the caller to [`restart::exec`].
+pub fn launch(opts: LaunchOptions) -> Result<Ended> {
     let relay = signals::Relay::new();
     let _signals = signals::install(&relay)?;
     let bus = events::EventBus::new();
     let mut server = match opts.serve_ipc {
         true => {
-            let socket = ipc_server::bind(&opts.socket)?;
+            let socket = match opts.graphics.ipc_fds {
+                // SAFETY: inherited from the previous image of this process,
+                // which handed them over for exactly this (restart::exec).
+                Some(fds) => unsafe { ipc_server::BoundSocket::adopt(fds) },
+                None => ipc_server::bind(&opts.socket)?,
+            };
             Some(ipc_server::IpcServer::start(
                 socket,
                 opts.socket.clone(),
@@ -151,14 +188,25 @@ pub fn launch(opts: LaunchOptions) -> Result<()> {
         false => None,
     };
     let result = if opts.headless {
-        headless::run(&opts, &bus, &relay)
+        headless::run(&opts, &bus, &relay).map(|()| Ended::Quit)
     } else {
         platform_glue::run(&opts, &bus, &relay)
     };
-    bus.publish(sonolux_core::ipc::Event::ShuttingDown);
-    if let Some(server) = server.as_mut() {
-        server.shutdown();
+    match result {
+        Ok(Ended::Restart { handoff, .. }) => {
+            // Not shutting down: subscribers see their connection close
+            // (`sonolux events` reconnects); the socket stays for the new image.
+            tracing::info!("restarting");
+            let ipc = server.as_mut().and_then(ipc_server::IpcServer::hand_over);
+            Ok(Ended::Restart { handoff, ipc })
+        }
+        other => {
+            bus.publish(sonolux_core::ipc::Event::ShuttingDown);
+            if let Some(server) = server.as_mut() {
+                server.shutdown();
+            }
+            tracing::info!("stopped");
+            other
+        }
     }
-    tracing::info!("stopped");
-    result
 }

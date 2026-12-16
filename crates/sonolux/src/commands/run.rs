@@ -11,8 +11,9 @@ use sonolux_core::config::{Config, InstanceConfig, Mode};
 use super::{config_path, pretty_path, socket_path, ExitError, EXIT_ALREADY_RUNNING, EXIT_BAD_CONFIG};
 use crate::app::ipc_server::{probe, AlreadyRunning, SocketState};
 use crate::app::state::ConfigOverrides;
-use crate::app::{launch, LaunchOptions};
+use crate::app::{launch, restart, Ended, LaunchOptions};
 use crate::cli::{DaemonArgs, GlobalArgs, RunArgs};
+use crate::graphics::Boot;
 
 /// Build the instance `sonolux run` shows: the named (or first) configured
 /// instance, with command-line flags on top.
@@ -58,8 +59,20 @@ fn mode_name(mode: Mode) -> &'static str {
     }
 }
 
-fn overrides(args: &RunArgs) -> ConfigOverrides {
-    ConfigOverrides { audio_backend: args.audio_backend.map(Into::into), audio_file: args.audio_file.clone() }
+fn overrides(global: &GlobalArgs, args: &RunArgs) -> ConfigOverrides {
+    ConfigOverrides {
+        audio_backend: args.audio_backend.map(Into::into),
+        audio_file: args.audio_file.clone(),
+        gpu: global.gpu,
+    }
+}
+
+/// Run the visualizer; an in-place restart replaces this process.
+fn launch_and_restart(opts: LaunchOptions) -> Result<()> {
+    match launch(opts).map_err(map_already_running)? {
+        Ended::Quit => Ok(()),
+        Ended::Restart { handoff, ipc } => Err(restart::exec(&handoff, ipc)),
+    }
 }
 
 fn already_running(path: &std::path::Path) -> ExitError {
@@ -98,12 +111,14 @@ pub fn load_config(path: &std::path::Path) -> Result<Config> {
 }
 
 /// `sonolux run`.
-pub fn run(global: &GlobalArgs, args: &RunArgs) -> Result<()> {
+pub fn run(global: &GlobalArgs, args: &RunArgs, graphics: Boot) -> Result<()> {
     let path = config_path(global);
     let config = load_config(&path)?;
     let instance = run_instance(&config, args);
     let socket = socket_path(global);
     let serve_ipc = match probe(&socket) {
+        // Our own socket, kept open across an in-place restart.
+        _ if graphics.ipc_fds.is_some() => true,
         SocketState::Free | SocketState::Stale => true,
         SocketState::Live => {
             tracing::info!(
@@ -128,7 +143,7 @@ pub fn run(global: &GlobalArgs, args: &RunArgs) -> Result<()> {
             ));
         }
     }
-    launch(LaunchOptions {
+    launch_and_restart(LaunchOptions {
         config,
         config_path: path,
         daemon: false,
@@ -137,16 +152,17 @@ pub fn run(global: &GlobalArgs, args: &RunArgs) -> Result<()> {
         socket,
         serve_ipc,
         instance: Some(instance),
-        overrides: overrides(args),
+        overrides: overrides(global, args),
         window_size: args.size,
+        graphics,
     })
-    .map_err(map_already_running)
 }
 
 /// `sonolux daemon`.
-pub fn daemon(global: &GlobalArgs, args: &DaemonArgs) -> Result<()> {
+pub fn daemon(global: &GlobalArgs, args: &DaemonArgs, graphics: Boot) -> Result<()> {
     let socket = socket_path(global);
-    if probe(&socket) == SocketState::Live {
+    // (After an in-place restart the live socket is our own.)
+    if graphics.ipc_fds.is_none() && probe(&socket) == SocketState::Live {
         return Err(already_running(&socket).into());
     }
     let path = config_path(global);
@@ -157,7 +173,7 @@ pub fn daemon(global: &GlobalArgs, args: &DaemonArgs) -> Result<()> {
     if args.detach {
         return detach(global, args);
     }
-    launch(LaunchOptions {
+    launch_and_restart(LaunchOptions {
         config,
         config_path: path,
         daemon: true,
@@ -166,10 +182,10 @@ pub fn daemon(global: &GlobalArgs, args: &DaemonArgs) -> Result<()> {
         socket,
         serve_ipc: true,
         instance: None,
-        overrides: ConfigOverrides::default(),
+        overrides: ConfigOverrides { gpu: global.gpu, ..ConfigOverrides::default() },
         window_size: None,
+        graphics,
     })
-    .map_err(map_already_running)
 }
 
 /// Re-run ourselves in the background and wait until the socket answers.
@@ -198,6 +214,9 @@ fn detach(global: &GlobalArgs, args: &DaemonArgs) -> Result<()> {
     }
     if let Some(c) = &global.config {
         cmd.arg("--config").arg(c);
+    }
+    if let Some(gpu) = global.gpu {
+        cmd.arg("--gpu").arg(gpu.as_str());
     }
     let socket = socket_path(global);
     cmd.arg("--socket").arg(&socket);
@@ -278,7 +297,7 @@ mod tests {
     fn audio_file_implies_file_backend() {
         let args = RunArgs { audio_file: Some("x.wav".into()), ..RunArgs::default() };
         let mut cfg = Config::default();
-        overrides(&args).apply(&mut cfg);
+        overrides(&GlobalArgs::default(), &args).apply(&mut cfg);
         assert_eq!(cfg.audio.backend, sonolux_core::config::AudioBackendKind::File);
         assert_eq!(cfg.audio.file.as_deref(), Some(std::path::Path::new("x.wav")));
     }

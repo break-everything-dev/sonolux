@@ -7,16 +7,21 @@ use std::process::Command;
 use anyhow::{anyhow, Context, Result};
 use clap::CommandFactory;
 
-use crate::cli::Cli;
+use crate::cli::{Cli, GlobalArgs};
 
 /// Replace this process with `sonolux-gui` (looked up next to this binary first).
-pub fn gui(args: &[String]) -> Result<()> {
+/// `--gpu` is passed on as `SONOLUX_GPU`, which the control panel honours.
+pub fn gui(global: &GlobalArgs, args: &[String]) -> Result<()> {
     let sibling = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("sonolux-gui")));
     let program = sibling
         .filter(|p| p.is_file())
         .or_else(|| super::find_in_path("sonolux-gui"))
         .ok_or_else(|| anyhow!("sonolux-gui is not installed (it is built from the sonolux-gui crate)"))?;
-    let err = Command::new(&program).args(args).exec();
+    let mut cmd = Command::new(&program);
+    if let Some(gpu) = global.gpu {
+        cmd.env("SONOLUX_GPU", gpu.as_str());
+    }
+    let err = cmd.args(args).exec();
     Err(anyhow!(err).context(format!("cannot start {}", program.display())))
 }
 

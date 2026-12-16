@@ -7,6 +7,7 @@ mod accent;
 mod app;
 mod cli;
 mod commands;
+mod graphics;
 mod table;
 
 use std::process::ExitCode;
@@ -44,7 +45,9 @@ fn main() -> ExitCode {
         restore_sigpipe();
     }
     init_tracing(&cli, long_running);
-    match dispatch(&cli) {
+    // Still single-threaded: the graphics environment can be set here.
+    let boot = graphics::boot(&cli);
+    match dispatch(&cli, boot) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let (code, kind, message) = describe_error(&e);
@@ -64,7 +67,9 @@ fn main() -> ExitCode {
 
 /// Exit status, machine-readable kind and message for a failed command.
 fn describe_error(e: &anyhow::Error) -> (u8, &'static str, String) {
-    use commands::{EXIT_ALREADY_RUNNING, EXIT_BAD_CONFIG, EXIT_DISPLAY_GONE, EXIT_NOT_RUNNING};
+    use commands::{
+        EXIT_ALREADY_RUNNING, EXIT_BAD_CONFIG, EXIT_DISPLAY_GONE, EXIT_NOT_RUNNING, EXIT_NO_GRAPHICS,
+    };
     use sonolux_core::ipc::ErrorKind;
     if let Some(exit) = e.downcast_ref::<ExitError>() {
         let kind = match exit.code {
@@ -72,6 +77,7 @@ fn describe_error(e: &anyhow::Error) -> (u8, &'static str, String) {
             EXIT_ALREADY_RUNNING => "already_running",
             EXIT_BAD_CONFIG => "invalid_config",
             EXIT_DISPLAY_GONE => "display_gone",
+            EXIT_NO_GRAPHICS => "no_graphics",
             _ => "failed",
         };
         return (exit.code, kind, exit.message.clone());
@@ -128,11 +134,11 @@ fn init_tracing(cli: &Cli, long_running: bool) {
         .try_init();
 }
 
-fn dispatch(cli: &Cli) -> Result<()> {
+fn dispatch(cli: &Cli, boot: graphics::Boot) -> Result<()> {
     let g = &cli.global;
     match &cli.command {
-        Command::Run(args) => commands::run::run(g, args),
-        Command::Daemon(args) => commands::run::daemon(g, args),
+        Command::Run(args) => commands::run::run(g, args, boot),
+        Command::Daemon(args) => commands::run::daemon(g, args, boot),
         Command::Next(t) => control::simple(
             g,
             Request::Next { instance: t.instance.clone() },
@@ -200,7 +206,9 @@ fn dispatch(cli: &Cli) -> Result<()> {
             Report::Opacity,
         ),
         Command::Fullscreen(args) => {
-            if control::fullscreen(g, args)? {
+            // After an in-place restart this process is the visualizer:
+            // asking "the daemon" would ask itself.
+            if boot.handoff.is_none() && control::fullscreen(g, args)? {
                 return Ok(());
             }
             let run = RunArgs {
@@ -210,7 +218,7 @@ fn dispatch(cli: &Cli) -> Result<()> {
                 instance: Some(args.target.instance.clone().unwrap_or_else(|| "fullscreen".into())),
                 ..RunArgs::default()
             };
-            commands::run::run(g, &run)
+            commands::run::run(g, &run, boot)
         }
         Command::Start(args) => control::start(g, args),
         Command::Stop { name, target } => {
@@ -227,11 +235,14 @@ fn dispatch(cli: &Cli) -> Result<()> {
         Command::Reload { presets_only } => control::reload(g, *presets_only),
         Command::Quit => control::quit(g),
         Command::Ping => control::ping(g),
-        Command::Render(args) => commands::render::run(g, args),
+        Command::Render(args) => commands::render::run(g, args, &boot),
         Command::Config { action } => commands::config_cmd::run(g, action),
         Command::Service { action } => commands::service::run(g, action),
-        Command::Doctor => commands::doctor::run(g),
-        Command::Gui { args } => commands::misc::gui(args),
+        Command::Doctor => commands::doctor::run(g, &boot),
+        Command::ProbeGraphics { backend, transparent, headless } => {
+            commands::doctor::probe_graphics(*backend, *transparent, *headless)
+        }
+        Command::Gui { args } => commands::misc::gui(g, args),
         Command::Completions { shell } => {
             commands::misc::completions(*shell);
             Ok(())

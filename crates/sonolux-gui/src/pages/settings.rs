@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
-use sonolux_core::config::{AudioBackendKind, Config};
+use sonolux_core::config::{AudioBackendKind, Config, GpuMode};
+use sonolux_core::ipc::GraphicsStatus;
 
 use crate::app::{page_header, SonoluxApp};
 use crate::paint::Icon;
@@ -86,11 +87,12 @@ impl SonoluxApp {
             self.startup_card(ui, tokens);
             if self.config.is_ok() {
                 let mut changed = false;
+                let graphics = self.state.graphics().cloned();
                 if let Ok(editor) = &mut self.config {
                     let cfg = &mut editor.edited;
                     changed |= audio_card(ui, tokens, cfg);
                     changed |= analysis_card(ui, tokens, cfg);
-                    changed |= performance_card(ui, tokens, cfg);
+                    changed |= performance_card(ui, tokens, cfg, graphics.as_ref());
                 }
                 changed |= self.look_settings(ui, tokens);
                 if let Ok(editor) = &mut self.config {
@@ -371,12 +373,60 @@ fn analysis_card(ui: &mut Ui, tokens: &Tokens, cfg: &mut Config) -> bool {
     changed
 }
 
-fn performance_card(ui: &mut Ui, tokens: &Tokens, cfg: &mut Config) -> bool {
+/// "Drawing on the GPU (AMD Radeon ...)" and any trouble, under the toggle.
+/// `configured` is the toggle's (config file) value.
+fn graphics_note(ui: &mut Ui, tokens: &Tokens, g: &GraphicsStatus, configured: GpuMode) {
+    if g.requested != configured {
+        let text = format!(
+            "The visualizer was started with --gpu {} (or SONOLUX_GPU), which wins over this setting.",
+            g.requested
+        );
+        ui.label(RichText::new(text).font(font::caption()).color(tokens.warn));
+    }
+    let what = match (&g.renderer, g.software) {
+        (Some(r), false) => format!("Drawing on the graphics card ({r})."),
+        (Some(r), true) => format!("Drawing on the processor ({r})."),
+        (None, _) => "Nothing drawn yet.".to_owned(),
+    };
+    ui.label(RichText::new(what).font(font::caption()).color(tokens.text_dim));
+    if let Some(problem) = &g.problem {
+        ui.label(RichText::new(capitalise(problem)).font(font::caption()).color(tokens.warn));
+    }
+}
+
+fn capitalise(s: &str) -> String {
+    let mut chars = s.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+fn performance_card(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    cfg: &mut Config,
+    graphics: Option<&GraphicsStatus>,
+) -> bool {
     let mut changed = false;
     widgets::card(tokens).show(ui, |ui| {
         ui.set_width(ui.available_width());
         widgets::section(ui, tokens, "Performance", "Lower values save power on laptops.");
         let r = &mut cfg.render;
+        changed |= widgets::setting_row(
+            ui,
+            tokens,
+            "Use the graphics card",
+            "Off draws on the processor instead and leaves the GPU to games and other apps \
+             (uses more CPU). The visualizer switches at once, this panel when it next opens.",
+            |ui| {
+                let mut on = r.gpu == GpuMode::Auto;
+                let resp = widgets::toggle(ui, tokens, &mut on);
+                r.gpu = if on { GpuMode::Auto } else { GpuMode::Software };
+                resp.changed()
+            },
+        );
+        if let Some(g) = graphics {
+            graphics_note(ui, tokens, g, r.gpu);
+            ui.add_space(space::S);
+        }
         changed |= widgets::setting_row(
             ui,
             tokens,

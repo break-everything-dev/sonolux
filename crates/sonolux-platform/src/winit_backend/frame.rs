@@ -17,8 +17,12 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
         let Some(s) = surfaces.get_mut(&id) else { return };
         s.redraw_requested = false;
         let Some(gl) = s.gl.as_ref() else { return };
-        if let Err(e) = gl.make_current() {
+        let current = gl.make_current();
+        if let Err(e) = &current {
             tracing::warn!("{id}: make_current failed: {e}");
+            if let Some(reason) = gl.loss(&current, false) {
+                handler.graphics_lost(id, &reason);
+            }
             return;
         }
         let mut ctx = SurfaceContext {
@@ -34,8 +38,13 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
         };
         let result = handler.draw(&mut ctx, now);
         s.window.pre_present_notify();
-        if let Err(e) = gl.swap() {
+        let swapped = gl.swap();
+        if let Err(e) = &swapped {
             tracing::warn!("{id}: swap failed: {e}");
+        }
+        if let Some(reason) = gl.loss(&swapped, true) {
+            tracing::error!("{id}: {reason}");
+            handler.graphics_lost(id, &reason);
         }
         s.force_draw = false;
         s.timer.drawn(now);

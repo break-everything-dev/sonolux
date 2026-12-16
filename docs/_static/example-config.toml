@@ -58,6 +58,12 @@ silence_threshold_secs = 2.0
 
 # --------------------------------------------------------------- render ----
 [render]
+# Which processor draws:
+#   "auto"      the GPU your desktop runs on (Sonolux never picks one itself)
+#   "software"  the CPU (Mesa's llvmpipe), leaving the GPU to other programs
+# If the GPU fails, Sonolux switches to software rendering by itself and goes
+# back to the GPU once it works again.
+gpu = "auto"
 # Frame-rate cap for windows and full screen, 1 to 360. 30 halves the GPU work
 # and still looks smooth.
 fps = 60

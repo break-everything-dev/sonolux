@@ -25,6 +25,8 @@ Restart=on-failure
 RestartSec=5
 # Don't retry what a restart cannot fix: 4 = another daemon is already
 # running, 5 = the config file is invalid (`sonolux config check` explains).
+# 7 (OpenGL cannot draw at all, see `sonolux doctor`) is retried within the
+# start limit above: it may be a driver update in progress.
 RestartPreventExitStatus=4 5
 # A visualizer should never make the desktop feel slower.
 Nice=5

@@ -42,6 +42,11 @@ music_time_reactivity = 1.0
 silence_threshold_secs = 2.0
 
 [render]
+# Which processor draws: "auto" uses the GPU your desktop runs on (Sonolux
+# never picks one itself); "software" draws on the CPU and leaves the GPU to
+# games and other programs, at some CPU cost. If the GPU fails, Sonolux
+# switches to software rendering by itself, and back once the GPU works.
+gpu = "auto"
 # Frame-rate cap for windows and full screen. 30 halves the GPU work and still
 # looks smooth for most presets.
 fps = 60

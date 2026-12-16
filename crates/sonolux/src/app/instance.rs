@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use sonolux_core::config::{Config, InstanceConfig, Mode};
 use sonolux_core::ipc::InstanceStatus;
 use sonolux_core::playlist::Playlist;
@@ -15,6 +16,25 @@ use sonolux_core::preset::{ParamValue, PresetLibrary};
 
 use super::idle::IdleMachine;
 use super::scheduler::Scheduler;
+
+/// What an in-place restart keeps of an instance (see `app::restart`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct InstanceSnapshot {
+    /// Its configuration.
+    pub cfg: InstanceConfig,
+    /// Defined in the config file (rather than started on demand).
+    pub from_config: bool,
+    /// Preset shown.
+    pub preset: String,
+    /// Palette selector.
+    pub palette: String,
+    /// User opacity.
+    pub opacity: f32,
+    /// Paused by the user.
+    pub paused: bool,
+    /// Parameter values set this session, per preset.
+    pub session_params: HashMap<String, BTreeMap<String, ParamValue>>,
+}
 
 /// Longest transition, seconds (the `render.transition_secs` limit).
 const MAX_TRANSITION_SECS: f32 = 60.0;
@@ -146,6 +166,8 @@ pub struct Instance {
     reverted_serial: Option<u64>,
     /// The pinned preset (`cfg.preset`) failed to load and was replaced.
     failed_pinned: Option<String>,
+    /// Why its surfaces cannot draw (a graphics error), shown by `status`.
+    pub problem: Option<String>,
 }
 
 impl Instance {
@@ -173,6 +195,7 @@ impl Instance {
             serials: Serials::default(),
             reverted_serial: None,
             failed_pinned: None,
+            problem: None,
             cfg,
         };
         let first = match inst.cfg.preset.clone() {
@@ -413,6 +436,39 @@ impl Instance {
         next
     }
 
+    /// What an in-place restart needs to bring this instance back.
+    pub fn snapshot(&self, from_config: bool) -> InstanceSnapshot {
+        InstanceSnapshot {
+            cfg: self.cfg.clone(),
+            from_config,
+            preset: self.preset.clone(),
+            palette: self.palette.clone(),
+            opacity: self.opacity,
+            paused: self.paused,
+            session_params: self.session_params.clone(),
+        }
+    }
+
+    /// Bring back what [`Self::snapshot`] kept (on a freshly started
+    /// instance). A preset that no longer exists or no longer suits the
+    /// instance is skipped.
+    pub fn restore(&mut self, snap: &InstanceSnapshot, config: &Config, library: &PresetLibrary) {
+        self.session_params.clone_from(&snap.session_params);
+        let suitable = library.get(&snap.preset).is_some_and(|p| self.accepts(p));
+        if suitable {
+            self.set_preset(&snap.preset, TransitionKind::Cut, config, library);
+        } else if !self.preset.is_empty() {
+            // Re-read this session's parameters for the preset it started with.
+            let id = self.preset.clone();
+            self.set_preset(&id, TransitionKind::Cut, config, library);
+        }
+        if snap.palette != self.palette {
+            self.set_palette(&snap.palette);
+        }
+        self.opacity = snap.opacity;
+        self.paused = snap.paused;
+    }
+
     /// Effective parameter values (defaults + overrides) for status reports.
     pub fn effective_params(&self, library: &PresetLibrary) -> Vec<(String, ParamValue)> {
         let Some(preset) = library.get(&self.preset) else {
@@ -444,6 +500,7 @@ impl Instance {
             opacity: self.opacity,
             allow_opaque_presets: self.cfg.allow_opaque_presets,
             anchor: (self.cfg.mode == Mode::Desktop).then_some(self.cfg.anchor),
+            problem: self.problem.clone(),
         }
     }
 }

@@ -3,7 +3,8 @@
 # auto-selection, the XWayland desktop window's hints and empty input region,
 # click-through over a native Wayland window (with a negative control, input
 # injected through org.gnome.Mutter.RemoteDesktop), and native Wayland
-# window / full-screen mode with keys and double-click.
+# window / full-screen mode with keys and double-click, and the real binary
+# on top of a window (a dock) and on the desktop, switched while it runs.
 #
 # Usage: dbus-run-session -- scripts/verify-gnome.sh
 #   (or plain: it starts its own private session bus through mutter's
@@ -126,7 +127,7 @@ ring() {
 stop_ring() { kill "$RING" 2>/dev/null; wait "$RING" 2>/dev/null; sleep 0.5; }
 
 LOG=desktop
-ring --mode desktop --anchor bottom --height 35%
+ring --mode desktop --layer bottom --anchor bottom --height 35%
 check "desktop surface ready through XWayland on the Wayland-named output" bash -c \
     "grep -q 'backend=WinitX11' '$OUT/desktop.err' && grep -q 'ready id=.* size=1280x252 .*output=Meta-0' '$OUT/desktop.log'"
 WID=$(xwininfo -root -tree | awk '/"Sonolux \(demo\)"/ {print $1; exit}')
@@ -146,6 +147,12 @@ stop_ring
 
 LOG=top
 ring --mode desktop --layer top --anchor bottom --height 35%
+TWID=$(xwininfo -root -tree | awk '/"Sonolux \(demo\)"/ {print $1; exit}')
+xprop -id "$TWID" >"$OUT/xprop-top.txt" 2>&1
+# Mutter keeps DESKTOP-type windows at the very bottom whatever their state:
+# "on top" needs a dock (above normal windows, below full-screen ones).
+check "top layer: DOCK type, above, never focused" bash -c \
+    "grep -q '_NET_WM_WINDOW_TYPE_DOCK' '$OUT/xprop-top.txt' && grep -q 'STATE_ABOVE' '$OUT/xprop-top.txt' && grep -q 'input focus: False' '$OUT/xprop-top.txt'"
 b=$(clicks); rd click:300,300; a=$(clicks)
 check "sanity: injected click outside the overlay reaches the Wayland window" test $((a - b)) -eq 1
 b=$(clicks); rd click:300,600 click:700,650 click:900,560; a=$(clicks)
@@ -156,6 +163,45 @@ ring --mode desktop --layer top --anchor bottom --height 35% --no-click-through
 b=$(clicks); rd click:300,600 click:700,650; a=$(clicks)
 check "control: without click-through the overlay takes the clicks" test $((a - b)) -eq 0
 stop_ring
+
+# The real binary: on top by default (a dock above the window), on the
+# desktop on request (a desktop window at the bottom), switched while it runs.
+SONOLUX=${SONOLUX:-${CARGO_TARGET_DIR:-$ROOT/target}/debug/sonolux}
+if [ -x "$SONOLUX" ]; then
+    cat >"$OUT/sonolux.toml" <<EOF
+[audio]
+backend = "synthetic"
+[[instance]]
+name = "desktop"
+anchor = "bottom"
+height = "35%"
+preset = "bars"
+EOF
+    export SONOLUX_SOCKET="$OUT/sonolux.sock" SONOLUX_CONFIG="$OUT/sonolux.toml"
+    "$SONOLUX" daemon >"$OUT/sonolux.log" 2>&1 &
+    PIDS+=($!)
+    swid() { xwininfo -root -tree | awk '/"Sonolux \(desktop\)"/ {print $1; exit}'; }
+    has_type() { # TYPE STATE: wait for the visualizer's window to have them
+        local i w
+        for i in $(seq 1 50); do
+            w=$(swid)
+            [ -n "$w" ] && xprop -id "$w" _NET_WM_WINDOW_TYPE 2>/dev/null | grep -q "$1" &&
+                xprop -id "$w" _NET_WM_STATE 2>/dev/null | grep -q "$2" && return 0
+            sleep 0.2
+        done
+        return 1
+    }
+    check "sonolux: on top by default (dock, above)" has_type _NET_WM_WINDOW_TYPE_DOCK STATE_ABOVE
+    sleep 2
+    b=$(clicks); rd click:300,600 click:700,650 click:900,560; a=$(clicks)
+    check "sonolux on top: 3/3 clicks reach the window under it" test $((a - b)) -eq 3
+    "$SONOLUX" layer desktop >/dev/null
+    check "sonolux layer desktop: a desktop window, below" has_type _NET_WM_WINDOW_TYPE_DESKTOP STATE_BELOW
+    "$SONOLUX" layer top >/dev/null
+    check "sonolux layer top: a dock again" has_type _NET_WM_WINDOW_TYPE_DOCK STATE_ABOVE
+    "$SONOLUX" quit >/dev/null
+    unset SONOLUX_SOCKET SONOLUX_CONFIG
+fi
 
 LOG=window
 ring --mode window

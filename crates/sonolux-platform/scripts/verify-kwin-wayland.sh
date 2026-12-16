@@ -55,7 +55,7 @@ run_ring() { # log args...
     local log=$1; shift
     WAYLAND_DEBUG=1 RUST_LOG=info timeout 15 "$EX/ring" --fps 15 --seconds 5 "$@" >"$OUT/$log.log" 2>"$OUT/$log.err"
 }
-run_ring desktop --mode desktop --anchor bottom --height 35%
+run_ring desktop --mode desktop --layer bottom --anchor bottom --height 35%
 check "desktop surface ready (1280x252 on Virtual-0)" grep -q 'ready id=.* size=1280x252 .*output=Virtual-0' "$OUT/desktop.log"
 check "layer bottom (1) bound to the output, anchor 14" bash -c \
     "grep -qE 'get_layer_surface\(.*wl_output@[0-9]+, 1, \"sonolux-demo\"\)' '$OUT/desktop.err' && grep -q 'set_anchor(14)' '$OUT/desktop.err'"

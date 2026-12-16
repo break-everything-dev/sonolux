@@ -108,7 +108,7 @@ bg "$EX/x11_click_logger" 600 380 500 260 996633 >"$OUT/normal.log"
 sleep 1.5
 
 ring() { # extra args...; log name in $LOG
-    RUST_LOG=info,sonolux_platform=debug "$EX/ring" --mode desktop --anchor bottom --height 35% --fps 30 "$@" \
+    RUST_LOG=info,sonolux_platform=debug "$EX/ring" --mode desktop --layer bottom --anchor bottom --height 35% --fps 30 "$@" \
         >"$OUT/$LOG.log" 2>"$OUT/$LOG.err" &
     RING=$!
     PIDS+=($RING)

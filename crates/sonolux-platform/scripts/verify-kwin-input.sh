@@ -139,7 +139,7 @@ stop $R
 config bottom bottom true
 run_sonolux bottom
 shot bottom
-expect "sonolux default bottom layer stays hidden under the window" "$(pixel bottom 640 600)" 996633
+expect "sonolux bottom layer (on the desktop) stays hidden under the window" "$(pixel bottom 640 600)" 996633
 # share of the overlay area (bottom half) that is not the window's own colour
 drawn=$(convert "$OUT/top-ct.png" -crop 1280x360+0+360 +repage -fuzz 3% -fill black -opaque '#996633' \
     -fill white +opaque black -format '%[fx:round(mean*1000)]' info: 2>/dev/null)

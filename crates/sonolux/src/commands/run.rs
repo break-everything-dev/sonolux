@@ -48,6 +48,9 @@ pub fn run_instance(config: &Config, args: &RunArgs) -> InstanceConfig {
     if let Some(preset) = &args.preset {
         inst.preset = Some(preset.clone());
     }
+    if let Some(layer) = args.layer {
+        inst.layer = layer;
+    }
     inst
 }
 

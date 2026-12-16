@@ -163,6 +163,16 @@ pub enum Request {
         /// Opacity.
         opacity: f32,
     },
+    /// Move desktop-mode instances to another stacking layer ("on top",
+    /// "on the desktop"...). Their surfaces are recreated at once; the
+    /// choice lasts until the instance stops, also across `reload`.
+    SetLayer {
+        /// Target instance (`None`: every desktop-mode instance).
+        #[serde(default)]
+        instance: Option<String>,
+        /// The layer.
+        layer: crate::config::Layer,
+    },
     /// Start a new instance.
     StartInstance {
         /// Its configuration (name must be unique).
@@ -318,6 +328,10 @@ pub struct InstanceStatus {
     /// from older daemons.
     #[serde(default)]
     pub problem: Option<String>,
+    /// Desktop mode: its stacking layer ("on top", "on the desktop"...).
+    /// Absent from older daemons.
+    #[serde(default)]
+    pub layer: Option<crate::config::Layer>,
 }
 
 /// Audio capture state.
@@ -869,6 +883,10 @@ mod tests {
         let minimal: ClientMessage =
             serde_json::from_str(r#"{"v":1,"id":1,"request":{"type":"next"}}"#).unwrap();
         assert_eq!(minimal.request, Request::Next { instance: None });
+        let layer: ClientMessage =
+            serde_json::from_str(r#"{"v":1,"id":2,"request":{"type":"set_layer","layer":"desktop"}}"#)
+                .unwrap();
+        assert_eq!(layer.request, Request::SetLayer { instance: None, layer: crate::config::Layer::Bottom });
     }
 
     #[test]

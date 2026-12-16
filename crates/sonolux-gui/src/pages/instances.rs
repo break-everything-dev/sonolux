@@ -78,7 +78,7 @@ impl NewInstance {
             thickness: 35.0,
             width: 40.0,
             height: 40.0,
-            layer: Layer::Bottom,
+            layer: Layer::Top,
             opacity: 1.0,
             backdrop: 0.0,
             click_through: true,
@@ -132,7 +132,7 @@ impl NewInstance {
     }
 }
 
-/// Plain-language placement, e.g. "Along the bottom edge, 35% tall, behind windows".
+/// Plain-language placement, e.g. "Along the bottom edge, 35% tall, on top".
 pub fn describe_placement(cfg: &InstanceConfig) -> String {
     let size = |d: Dimension, what: &str| match d {
         Dimension::Full => String::new(),
@@ -157,8 +157,8 @@ pub fn describe_placement(cfg: &InstanceConfig) -> String {
 fn layer_label(layer: Layer) -> &'static str {
     match layer {
         Layer::Background => "With the wallpaper",
-        Layer::Bottom => "Behind windows",
-        Layer::Top => "Above windows",
+        Layer::Bottom => "On the desktop",
+        Layer::Top => "On top",
         Layer::Overlay => "Above everything",
     }
 }
@@ -243,6 +243,7 @@ impl SonoluxApp {
                             .truncate(),
                     );
                     if inst.mode == Mode::Desktop {
+                        self.layer_choice(ui, tokens, inst);
                         self.backdrop_slider(ui, tokens, &inst.name);
                     }
                 });
@@ -262,6 +263,42 @@ impl SonoluxApp {
                 });
             });
         });
+    }
+
+    /// "On top" / "On the desktop" for a desktop instance: applied at once,
+    /// and saved in the config when the instance comes from there.
+    fn layer_choice(&mut self, ui: &mut Ui, tokens: &Tokens, inst: &InstanceStatus) {
+        // An older daemon neither reports nor changes the layer.
+        let Some(current) = inst.layer else { return };
+        let mut picked = None;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Position").font(font::body()).color(tokens.text_dim))
+                .on_hover_text(layer_help(current));
+            for layer in [Layer::Top, Layer::Bottom] {
+                if widgets::chip(ui, tokens, layer_label(layer), current == layer)
+                    .on_hover_text(layer_help(layer))
+                    .clicked()
+                    && current != layer
+                {
+                    picked = Some(layer);
+                }
+            }
+            if !matches!(current, Layer::Top | Layer::Bottom) {
+                ui.label(RichText::new(layer_label(current)).font(font::caption()).color(tokens.text_dim));
+            }
+        });
+        let Some(layer) = picked else { return };
+        let name = inst.name.clone();
+        self.send(
+            Request::SetLayer { instance: Some(name.clone()), layer },
+            format!("move {name}"),
+            Some(format!("{name}: {}.", layer_label(layer).to_lowercase())),
+        );
+        if let Ok(editor) = &mut self.config {
+            if editor.set_layer(&name, layer) {
+                self.save_config(true);
+            }
+        }
     }
 
     /// "Dark halo" slider for a desktop instance: saved in the config and
@@ -548,9 +585,9 @@ impl SonoluxApp {
 fn layer_help(layer: Layer) -> &'static str {
     match layer {
         Layer::Background => "Some desktops draw their own wallpaper over this layer.",
-        Layer::Bottom => "Recommended: above the wallpaper, below all windows.",
-        Layer::Top => "Above normal windows, below full-screen apps.",
-        Layer::Overlay => "Above everything, including full-screen apps.",
+        Layer::Bottom => "Like a desktop widget: on the wallpaper, behind every window.",
+        Layer::Top => "Floats over your windows; clicks go through it. Steps aside for full-screen apps.",
+        Layer::Overlay => "Above everything, even full-screen video and games.",
     }
 }
 
@@ -731,9 +768,13 @@ mod tests {
     #[test]
     fn placement_reads_naturally() {
         let cfg = InstanceConfig::default();
-        assert_eq!(describe_placement(&cfg), "Along the bottom edge, 35% tall, behind windows");
-        let corner =
-            InstanceConfig { anchor: Anchor::TopRight, width: Dimension::Px(300), layer: Layer::Top, ..cfg };
-        assert_eq!(describe_placement(&corner), "Top-right corner, 300 px wide, above windows");
+        assert_eq!(describe_placement(&cfg), "Along the bottom edge, 35% tall, on top");
+        let corner = InstanceConfig {
+            anchor: Anchor::TopRight,
+            width: Dimension::Px(300),
+            layer: Layer::Bottom,
+            ..cfg
+        };
+        assert_eq!(describe_placement(&corner), "Top-right corner, 300 px wide, on the desktop");
     }
 }

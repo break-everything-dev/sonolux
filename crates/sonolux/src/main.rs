@@ -205,6 +205,18 @@ fn dispatch(cli: &Cli, boot: graphics::Boot) -> Result<()> {
             target.instance.as_deref(),
             Report::Opacity,
         ),
+        Command::Layer { layer, target } if layer.is_empty() => {
+            control::layer_show(g, target.instance.as_deref())
+        }
+        Command::Layer { layer, target } => {
+            let layer = layer.join(" ").parse::<sonolux_core::config::Layer>().map_err(|e| anyhow!(e))?;
+            control::simple(
+                g,
+                Request::SetLayer { instance: target.instance.clone(), layer },
+                target.instance.as_deref(),
+                Report::Layer,
+            )
+        }
         Command::Fullscreen(args) => {
             // After an in-place restart this process is the visualizer:
             // asking "the daemon" would ask itself.

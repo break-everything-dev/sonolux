@@ -569,18 +569,73 @@ pub enum Mode {
 }
 
 /// Stacking layer for desktop-mode instances.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+///
+/// The two everyday choices are `Top` ("on top": above your windows,
+/// click-through, stepping aside for full-screen apps) and `Bottom` ("on
+/// the desktop": a widget behind every window); the config and the command
+/// line accept `desktop` for the latter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Layer {
     /// With the wallpaper (may be hidden by desktop shells that draw their own wallpaper).
+    #[serde(alias = "wallpaper")]
     Background,
-    /// Above the wallpaper, below all windows. Recommended.
-    #[default]
+    /// On the desktop: above the wallpaper, below all windows.
+    #[serde(
+        alias = "desktop",
+        alias = "below",
+        alias = "behind",
+        alias = "on-the-desktop",
+        alias = "on the desktop"
+    )]
     Bottom,
-    /// Above normal windows, below full-screen windows.
+    /// On top: above normal windows, below full-screen windows. The default.
+    #[default]
+    #[serde(alias = "above", alias = "on-top", alias = "on top")]
     Top,
-    /// Above everything.
+    /// Above everything, full-screen windows included.
     Overlay,
+}
+
+impl Layer {
+    /// The config-file spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Background => "background",
+            Self::Bottom => "bottom",
+            Self::Top => "top",
+            Self::Overlay => "overlay",
+        }
+    }
+
+    /// How people call it: "on top", "on the desktop"...
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::Background => "with the wallpaper",
+            Self::Bottom => "on the desktop",
+            Self::Top => "on top",
+            Self::Overlay => "above everything",
+        }
+    }
+}
+
+impl fmt::Display for Layer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Layer {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().replace(['_', ' '], "-").as_str() {
+            "top" | "on-top" | "above" => Ok(Self::Top),
+            "desktop" | "bottom" | "below" | "behind" | "on-the-desktop" => Ok(Self::Bottom),
+            "background" | "wallpaper" => Ok(Self::Background),
+            "overlay" => Ok(Self::Overlay),
+            other => Err(format!("unknown layer {other:?}: use top or desktop (also: background, overlay)")),
+        }
+    }
 }
 
 /// Where a desktop-mode instance sits on its output.
@@ -812,7 +867,7 @@ impl Default for InstanceConfig {
             mode: Mode::Desktop,
             output: "all".into(),
             preset: None,
-            layer: Layer::Bottom,
+            layer: Layer::Top,
             anchor: Anchor::Bottom,
             width: Dimension::Full,
             height: Dimension::Percent(35.0),
@@ -887,6 +942,32 @@ mod tests {
         assert!(cfg.save(&link).is_err());
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "[render\n");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn layers_parse_in_plain_words() {
+        assert_eq!(InstanceConfig::default().layer, Layer::Top);
+        let cfg = Config::from_toml("[[instance]]\nname = \"a\"\n").unwrap();
+        assert_eq!(cfg.instances[0].layer, Layer::Top);
+        for (text, layer) in [
+            ("desktop", Layer::Bottom),
+            ("bottom", Layer::Bottom),
+            ("on the desktop", Layer::Bottom),
+            ("top", Layer::Top),
+            ("on-top", Layer::Top),
+            ("on top", Layer::Top),
+        ] {
+            let cfg =
+                Config::from_toml(&format!("[[instance]]\nname = \"a\"\nlayer = \"{text}\"\n")).unwrap();
+            assert_eq!(cfg.instances[0].layer, layer, "{text}");
+        }
+        assert!(Config::from_toml("[[instance]]\nname = \"a\"\nlayer = \"middle\"\n").is_err());
+        assert_eq!("On the desktop".parse::<Layer>(), Ok(Layer::Bottom));
+        assert_eq!("ABOVE".parse::<Layer>(), Ok(Layer::Top));
+        assert!("sideways".parse::<Layer>().is_err());
+        for layer in [Layer::Background, Layer::Bottom, Layer::Top, Layer::Overlay] {
+            assert_eq!(layer.to_string().parse::<Layer>(), Ok(layer));
+        }
     }
 
     #[test]

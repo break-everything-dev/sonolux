@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
-use sonolux_core::config::{Anchor, Config, GpuMode, InstanceConfig, Mode};
+use sonolux_core::config::{Anchor, Config, GpuMode, InstanceConfig, Layer, Mode};
 use sonolux_core::ipc::{
     AudioState, Client, ErrorKind, Event, GraphicsStatus, InstanceStatus, IpcError, PaletteInfo, PresetInfo,
     Request, Response, StatusInfo,
@@ -111,6 +111,10 @@ pub fn simple(global: &GlobalArgs, req: Request, instance: Option<&str>, report:
             Report::Pause => format!("{}: {}", inst.name, if inst.paused { "paused" } else { "playing" }),
             Report::Palette => format!("{}: palette {}", inst.name, inst.palette),
             Report::Opacity => format!("{}: opacity {:.2}", inst.name, inst.opacity),
+            Report::Layer => match inst.layer {
+                Some(layer) => format!("{}: {}", inst.name, layer.describe()),
+                None => continue,
+            },
             Report::Params => {
                 let params: Vec<String> = inst.params.iter().map(|(k, v)| format!("{k}={v}")).collect();
                 format!("{}: {} {}", inst.name, inst.preset, params.join(" "))
@@ -121,6 +125,38 @@ pub fn simple(global: &GlobalArgs, req: Request, instance: Option<&str>, report:
     }
     if let Some(note) = note {
         eprintln!("{note}");
+    }
+    Ok(())
+}
+
+/// `sonolux layer` without a value: where each desktop visualizer sits.
+pub fn layer_show(global: &GlobalArgs, instance: Option<&str>) -> Result<()> {
+    let mut client = connect(global)?;
+    let Response::Instances(all) = request(&mut client, Request::ListInstances)? else {
+        return Err(anyhow!("unexpected reply from the daemon"));
+    };
+    if let Some(name) = instance {
+        match all.iter().find(|i| i.name == name) {
+            None => return Err(anyhow!("no instance named {name:?} (see `sonolux list instances`)")),
+            Some(i) if i.mode != Mode::Desktop => {
+                return Err(anyhow!("{name:?} is a window: windows and full screen stack like any window"))
+            }
+            Some(_) => {}
+        }
+    }
+    let shown: Vec<&InstanceStatus> =
+        all.iter().filter(|i| instance.is_none_or(|n| i.name == n)).filter(|i| i.layer.is_some()).collect();
+    if global.json {
+        let out: Vec<_> =
+            shown.iter().map(|i| serde_json::json!({ "instance": i.name, "layer": i.layer })).collect();
+        return print_json(&out);
+    }
+    if shown.is_empty() {
+        println!("No desktop visualizer is running (windows and full screen stack like any window).");
+    }
+    for i in shown {
+        let layer = i.layer.unwrap_or_default();
+        println!("{}: {} (layer = \"{layer}\")", i.name, layer.describe());
     }
     Ok(())
 }
@@ -215,6 +251,8 @@ pub enum Report {
     Opacity,
     /// Parameters.
     Params,
+    /// Stacking layer (desktop instances).
+    Layer,
 }
 
 fn preset_names(client: &mut Client) -> Vec<(String, String)> {
@@ -311,6 +349,17 @@ fn format_graphics(g: &GraphicsStatus) -> String {
     }
 }
 
+/// The MODE column: desktop instances by where they sit ("on top",
+/// "desktop"...), windows by their mode.
+fn mode_cell(i: &InstanceStatus) -> &'static str {
+    match (i.mode, i.layer) {
+        (Mode::Desktop, Some(Layer::Top)) => "on top",
+        (Mode::Desktop, Some(Layer::Overlay)) => "overlay",
+        (Mode::Desktop, Some(Layer::Background)) => "wallpaper",
+        (mode, _) => mode_name(mode),
+    }
+}
+
 fn mode_name(mode: Mode) -> &'static str {
     match mode {
         Mode::Desktop => "desktop",
@@ -334,7 +383,7 @@ fn instances_table(instances: &[InstanceStatus]) -> Table {
         let outputs = if i.outputs.is_empty() { "-".to_owned() } else { i.outputs.join(",") };
         t.row([
             i.name.clone(),
-            mode_name(i.mode).to_owned(),
+            mode_cell(i).to_owned(),
             outputs,
             if i.preset.is_empty() { "(none)".to_owned() } else { i.preset.clone() },
             i.palette.clone(),
@@ -532,6 +581,9 @@ pub fn start(global: &GlobalArgs, args: &StartArgs) -> Result<()> {
     }
     if let Some(output) = &args.output {
         cfg.output.clone_from(output);
+    }
+    if let Some(layer) = args.layer {
+        cfg.layer = layer;
     }
     if let Some(preset) = &args.preset {
         cfg.preset = Some(preset.clone());
@@ -770,6 +822,7 @@ mod tests {
                 allow_opaque_presets: false,
                 anchor: None,
                 problem: None,
+                layer: None,
             }],
         };
         let text = format_status(&st);
@@ -829,6 +882,7 @@ mod tests {
             allow_opaque_presets: false,
             anchor: None,
             problem: None,
+            layer: None,
         };
         let clean = sanitize(Response::Instances(vec![st]));
         let Response::Instances(clean_list) = &clean else { unreachable!() };
@@ -854,6 +908,7 @@ mod tests {
             allow_opaque_presets: false,
             anchor: None,
             problem: None,
+            layer: None,
         }
     }
 

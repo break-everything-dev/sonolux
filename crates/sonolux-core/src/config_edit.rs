@@ -146,6 +146,22 @@ impl ConfigEditor {
         }
     }
 
+    /// Set an instance's stacking layer ("on top", "on the desktop"...).
+    /// Like [`Self::set_backdrop`], the implicit default instance is written
+    /// out first. Returns `false` if no instance has that name.
+    pub fn set_layer(&mut self, name: &str, layer: crate::config::Layer) -> bool {
+        if self.edited.instances.is_empty() {
+            self.edited.instances = self.edited.effective_instances();
+        }
+        match self.edited.instances.iter_mut().find(|i| i.name == name) {
+            Some(instance) => {
+                instance.layer = layer;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Remove an instance from the config.
     pub fn remove_instance(&mut self, name: &str) {
         if self.edited.instances.is_empty() {
@@ -214,9 +230,10 @@ pub fn merge_into(text: &str, before: &Config, after: &Config) -> Result<String,
     for change in changes {
         let change = match change {
             // New [[instance]] tables list only what differs from the defaults,
-            // like a hand-written config would.
+            // like a hand-written config would; where it sits is always written,
+            // so a later change of the default never moves an instance.
             Change::Push(path, table) if path == [Seg::Key("instance".into())] => {
-                Change::Push(path, strip_defaults(table, &instance_defaults, &["name", "mode"]))
+                Change::Push(path, strip_defaults(table, &instance_defaults, &["name", "mode", "layer"]))
             }
             other => other,
         };
@@ -601,6 +618,27 @@ speed = 1.5
         let cfg = Config::load(&path).unwrap();
         assert_eq!(cfg.instances.len(), 1);
         assert_eq!(cfg.instances[0].backdrop, 0.5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn layer_is_saved_in_plain_words() {
+        use crate::config::Layer;
+        let dir = std::env::temp_dir().join(format!("sonolux-gui-layer-{}", std::process::id()));
+        let path = dir.join("config.toml");
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut editor = ConfigEditor::load(&path).unwrap();
+        assert!(!editor.set_layer("nope", Layer::Bottom));
+        assert!(editor.set_layer("desktop", Layer::Bottom));
+        editor.save().unwrap();
+        assert_eq!(Config::load(&path).unwrap().instances[0].layer, Layer::Bottom);
+        // Written out even when it is the default.
+        assert!(editor.set_layer("desktop", Layer::Top));
+        editor.save().unwrap();
+        let mut fresh = ConfigEditor::load(&dir.join("other.toml")).unwrap();
+        assert!(fresh.set_layer("desktop", Layer::Top));
+        fresh.save().unwrap();
+        assert!(std::fs::read_to_string(dir.join("other.toml")).unwrap().contains("layer = \"top\""));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

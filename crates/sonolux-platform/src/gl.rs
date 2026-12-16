@@ -1,16 +1,18 @@
 //! glutin helpers shared by the backends: config choice, one context per
-//! surface, swap control.
+//! surface, swap control, and noticing a lost context (GPU reset).
 
-use std::ffi::CStr;
+use std::cell::Cell;
+use std::ffi::{c_void, CStr};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use glutin::config::{Api as ConfigApi, Config, ConfigTemplateBuilder, GlConfig};
 use glutin::context::{
     ContextApi, ContextAttributesBuilder, GlProfile, NotCurrentContext, NotCurrentGlContext,
-    PossiblyCurrentContext, PossiblyCurrentGlContext, Version,
+    PossiblyCurrentContext, PossiblyCurrentGlContext, Robustness, Version,
 };
 use glutin::display::{Display, GlDisplay};
+use glutin::error::ErrorKind as GlutinErrorKind;
 use glutin::surface::{GlSurface, Surface, SurfaceAttributesBuilder, SwapInterval, WindowSurface};
 use raw_window_handle::RawWindowHandle;
 
@@ -48,6 +50,12 @@ fn config_rank(c: &Config, transparent: bool) -> (bool, bool, u8, u8, u8, bool) 
     )
 }
 
+/// `glGetGraphicsResetStatus`: `GL_NO_ERROR` (0) until the GPU was reset.
+type ResetStatusFn = unsafe extern "system" fn() -> u32;
+
+const GUILTY_CONTEXT_RESET: u32 = 0x8253;
+const INNOCENT_CONTEXT_RESET: u32 = 0x8254;
+
 /// One surface's GL state: its own context, window surface and function table.
 pub(crate) struct GlTarget {
     // Field order is drop order: the surface goes before its context.
@@ -55,6 +63,10 @@ pub(crate) struct GlTarget {
     context: PossiblyCurrentContext,
     gl: Arc<glow::Context>,
     api: GlApi,
+    /// Present for robust contexts (reset notification).
+    reset_status: Option<ResetStatusFn>,
+    /// The loss was reported already (once per context).
+    lost: Cell<bool>,
 }
 
 impl std::fmt::Debug for GlTarget {
@@ -75,7 +87,7 @@ impl GlTarget {
         window: RawWindowHandle,
         size: Size,
     ) -> Result<Self, PlatformError> {
-        let (not_current, api) = create_context(display, config, window)?;
+        let (not_current, api, robust) = create_context(display, config, Some(window))?;
         let attrs =
             SurfaceAttributesBuilder::<WindowSurface>::new().build(window, nz(size.width), nz(size.height));
         // SAFETY: forwarded from this function's contract.
@@ -86,7 +98,9 @@ impl GlTarget {
         let gl = unsafe {
             glow::Context::from_loader_function_cstr(|name: &CStr| display.get_proc_address(name).cast())
         };
-        Ok(Self { surface, context, gl: Arc::new(gl), api })
+        let reset_status = if robust { reset_status_fn(display) } else { None };
+        tracing::debug!("GL context: robust {robust}, reset notification {}", reset_status.is_some());
+        Ok(Self { surface, context, gl: Arc::new(gl), api, reset_status, lost: Cell::new(false) })
     }
 
     pub(crate) fn gl(&self) -> &Arc<glow::Context> {
@@ -97,16 +111,48 @@ impl GlTarget {
         self.api
     }
 
-    pub(crate) fn make_current(&self) -> Result<(), PlatformError> {
-        self.context.make_current(&self.surface).map_err(PlatformError::gl)
+    pub(crate) fn make_current(&self) -> Result<(), glutin::error::Error> {
+        self.context.make_current(&self.surface)
     }
 
     pub(crate) fn resize(&self, size: Size) {
         self.surface.resize(&self.context, nz(size.width), nz(size.height));
     }
 
-    pub(crate) fn swap(&self) -> Result<(), PlatformError> {
-        self.surface.swap_buffers(&self.context).map_err(PlatformError::gl)
+    pub(crate) fn swap(&self) -> Result<(), glutin::error::Error> {
+        self.surface.swap_buffers(&self.context)
+    }
+
+    /// Has the context been lost? `result` is that of the last swap (the
+    /// context is still current: `current`) or of a failed `make_current`
+    /// (it is not). `EGL_CONTEXT_LOST` counts everywhere; robust contexts
+    /// are also asked whether the GPU was reset, when current. Each loss is
+    /// reported once; ordinary swap errors (a surface that is going away)
+    /// are not losses.
+    pub(crate) fn loss(&self, result: &Result<(), glutin::error::Error>, current: bool) -> Option<String> {
+        if self.lost.get() {
+            return None;
+        }
+        let reason = match result {
+            Err(e) if e.error_kind() == GlutinErrorKind::ContextLost => {
+                Some("the graphics context was lost (GPU reset or driver failure)".to_owned())
+            }
+            _ if !current => None,
+            _ => self.reset_status.and_then(|f| {
+                // SAFETY: the context is current (the caller just drew with
+                // it) and the function takes no arguments.
+                match unsafe { f() } {
+                    0 => None,
+                    GUILTY_CONTEXT_RESET => Some("the GPU was reset while Sonolux was drawing".to_owned()),
+                    INNOCENT_CONTEXT_RESET => Some("the GPU was reset by another program".to_owned()),
+                    _ => Some("the GPU was reset".to_owned()),
+                }
+            }),
+        };
+        if reason.is_some() {
+            self.lost.set(true);
+        }
+        reason
     }
 
     /// `true`: block in swap until vblank; `false`: never block.
@@ -131,19 +177,41 @@ pub(crate) const GL_REQUIRED: &str = "OpenGL 3.3 core profile is required \
 /// not compile on GLES, so a GLES context would only produce a blank surface
 /// with the real error buried in a log. Failing here closes the surface with
 /// a clear message instead.
-fn create_context(
+///
+/// A robust context ("lose context on reset") is asked for first, so a GPU
+/// reset is reported instead of leaving a frozen or garbled picture; drivers
+/// without robustness get an ordinary context. Returns whether it is robust.
+pub(crate) fn create_context(
     display: &Display,
     config: &Config,
-    window: RawWindowHandle,
-) -> Result<(NotCurrentContext, GlApi), PlatformError> {
-    let attrs = ContextAttributesBuilder::new()
-        .with_context_api(ContextApi::OpenGl(Some(Version::new(3, 3))))
-        .with_profile(GlProfile::Core)
-        .build(Some(window));
+    window: Option<RawWindowHandle>,
+) -> Result<(NotCurrentContext, GlApi, bool), PlatformError> {
+    let attrs = |robustness| {
+        ContextAttributesBuilder::new()
+            .with_context_api(ContextApi::OpenGl(Some(Version::new(3, 3))))
+            .with_profile(GlProfile::Core)
+            .with_robustness(robustness)
+            .build(window)
+    };
     // SAFETY: `config` belongs to `display`; the raw handle is only used
     // as a hint for context creation.
-    match unsafe { display.create_context(config, &attrs) } {
-        Ok(ctx) => Ok((ctx, GlApi::Gl)),
+    if let Ok(ctx) = unsafe { display.create_context(config, &attrs(Robustness::RobustLoseContextOnReset)) } {
+        return Ok((ctx, GlApi::Gl, true));
+    }
+    // SAFETY: as above.
+    match unsafe { display.create_context(config, &attrs(Robustness::NotRobust)) } {
+        Ok(ctx) => Ok((ctx, GlApi::Gl, false)),
         Err(e) => Err(PlatformError::Gl(format!("{GL_REQUIRED}: {e}"))),
     }
+}
+
+/// `glGetGraphicsResetStatus` (core in 4.5, or the ARB/KHR extension).
+fn reset_status_fn(display: &Display) -> Option<ResetStatusFn> {
+    [c"glGetGraphicsResetStatus", c"glGetGraphicsResetStatusARB", c"glGetGraphicsResetStatusKHR"]
+        .into_iter()
+        .map(|name| display.get_proc_address(name))
+        .find(|p| !p.is_null())
+        // SAFETY: a non-null pointer for this name is the GL entry point
+        // with exactly this signature.
+        .map(|p| unsafe { std::mem::transmute::<*const c_void, ResetStatusFn>(p) })
 }

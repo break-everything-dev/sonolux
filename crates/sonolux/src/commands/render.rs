@@ -16,13 +16,15 @@ use std::time::Instant;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Serialize;
 use sonolux_audio::{Analyzer, SyntheticSong};
-use sonolux_core::config::Config;
+use sonolux_core::config::{Config, GpuMode};
 use sonolux_core::palette::PaletteChoice;
 use sonolux_core::preset::PresetLibrary;
 use sonolux_render::{FrameInfo, OfflineRenderer, RenderSettings, RgbaImage, Transition};
 
-use super::{config_path, find_in_path, pretty_path};
+use super::{config_path, find_in_path, pretty_path, ExitError, EXIT_NO_GRAPHICS};
+use crate::app::restart::{self, Handoff};
 use crate::cli::{GlobalArgs, RenderArgs};
+use crate::graphics::{self, Boot, GraphicsState};
 
 /// Analyzer pre-roll before the first rendered frame.
 const PREROLL_SECS: f64 = 3.0;
@@ -515,8 +517,44 @@ impl Ffmpeg {
     }
 }
 
+/// The headless renderer, on the CPU when asked to (never on a GPU then),
+/// and falling back to the CPU when the GPU cannot render (by running this
+/// command again in software mode).
+fn headless_renderer(
+    size: (u32, u32),
+    library: Arc<PresetLibrary>,
+    settings: RenderSettings,
+    boot: &Boot,
+) -> Result<OfflineRenderer> {
+    let active = boot.state.active;
+    let failure = match OfflineRenderer::new(size.0, size.1, library, settings) {
+        Ok(renderer) => {
+            let (name, _) = renderer.renderer_info().unwrap_or_default();
+            if active == GpuMode::Software && !graphics::renderer_is_software(&name, active) {
+                format!("software rendering was asked for, but the driver offers only {name:?}")
+            } else if active == GpuMode::Auto && graphics::debug::gpu_failing() {
+                "simulated GPU failure (SONOLUX_DEBUG_GPU)".to_owned()
+            } else {
+                tracing::debug!("rendering with {name}");
+                return Ok(renderer);
+            }
+        }
+        Err(e) => format!("cannot create a headless OpenGL context: {e}"),
+    };
+    if active == GpuMode::Auto {
+        eprintln!("sonolux: the GPU cannot render ({failure}); rendering on the CPU instead");
+        let graphics = GraphicsState {
+            active: GpuMode::Software,
+            gpu_problem: Some(failure),
+            ..GraphicsState::default()
+        };
+        return Err(restart::exec(&Handoff { graphics, instances: None, stopped_by_user: Vec::new() }, None));
+    }
+    Err(ExitError::new(EXIT_NO_GRAPHICS, failure).into())
+}
+
 /// Run `sonolux render`.
-pub fn run(global: &GlobalArgs, args: &RenderArgs) -> Result<()> {
+pub fn run(global: &GlobalArgs, args: &RenderArgs, boot: &Boot) -> Result<()> {
     let config = Config::load(&config_path(global))?;
     let library = Arc::new(PresetLibrary::load(&crate::app::user_preset_dirs()));
     for e in library.errors() {
@@ -597,8 +635,7 @@ pub fn run(global: &GlobalArgs, args: &RenderArgs) -> Result<()> {
         bail!("--start {start} is past the end of the audio ({:.1} s)", pcm.duration());
     }
     let starts: Vec<f64> = targets.iter().map(|(id, _)| start_for(id)).collect();
-    let renderer = OfflineRenderer::new(size.0, size.1, library.clone(), settings)
-        .map_err(|e| anyhow!("cannot create a headless OpenGL context: {e}"))?;
+    let renderer = headless_renderer(size, library.clone(), settings, boot)?;
     let progress = std::io::stderr().is_terminal() && !global.quiet;
     let mut job =
         Job { args, pcm, config, library, renderer, image: RgbaImage::new(size.0, size.1), size, progress };

@@ -53,6 +53,19 @@ pub trait AppHandler<E: Send + 'static> {
     /// call [`SurfaceContext::clear`].
     fn draw(&mut self, ctx: &mut SurfaceContext<'_>, now: Instant) -> DrawResult;
 
+    /// Creating a surface's OpenGL context or GL surface failed; `error`
+    /// says why. [`Self::surface_closed`] follows. Not called for
+    /// failures unrelated to graphics (a monitor that went away).
+    fn surface_failed(&mut self, _id: SurfaceId, _error: &str) {}
+
+    /// The surface's OpenGL context was lost: the GPU was reset, its driver
+    /// failed or the GPU went away. What it shows is undefined from now on
+    /// and its GL objects are gone; drawing continues but produces nothing
+    /// useful, so the application should rebuild its graphics (Sonolux
+    /// restarts its process). Reported once per surface, right after a frame
+    /// (the context is current).
+    fn graphics_lost(&mut self, _id: SurfaceId, _reason: &str) {}
+
     /// A key was pressed on a window or full-screen surface.
     fn key(&mut self, _id: SurfaceId, _key: Key, _proxy: &PlatformProxy<E>) {}
 

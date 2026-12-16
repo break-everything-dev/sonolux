@@ -4,16 +4,17 @@ use std::sync::Arc;
 
 use anyhow::{bail, Result};
 use serde::Serialize;
-use sonolux_core::config::{AudioBackendKind, Config};
-use sonolux_core::ipc::{AudioState, Client, Request, Response};
+use sonolux_core::config::{AudioBackendKind, Config, GpuMode};
+use sonolux_core::ipc::{AudioState, Client, GraphicsStatus, Request, Response, StatusInfo};
 use sonolux_core::preset::PresetLibrary;
-use sonolux_platform::SessionType;
+use sonolux_platform::{BackendChoice, SessionType};
 use sonolux_render::glow::{self, HasContext};
-use sonolux_render::{OfflineRenderer, RenderSettings};
+use sonolux_render::{OfflineRenderer, RenderSettings, Renderer};
 
-use super::{config_path, pretty_path, socket_path};
+use super::{config_path, pretty_path, socket_path, ExitError};
 use crate::app::ipc_server::{probe, SocketState};
 use crate::cli::GlobalArgs;
+use crate::graphics::{self, probe_in_child, Boot, ProbeReport, ProbeTarget};
 
 /// Outcome of one check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -65,9 +66,11 @@ impl Report {
     }
 }
 
-fn session(report: &mut Report) {
+/// The session checks; returns whether a display server is reachable.
+fn session(report: &mut Report) -> bool {
     const S: &str = "Session";
     let env = sonolux_platform::detect_environment();
+    let has_display = env.session != SessionType::Unknown;
     let desktop = env.desktop.clone().unwrap_or_else(|| "unknown desktop".into());
     let wm = env.compositor.clone().or_else(|| env.x11_wm.clone()).unwrap_or_else(|| "unknown".into());
     match env.session {
@@ -139,49 +142,203 @@ fn session(report: &mut Report) {
             None,
         ),
     }
+    has_display
 }
 
-fn graphics(report: &mut Report) {
+const MESA_FIX: &str = "install Mesa's OpenGL drivers (Debian/Ubuntu: libegl-mesa0 libgl1-mesa-dri; \
+     Fedora: mesa-dri-drivers mesa-libEGL; Arch: mesa)";
+
+fn graphics(report: &mut Report, boot: &Boot, has_display: bool, daemon: Option<&GraphicsStatus>) {
     const S: &str = "Graphics";
+    let requested = boot.requested;
+    match requested {
+        GpuMode::Auto => {
+            report.add(S, Level::Info, "render.gpu = auto: Sonolux draws on the GPU your desktop uses", None)
+        }
+        GpuMode::Software => report.add(
+            S,
+            Level::Info,
+            "render.gpu = software: Sonolux draws on the CPU and leaves the GPU alone",
+            None,
+        ),
+    }
+
+    // What the visualizer gets on screen, checked in a child process the
+    // way the visualizer connects (and with its environment).
+    let software = || {
+        let target = ProbeTarget { headless: !has_display, ..ProbeTarget::default() };
+        probe_in_child(GpuMode::Software, target, None)
+    };
+    if has_display {
+        match (probe_in_child(requested, ProbeTarget::default(), None), requested) {
+            (Ok(r), GpuMode::Auto) if r.software => report.add(
+                S,
+                Level::Warn,
+                format!("on screen: OpenGL {} on {} (no GPU in use)", r.version, r.renderer),
+                Some("software rendering is slow: lower render.fps / render.render_scale, or install GPU drivers".into()),
+            ),
+            (Ok(r), _) => report.add(S, Level::Ok, format!("on screen: OpenGL {} on {}", r.version, r.renderer), None),
+            (Err(e), GpuMode::Auto) => match software() {
+                Ok(sw) => report.add(
+                    S,
+                    Level::Warn,
+                    format!("the GPU cannot draw ({e}); Sonolux falls back to {} (software)", sw.renderer),
+                    Some("install or repair your GPU's OpenGL driver; Sonolux returns to the GPU once it works".into()),
+                ),
+                Err(sw) => report.add(
+                    S,
+                    Level::Fail,
+                    format!("cannot draw on screen: {e} (software rendering: {sw})"),
+                    Some(format!("{MESA_FIX}, or your GPU's OpenGL drivers")),
+                ),
+            },
+            (Err(e), GpuMode::Software) => report.add(
+                S,
+                Level::Fail,
+                format!("software rendering does not work here: {e}"),
+                Some(format!("{MESA_FIX}, or set render.gpu = \"auto\"")),
+            ),
+        }
+    }
+    // The fall-back (and the `software` setting) needs Mesa's CPU renderer.
+    if requested == GpuMode::Auto {
+        match software() {
+            Ok(r) if r.software => report.add(
+                S,
+                Level::Ok,
+                format!("software rendering available ({}): the fall-back if the GPU fails", r.renderer),
+                None,
+            ),
+            Ok(r) => report.add(
+                S,
+                Level::Warn,
+                format!("software rendering is not available: the driver offers only {}", r.renderer),
+                Some(format!("{MESA_FIX} for a fall-back when the GPU fails")),
+            ),
+            Err(e) => report.add(
+                S,
+                Level::Warn,
+                format!(
+                    "software rendering is not available ({e}): nothing to fall back to if the GPU fails"
+                ),
+                Some(MESA_FIX.into()),
+            ),
+        }
+    }
+
+    // `sonolux render` and thumbnails draw without the display server.
     let library = Arc::new(PresetLibrary::empty());
     match OfflineRenderer::new(16, 16, library, RenderSettings::default()) {
         Ok(off) => {
-            let gl = off.gl();
-            let (renderer, version) = match off.make_current() {
-                // SAFETY: the renderer's context was just made current on this
-                // thread; these queries only read driver strings.
-                Ok(()) => unsafe {
-                    (gl.get_parameter_string(glow::RENDERER), gl.get_parameter_string(glow::VERSION))
-                },
-                Err(e) => (format!("unknown ({e})"), String::new()),
+            let (renderer, version) =
+                off.renderer_info().unwrap_or_else(|e| (format!("unknown ({e})"), String::new()));
+            let level = if requested == GpuMode::Software
+                && !sonolux_core::graphics::is_software_renderer(&renderer)
+            {
+                Level::Fail
+            } else {
+                Level::Ok
             };
-            let software = ["llvmpipe", "softpipe", "swrast"].iter().any(|s| renderer.contains(s));
-            report.add(
-                S,
-                if software { Level::Warn } else { Level::Ok },
-                format!("OpenGL {version} on {renderer}"),
-                software.then(|| {
-                    "software rendering is slow: lower render.fps / render.render_scale, or install GPU drivers".into()
-                }),
-            );
+            report.add(S, level, format!("`sonolux render`: OpenGL {version} on {renderer}"), None);
         }
         Err(e) => report.add(
             S,
-            Level::Fail,
-            format!("cannot create an OpenGL 3.3 context: {e}"),
-            Some("install Mesa (libegl1, libgl1-mesa-dri) or your GPU's OpenGL drivers".into()),
+            if has_display { Level::Warn } else { Level::Fail },
+            format!("`sonolux render` cannot create an OpenGL 3.3 context: {e}"),
+            Some(MESA_FIX.into()),
         ),
+    }
+
+    if let Some(g) = daemon {
+        let what = match (&g.renderer, g.software) {
+            (Some(r), true) => format!("the daemon draws on the CPU ({r})"),
+            (Some(r), false) => format!("the daemon draws on the GPU ({r})"),
+            (None, _) => "the daemon has not drawn anything yet".to_owned(),
+        };
+        match &g.problem {
+            Some(p) => report.add(S, Level::Warn, format!("{what}: {p}"), None),
+            None => report.add(S, Level::Ok, what, None),
+        }
     }
 }
 
-fn audio(
-    report: &mut Report,
-    daemon_audio: Option<(String, String, AudioState)>,
-    configured: AudioBackendKind,
-) {
+/// The backend to probe: the visualizer's own (`--backend`), else the one
+/// it would pick (`SONOLUX_BACKEND`, else automatic).
+fn probe_backend(given: Option<BackendChoice>, transparent: bool) -> Option<BackendChoice> {
+    if let Some(b) = given.filter(|b| *b != BackendChoice::Auto) {
+        return Some(b);
+    }
+    if let Some(b) = std::env::var("SONOLUX_BACKEND").ok().and_then(|b| b.parse::<BackendChoice>().ok()) {
+        if b != BackendChoice::Auto {
+            return Some(b);
+        }
+    }
+    let env = sonolux_platform::detect_environment();
+    if transparent {
+        env.recommended
+    } else {
+        env.recommended_window
+    }
+}
+
+/// `sonolux probe-graphics`: create a context (and a renderer) and print
+/// what the driver reports as JSON, or `{"error": ...}` (exit status 1).
+pub fn probe_graphics(backend: Option<BackendChoice>, transparent: bool, headless: bool) -> Result<()> {
+    let active = if sonolux_core::graphics::software_rendering_requested() {
+        GpuMode::Software
+    } else {
+        GpuMode::Auto
+    };
+    let report = |renderer: String, version: String| ProbeReport {
+        software: graphics::renderer_is_software(&renderer, active),
+        renderer,
+        version,
+    };
+    let result = if active == GpuMode::Auto && graphics::debug::gpu_failing() {
+        Err("simulated GPU failure (SONOLUX_DEBUG_GPU)".to_owned())
+    } else if headless {
+        OfflineRenderer::new(16, 16, Arc::new(PresetLibrary::empty()), RenderSettings::default())
+            .and_then(|off| off.renderer_info())
+            .map(|(renderer, version)| report(renderer, version))
+            .map_err(|e| e.to_string())
+    } else {
+        match probe_backend(backend, transparent) {
+            None => Err("no display server".to_owned()),
+            Some(backend) => sonolux_platform::with_probe_context(backend, transparent, |gl| {
+                // SAFETY: the probe context is current; these only read strings.
+                let (renderer, version) = unsafe {
+                    (gl.get_parameter_string(glow::RENDERER), gl.get_parameter_string(glow::VERSION))
+                };
+                // The renderer has to work here, not just the context.
+                match Renderer::new(gl.clone(), Arc::new(PresetLibrary::empty()), RenderSettings::default()) {
+                    Ok(mut r) => {
+                        r.destroy();
+                        Ok(report(renderer, version))
+                    }
+                    Err(e) => Err(format!("{renderer}: cannot create a renderer: {e}")),
+                }
+            })
+            .map_err(|e| e.to_string())
+            .and_then(|r| r),
+        }
+    };
+    match result {
+        Ok(report) => {
+            println!("{}", serde_json::to_string(&report)?);
+            Ok(())
+        }
+        Err(e) => {
+            println!("{}", serde_json::json!({ "error": e }));
+            Err(ExitError::new(1, String::new()).into())
+        }
+    }
+}
+
+fn audio(report: &mut Report, daemon: Option<&StatusInfo>, configured: AudioBackendKind) {
     const S: &str = "Audio";
-    if let Some((backend, device, state)) = daemon_audio {
-        let (level, text) = match &state {
+    if let Some(st) = daemon {
+        let (backend, device, state) = (&st.audio_backend, st.audio_device.clone(), &st.audio_state);
+        let (level, text) = match state {
             AudioState::Playing => (Level::Ok, "capturing, music playing".to_owned()),
             AudioState::Silent => (Level::Ok, "capturing (silent right now)".to_owned()),
             AudioState::Connecting => (Level::Warn, "connecting to the sound server".to_owned()),
@@ -275,10 +432,10 @@ fn config_and_presets(report: &mut Report, global: &GlobalArgs) -> Result<()> {
     Ok(())
 }
 
-fn daemon(report: &mut Report, global: &GlobalArgs) -> Option<(String, String, AudioState)> {
+fn daemon(report: &mut Report, global: &GlobalArgs) -> Option<StatusInfo> {
     const S: &str = "Daemon";
     let socket = socket_path(global);
-    let mut audio = None;
+    let mut daemon_status = None;
     match probe(&socket) {
         SocketState::Live => {
             let status = Client::connect(&socket).ok().and_then(|mut c| match c.request(Request::Status) {
@@ -299,7 +456,7 @@ fn daemon(report: &mut Report, global: &GlobalArgs) -> Option<(String, String, A
                         ),
                         None,
                     );
-                    audio = Some((st.audio_backend, st.audio_device, st.audio_state));
+                    daemon_status = Some(st);
                 }
                 None => report.add(S, Level::Warn, "socket exists but the daemon does not answer", None),
             }
@@ -334,20 +491,20 @@ fn daemon(report: &mut Report, global: &GlobalArgs) -> Option<(String, String, A
     } else if st.autostart_installed {
         report.add(S, Level::Info, "starts at login via XDG autostart", None);
     }
-    audio
+    daemon_status
 }
 
 /// Run every check and print the report.
-pub fn run(global: &GlobalArgs) -> Result<()> {
+pub fn run(global: &GlobalArgs, boot: &Boot) -> Result<()> {
     let mut report = Report::default();
-    session(&mut report);
-    graphics(&mut report);
-    // Ask the daemon first (its audio state belongs in the Audio section),
-    // but list the daemon section last.
+    let has_display = session(&mut report);
+    // Ask the daemon first (its graphics and audio belong in those
+    // sections), but list the daemon section last.
     let mut daemon_report = Report::default();
-    let daemon_audio = daemon(&mut daemon_report, global);
+    let daemon_status = daemon(&mut daemon_report, global);
+    graphics(&mut report, boot, has_display, daemon_status.as_ref().and_then(|s| s.graphics.as_deref()));
     let configured = Config::load(&config_path(global)).map(|c| c.audio.backend).unwrap_or_default();
-    audio(&mut report, daemon_audio, configured);
+    audio(&mut report, daemon_status.as_ref(), configured);
     config_and_presets(&mut report, global)?;
     report.checks.extend(daemon_report.checks);
     let failed = report.checks.iter().filter(|c| c.level == Level::Fail).count();

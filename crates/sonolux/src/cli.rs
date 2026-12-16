@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
-use sonolux_core::config::{AudioBackendKind, Mode};
+use sonolux_core::config::{AudioBackendKind, GpuMode, Mode};
 use sonolux_core::preset::ParamValue;
 
 const AFTER_HELP: &str = "\
@@ -67,6 +67,19 @@ pub struct GlobalArgs {
     /// Print machine-readable JSON instead of tables.
     #[arg(long, global = true)]
     pub json: bool,
+    /// Graphics: `auto` draws on the GPU your desktop uses, `software` on
+    /// the CPU (leaving the GPU to other programs). Default: render.gpu in
+    /// the config.
+    #[arg(long, global = true, env = "SONOLUX_GPU", value_name = "MODE", value_parser = parse_gpu)]
+    pub gpu: Option<GpuMode>,
+}
+
+fn parse_gpu(s: &str) -> Result<GpuMode, String> {
+    s.parse()
+}
+
+fn parse_backend(s: &str) -> Result<sonolux_platform::BackendChoice, String> {
+    s.parse()
 }
 
 /// Help text appended to every control verb (see `docs/cli.md`, "Which instance?").
@@ -233,6 +246,20 @@ pub enum Command {
     },
     /// Diagnose the session, graphics, audio, config and daemon.
     Doctor,
+    /// Internal: can OpenGL draw here right now? Prints JSON (used by the
+    /// visualizer to notice a GPU that works again, and by `doctor`).
+    #[command(hide = true)]
+    ProbeGraphics {
+        /// Connect like this backend (layer-shell, wayland or x11).
+        #[arg(long, value_name = "NAME", value_parser = parse_backend)]
+        backend: Option<sonolux_platform::BackendChoice>,
+        /// Prefer a config with alpha (desktop layers).
+        #[arg(long)]
+        transparent: bool,
+        /// Without the display server (as `sonolux render` draws).
+        #[arg(long)]
+        headless: bool,
+    },
     /// Open the control panel (sonolux-gui).
     Gui {
         /// Arguments passed to sonolux-gui.

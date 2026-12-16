@@ -8,7 +8,7 @@
 
 use std::fs::File;
 use std::io::{BufReader, ErrorKind as IoErrorKind, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -155,6 +155,24 @@ pub struct BoundSocket {
     lock: File,
 }
 
+impl BoundSocket {
+    /// Take over the socket and lock that the previous image of this
+    /// process handed over across an in-place restart (`restart::exec`).
+    ///
+    /// # Safety
+    /// `listener` must be the inherited listening socket and `lock` its lock
+    /// file, open in this process and used by nothing else.
+    pub unsafe fn adopt((listener, lock): (RawFd, RawFd)) -> Self {
+        for fd in [listener, lock] {
+            // SAFETY: fcntl on a descriptor this process owns; close it on the
+            // next exec again.
+            unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+        }
+        // SAFETY: forwarded from this function's contract.
+        unsafe { Self { listener: UnixListener::from_raw_fd(listener), lock: File::from_raw_fd(lock) } }
+    }
+}
+
 /// Take the start-up lock next to the socket (`<socket>.lock`), without waiting.
 fn lock_socket(path: &Path) -> Result<File> {
     let mut name = path.as_os_str().to_owned();
@@ -233,7 +251,8 @@ struct Connection {
 pub struct IpcServer {
     path: PathBuf,
     stop: Arc<AtomicBool>,
-    accept: Option<JoinHandle<()>>,
+    /// Gives the listener back when it ends.
+    accept: Option<JoinHandle<UnixListener>>,
     connections: Arc<Mutex<Vec<Connection>>>,
     bus: EventBus,
     /// Held until the socket is removed.
@@ -270,21 +289,22 @@ impl IpcServer {
         let listener = socket.listener;
         let accept = std::thread::Builder::new()
             .name("ipc-accept".into())
-            .spawn(move || accept_loop(&listener, &shared))
+            .spawn(move || {
+                accept_loop(&listener, &shared);
+                listener
+            })
             .context("cannot start IPC thread")?;
         tracing::info!("listening on {}", path.display());
         Ok(Self { path, stop, accept: Some(accept), connections, bus, lock: Some(socket.lock) })
     }
 
-    /// Stop accepting, let connections flush, remove the socket.
-    pub fn shutdown(&mut self) {
-        let Some(accept) = self.accept.take() else {
-            return;
-        };
+    /// Stop accepting and let connections flush; returns the listener.
+    fn stop_serving(&mut self) -> Option<UnixListener> {
+        let accept = self.accept.take()?;
         self.stop.store(true, Ordering::SeqCst);
         // Wake the blocking accept() with a throwaway connection.
         let _ = UnixStream::connect(&self.path);
-        let _ = accept.join();
+        let listener = accept.join().ok();
         // Readers see end-of-stream; writers flush what is queued and exit.
         self.bus.close();
         let conns = std::mem::take(&mut *self.connections.lock().unwrap_or_else(|p| p.into_inner()));
@@ -293,6 +313,23 @@ impl IpcServer {
         }
         for c in conns {
             let _ = c.thread.join();
+        }
+        listener
+    }
+
+    /// Stop serving but keep the socket and its lock, for the next image of
+    /// this process (an in-place restart): clients that connect meanwhile
+    /// wait in the listen backlog instead of finding no daemon.
+    pub fn hand_over(&mut self) -> Option<(OwnedFd, OwnedFd)> {
+        let listener = self.stop_serving()?;
+        let lock = self.lock.take()?;
+        Some((OwnedFd::from(listener), OwnedFd::from(lock)))
+    }
+
+    /// Stop accepting, let connections flush, remove the socket.
+    pub fn shutdown(&mut self) {
+        if self.stop_serving().is_none() {
+            return;
         }
         match std::fs::remove_file(&self.path) {
             Ok(()) => tracing::debug!("removed {}", self.path.display()),

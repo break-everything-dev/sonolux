@@ -20,7 +20,7 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::config::{InstanceConfig, Mode};
+use crate::config::{GpuMode, InstanceConfig, Mode};
 use crate::output::OutputInfo;
 use crate::preset::{Category, Cost, ParamSpec, ParamValue};
 
@@ -32,6 +32,10 @@ pub const MAX_MESSAGE_BYTES: usize = 1 << 20;
 /// 10 s limit for the main loop, so a slow daemon answers with an error
 /// message instead of the client giving up first.
 pub const CLIENT_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The error message of a request that reached the daemon as its main loop
+/// ended (it quits or restarts in place); the request was not carried out.
+pub const SHUTTING_DOWN: &str = "the daemon is shutting down";
 
 /// IPC failures.
 #[derive(Debug, thiserror::Error)]
@@ -310,6 +314,10 @@ pub struct InstanceStatus {
     /// Desktop mode: where it sits on its output(s). Absent from older daemons.
     #[serde(default)]
     pub anchor: Option<crate::config::Anchor>,
+    /// Why it shows nothing (its surfaces could not draw), if so. Absent
+    /// from older daemons.
+    #[serde(default)]
+    pub problem: Option<String>,
 }
 
 /// Audio capture state.
@@ -348,8 +356,29 @@ pub struct StatusInfo {
     pub platform: String,
     /// Detected compositor / window manager.
     pub compositor: String,
+    /// How the visualizer draws. Absent from older and headless daemons.
+    #[serde(default)]
+    pub graphics: Option<Box<GraphicsStatus>>,
     /// Instances.
     pub instances: Vec<InstanceStatus>,
+}
+
+/// How the visualizer draws (`render.gpu` and what came of it).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GraphicsStatus {
+    /// The mode asked for (`render.gpu` or `--gpu`).
+    pub requested: GpuMode,
+    /// The mode this process runs in: `auto` (the compositor's GPU) or
+    /// `software`. Differs from `requested` after a fall-back.
+    pub active: GpuMode,
+    /// The OpenGL renderer the driver reports (`GL_RENDERER`); absent
+    /// until a surface has been created.
+    pub renderer: Option<String>,
+    /// Whether that renderer runs on the CPU.
+    pub software: bool,
+    /// What went wrong with the GPU (why the visualizer fell back to
+    /// software rendering), or why it cannot draw at all.
+    pub problem: Option<String>,
 }
 
 /// Reply to a [`Request`].
@@ -664,11 +693,13 @@ pub fn is_trusted_uid(uid: u32) -> bool {
 /// listens to events, use [`Client::subscribe`].
 #[derive(Debug)]
 pub struct Client {
+    path: std::path::PathBuf,
     reader: LineReader<BufReader<UnixStream>>,
     writer: Arc<UnixStream>,
     next_id: u64,
     timeout: Option<Duration>,
     pending: VecDeque<Event>,
+    subscribed: bool,
 }
 
 impl Client {
@@ -687,11 +718,13 @@ impl Client {
         }
         stream.set_read_timeout(Some(CLIENT_TIMEOUT))?;
         Ok(Self {
+            path: path.to_owned(),
             reader: LineReader::new(BufReader::new(stream.try_clone()?)),
             writer: Arc::new(stream),
             next_id: 1,
             timeout: Some(CLIENT_TIMEOUT),
             pending: VecDeque::new(),
+            subscribed: false,
         })
     }
 
@@ -712,7 +745,35 @@ impl Client {
 
     /// Send a request and wait for its response. A [`Response::Error`] is
     /// turned into [`IpcError::Remote`].
+    ///
+    /// A daemon that restarts in place keeps its socket, so a request that
+    /// meets the old process on its way out (the connection closes without
+    /// an answer, or the answer is [`SHUTTING_DOWN`]) was not carried out:
+    /// it is sent once more on a new connection, which the new process
+    /// answers. A daemon that really quit has closed its socket: then the
+    /// original error stands.
     pub fn request(&mut self, request: Request) -> Result<Response, IpcError> {
+        let first = self.request_once(request.clone());
+        let retry = match &first {
+            Err(IpcError::Closed) => true,
+            Err(IpcError::Remote { kind: ErrorKind::Internal, message }) => message == SHUTTING_DOWN,
+            _ => false,
+        };
+        if !retry || self.subscribed || matches!(request, Request::Subscribe { .. }) {
+            return first;
+        }
+        match Self::connect(&self.path) {
+            Ok(fresh) => {
+                let timeout = self.timeout;
+                *self = fresh;
+                self.timeout = timeout;
+                self.request_once(request)
+            }
+            Err(_) => first,
+        }
+    }
+
+    fn request_once(&mut self, request: Request) -> Result<Response, IpcError> {
         let id = self.next_id;
         self.next_id += 1;
         write_message(&mut &*self.writer, &ClientMessage { v: PROTOCOL_VERSION, id, request })?;
@@ -750,6 +811,7 @@ impl Client {
     /// levels if `levels`) and return the stream once the daemon agreed.
     pub fn subscribe(mut self, levels: bool) -> Result<EventStream, IpcError> {
         self.request(Request::Subscribe { levels })?;
+        self.subscribed = true;
         let shutdown = ShutdownHandle(self.writer.clone());
         Ok(EventStream { client: self, shutdown })
     }
@@ -910,6 +972,44 @@ mod tests {
         });
         let mut client = Client::connect(&path).unwrap();
         assert_eq!(client.request(Request::Ping).unwrap(), Response::Pong { version: "x".into() });
+        server.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_request_follows_a_daemon_that_restarts_in_place() {
+        let dir = std::env::temp_dir().join(format!("sonolux-ipc-restart-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s.sock");
+        let _ = std::fs::remove_file(&path);
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let answer = |stream: &UnixStream, response: Option<Response>| {
+            let msg: ClientMessage = read_message(&mut BufReader::new(stream)).unwrap().unwrap();
+            if let Some(r) = response {
+                write_message(&mut &*stream, &ServerMessage::response(msg.id, r)).unwrap();
+            }
+        };
+        let server = std::thread::spawn(move || {
+            let refused = Response::Error { kind: ErrorKind::Internal, message: SHUTTING_DOWN.into() };
+            // First request: the old process refuses it on its way out; the
+            // new one, on the same socket, answers the retry.
+            answer(&listener.accept().unwrap().0, Some(refused));
+            answer(&listener.accept().unwrap().0, Some(Response::Ok));
+            // Second: the connection closes without an answer, then the retry.
+            answer(&listener.accept().unwrap().0, None);
+            answer(&listener.accept().unwrap().0, Some(Response::Ok));
+            // Third: a daemon that really quits closes its socket first.
+            let (last, _) = listener.accept().unwrap();
+            drop(listener);
+            answer(&last, None);
+        });
+        for _ in 0..2 {
+            let mut client = Client::connect(&path).unwrap();
+            assert_eq!(client.request(Request::Next { instance: None }).unwrap(), Response::Ok);
+        }
+        let mut client = Client::connect(&path).unwrap();
+        let err = client.request(Request::Next { instance: None }).unwrap_err();
+        assert!(matches!(err, IpcError::Closed), "{err:?}");
         server.join().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }

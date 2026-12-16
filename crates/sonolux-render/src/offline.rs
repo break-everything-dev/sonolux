@@ -354,6 +354,16 @@ impl OfflineRenderer {
     pub fn gl(&self) -> &Arc<glow::Context> {
         &self.gl
     }
+
+    /// The driver's `GL_RENDERER` and `GL_VERSION` strings.
+    pub fn renderer_info(&self) -> Result<(String, String), RenderError> {
+        self.make_current()?;
+        // SAFETY: the context is current on this thread; these queries only
+        // read driver strings.
+        Ok(unsafe {
+            (self.gl.get_parameter_string(glow::RENDERER), self.gl.get_parameter_string(glow::VERSION))
+        })
+    }
 }
 
 impl Drop for OfflineRenderer {

@@ -33,6 +33,9 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
             Ok(()) => tracing::debug!("{id}: created {label}"),
             Err(e) => {
                 tracing::error!("cannot create surface {label}: {e}");
+                if let PlatformError::Gl(error) = &e {
+                    self.handler.surface_failed(id, error);
+                }
                 self.handler.surface_closed(id);
             }
         }

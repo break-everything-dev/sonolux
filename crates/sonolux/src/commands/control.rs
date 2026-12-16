@@ -5,10 +5,10 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
-use sonolux_core::config::{Anchor, Config, InstanceConfig, Mode};
+use sonolux_core::config::{Anchor, Config, GpuMode, InstanceConfig, Mode};
 use sonolux_core::ipc::{
-    AudioState, Client, ErrorKind, Event, InstanceStatus, IpcError, PaletteInfo, PresetInfo, Request,
-    Response, StatusInfo,
+    AudioState, Client, ErrorKind, Event, GraphicsStatus, InstanceStatus, IpcError, PaletteInfo, PresetInfo,
+    Request, Response, StatusInfo,
 };
 use sonolux_core::output::OutputInfo;
 use sonolux_core::palette::Rgb;
@@ -277,13 +277,38 @@ pub fn format_status(st: &StatusInfo) -> String {
         st.platform,
         st.compositor,
     );
+    if let Some(g) = &st.graphics {
+        out.push_str(&format!("Graphics  {}\n", format_graphics(g)));
+        if let Some(problem) = &g.problem {
+            out.push_str(&format!("          {problem}\n"));
+        }
+    }
     if st.instances.is_empty() {
         out.push_str("\nNo visualizer is running. Try `sonolux start desktop` or `sonolux fullscreen`.\n");
     } else {
         out.push('\n');
         out.push_str(&instances_table(&st.instances).render());
+        for i in &st.instances {
+            if let Some(problem) = &i.problem {
+                out.push_str(&format!("{}: {problem}\n", i.name));
+            }
+        }
     }
     out
+}
+
+/// "GPU · <renderer>", "software (render.gpu) · <renderer>"...
+fn format_graphics(g: &GraphicsStatus) -> String {
+    let how = match (g.software, g.requested, g.active) {
+        (false, _, _) => "GPU".to_owned(),
+        (true, GpuMode::Software, _) => "software (render.gpu = software)".to_owned(),
+        (true, GpuMode::Auto, GpuMode::Software) => "software (fallback)".to_owned(),
+        (true, GpuMode::Auto, GpuMode::Auto) => "software (no GPU in use)".to_owned(),
+    };
+    match &g.renderer {
+        Some(r) => format!("{how} \u{b7} {r}"),
+        None => how,
+    }
 }
 
 fn mode_name(mode: Mode) -> &'static str {
@@ -297,7 +322,9 @@ fn mode_name(mode: Mode) -> &'static str {
 fn instances_table(instances: &[InstanceStatus]) -> Table {
     let mut t = Table::new(["INSTANCE", "MODE", "OUTPUTS", "PRESET", "PALETTE", "STATE", "FPS", "OPACITY"]);
     for i in instances {
-        let state = if i.paused {
+        let state = if i.problem.is_some() && i.outputs.is_empty() {
+            "no output"
+        } else if i.paused {
             "paused"
         } else if i.idle {
             "idle"
@@ -612,19 +639,31 @@ pub fn ping(global: &GlobalArgs) -> Result<()> {
 
 /// `sonolux subscribe`.
 pub fn subscribe(global: &GlobalArgs, args: &SubscribeArgs) -> Result<()> {
-    let client = connect(global)?;
-    let mut events = client.subscribe(args.levels).map_err(|e| match e {
-        IpcError::Remote { kind, message } => {
-            anyhow::Error::from(RemoteError { kind, message: printable(&message) })
-        }
-        other => anyhow!(other),
-    })?;
+    let open = || -> Result<_> {
+        connect(global)?.subscribe(args.levels).map_err(|e| match e {
+            IpcError::Remote { kind, message } => {
+                anyhow::Error::from(RemoteError { kind, message: printable(&message) })
+            }
+            other => anyhow!(other),
+        })
+    };
+    let mut events = open()?;
     let timeout = args.timeout.filter(|t| *t > 0.0).and_then(|t| Duration::try_from_secs_f64(t).ok());
     let mut seen = 0usize;
     while args.count.is_none_or(|c| seen < c) {
         let event = match events.next(timeout) {
             Ok(e) => sanitize(e),
-            Err(IpcError::Timeout | IpcError::Closed) => break,
+            // The daemon closed the stream without saying it is shutting
+            // down: it is restarting in place (graphics mode change, GPU
+            // recovery). Follow it to the new process.
+            Err(IpcError::Closed) => match reconnect(&open) {
+                Some(next) => {
+                    events = next;
+                    continue;
+                }
+                None => break,
+            },
+            Err(IpcError::Timeout) => break,
             Err(e) => return Err(e.into()),
         };
         if let Some(name) = &args.target.instance {
@@ -643,6 +682,19 @@ pub fn subscribe(global: &GlobalArgs, args: &SubscribeArgs) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Try `open` for a few seconds (a daemon restarting in place answers again
+/// within about a second).
+fn reconnect<T>(open: &impl Fn() -> Result<T>) -> Option<T> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while std::time::Instant::now() < deadline {
+        if let Ok(stream) = open() {
+            return Some(stream);
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    None
 }
 
 fn event_instance(event: &Event) -> Option<&str> {
@@ -703,6 +755,7 @@ mod tests {
             audio_state: AudioState::Playing,
             platform: "x11".into(),
             compositor: "KWin".into(),
+            graphics: None,
             instances: vec![InstanceStatus {
                 name: "desktop".into(),
                 mode: Mode::Desktop,
@@ -716,12 +769,38 @@ mod tests {
                 opacity: 1.0,
                 allow_opaque_presets: false,
                 anchor: None,
+                problem: None,
             }],
         };
         let text = format_status(&st);
         assert!(text.contains("up 1h 02m"), "{text}");
         assert!(text.contains("pulse \u{b7} speakers.monitor \u{b7} playing"));
         assert!(text.contains("desktop") && text.contains("idle") && text.contains("DP-1"));
+        assert!(!text.contains("Graphics"), "{text}");
+
+        // After a fall-back: say so, and show an instance that cannot draw.
+        let mut st = st;
+        st.graphics = Some(Box::new(GraphicsStatus {
+            requested: GpuMode::Auto,
+            active: GpuMode::Software,
+            renderer: Some("llvmpipe (LLVM 19.1.7, 256 bits)".into()),
+            software: true,
+            problem: Some("the GPU failed (no driver); drawing on the CPU until it works again".into()),
+        }));
+        st.instances[0].outputs.clear();
+        st.instances[0].problem = Some("cannot create a renderer".into());
+        let text = format_status(&st);
+        assert!(text.contains("Graphics  software (fallback) \u{b7} llvmpipe"), "{text}");
+        assert!(text.contains("drawing on the CPU until it works again"), "{text}");
+        assert!(text.contains("no output") && text.contains("desktop: cannot create a renderer"), "{text}");
+        let gpu = GraphicsStatus {
+            requested: GpuMode::Auto,
+            active: GpuMode::Auto,
+            renderer: Some("AMD Radeon".into()),
+            software: false,
+            problem: None,
+        };
+        assert_eq!(format_graphics(&gpu), "GPU \u{b7} AMD Radeon");
     }
 
     #[test]
@@ -749,6 +828,7 @@ mod tests {
             opacity: 1.0,
             allow_opaque_presets: false,
             anchor: None,
+            problem: None,
         };
         let clean = sanitize(Response::Instances(vec![st]));
         let Response::Instances(clean_list) = &clean else { unreachable!() };
@@ -773,6 +853,7 @@ mod tests {
             opacity: 1.0,
             allow_opaque_presets: false,
             anchor: None,
+            problem: None,
         }
     }
 

@@ -221,7 +221,9 @@ impl SonoluxApp {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(&inst.name).font(font::title()).color(tokens.text));
-                        let (color, text) = if inst.paused {
+                        let (color, text) = if inst.problem.is_some() && inst.outputs.is_empty() {
+                            (tokens.bad, "No output")
+                        } else if inst.paused {
                             (tokens.warn, "Paused")
                         } else if inst.idle {
                             (tokens.text_dim, "Resting")

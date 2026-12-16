@@ -12,16 +12,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sonolux_core::audio::AudioFrame;
-use sonolux_core::config::{AudioBackendKind, Config, InstanceConfig, Mode, RenderConfig};
+use sonolux_core::config::{AudioBackendKind, Config, GpuMode, InstanceConfig, Mode, RenderConfig};
 use sonolux_core::ipc::{
-    AudioState, ErrorKind, Event, InstanceStatus, PaletteInfo, PresetInfo, Request, Response, StatusInfo,
+    AudioState, ErrorKind, Event, GraphicsStatus, InstanceStatus, PaletteInfo, PresetInfo, Request, Response,
+    StatusInfo,
 };
 use sonolux_core::output::OutputInfo;
 use sonolux_core::palette::{PaletteChoice, Rgb};
 use sonolux_core::preset::{ParamValue, PresetLibrary};
 
 use super::events::EventBus;
-use super::instance::{Instance, TransitionKind, OSD_SECS};
+use super::instance::{Instance, InstanceSnapshot, TransitionKind, OSD_SECS};
 use super::ipc_server::error;
 
 /// Interval between audio level events for subscribers (~15 Hz).
@@ -88,6 +89,8 @@ pub struct ConfigOverrides {
     pub audio_backend: Option<AudioBackendKind>,
     /// `--audio-file`.
     pub audio_file: Option<PathBuf>,
+    /// `--gpu`.
+    pub gpu: Option<GpuMode>,
 }
 
 impl ConfigOverrides {
@@ -99,6 +102,9 @@ impl ConfigOverrides {
         }
         if let Some(b) = self.audio_backend {
             cfg.audio.backend = b;
+        }
+        if let Some(gpu) = self.gpu {
+            cfg.render.gpu = gpu;
         }
     }
 }
@@ -173,6 +179,8 @@ pub struct AppState {
     started: Instant,
     /// Audio engine status (updated by the audio glue).
     pub audio: AudioReport,
+    /// How the visualizer draws (updated by the platform glue; `None` headless).
+    pub graphics: Option<GraphicsStatus>,
     sensitivity: f32,
     sensitivity_serial: u64,
     last_levels: Option<Instant>,
@@ -200,6 +208,7 @@ impl AppState {
             bus,
             started: Instant::now(),
             audio: AudioReport::default(),
+            graphics: None,
             sensitivity_serial: 0,
             last_levels: None,
             seed,
@@ -324,6 +333,37 @@ impl AppState {
             let name = cfg.name.clone();
             if let Err(e) = self.start_instance(cfg, Origin::Config, host) {
                 tracing::error!("cannot start instance {name:?}: {}", e.message);
+            }
+        }
+    }
+
+    /// What an in-place restart needs: the running instances (in start
+    /// order) and the configured ones the user stopped.
+    pub fn snapshot(&self) -> (Vec<InstanceSnapshot>, Vec<String>) {
+        let instances = self.instances.iter().map(|(i, o)| i.snapshot(*o == Origin::Config)).collect();
+        (instances, self.stopped_by_user.iter().cloned().collect())
+    }
+
+    /// Start the instances of a [`Self::snapshot`] taken before a restart,
+    /// as they were. Failures are logged.
+    pub fn restore(
+        &mut self,
+        instances: &[InstanceSnapshot],
+        stopped_by_user: &[String],
+        host: &mut dyn Host,
+    ) {
+        self.stopped_by_user.extend(stopped_by_user.iter().cloned());
+        for snap in instances {
+            let origin = if self.opts.daemon && snap.from_config { Origin::Config } else { Origin::AdHoc };
+            let name = snap.cfg.name.clone();
+            if let Err(e) = self.start_instance(snap.cfg.clone(), origin, host) {
+                tracing::error!("cannot bring back instance {name:?}: {}", e.message);
+                continue;
+            }
+            if let Some(idx) = self.index_of(&name) {
+                self.instances[idx].0.restore(snap, &self.config, &self.library);
+                let preset = self.instances[idx].0.preset().to_owned();
+                self.bus.publish(Event::PresetChanged { instance: name, preset });
             }
         }
     }
@@ -961,6 +1001,7 @@ impl AppState {
             audio_state: self.audio.state.clone(),
             platform: self.opts.platform.clone(),
             compositor: self.opts.compositor.clone(),
+            graphics: self.graphics.clone().map(Box::new),
             instances: self.instance_statuses(),
         }
     }
@@ -1104,6 +1145,38 @@ pub(crate) mod tests {
 
     fn preset_of(state: &AppState, name: &str) -> String {
         state.instance(name).unwrap().preset().to_owned()
+    }
+
+    #[test]
+    fn a_restart_brings_instances_back_as_they_were() {
+        let (mut state, mut host) = daemon();
+        let window = InstanceConfig { name: "win".into(), mode: Mode::Window, ..InstanceConfig::default() };
+        state.start(window, &mut host).unwrap();
+        let desktop = || Some("desktop".to_owned());
+        for request in [
+            Request::SetPreset { instance: desktop(), preset: "wave".into() },
+            Request::SetParam { instance: desktop(), name: "speed".into(), value: ParamValue::Float(1.5) },
+            Request::SetPalette { instance: desktop(), palette: "fire".into() },
+            Request::SetOpacity { instance: desktop(), opacity: 0.4 },
+            Request::Pause { instance: Some("win".into()) },
+        ] {
+            assert_eq!(state.handle(request, &mut host), Response::Ok);
+        }
+        let (snapshots, stopped) = state.snapshot();
+
+        // A fresh process, as after the restart.
+        let mut host = FakeHost::default();
+        let mut fresh = state_with(config(), true);
+        fresh.restore(&snapshots, &stopped, &mut host);
+        assert_eq!(host.opened, vec!["desktop", "win"]);
+        let d = fresh.instance("desktop").unwrap();
+        assert_eq!((d.preset(), d.palette(), d.opacity), ("wave", "fire", 0.4));
+        assert_eq!(d.param_overrides().get("speed"), Some(&ParamValue::Float(1.5)));
+        assert!(!d.paused);
+        assert!(fresh.instance("win").unwrap().paused);
+        // The desktop layer is still the configured one, the window ad hoc.
+        let (again, _) = fresh.snapshot();
+        assert!(again[0].from_config && !again[1].from_config);
     }
 
     #[test]

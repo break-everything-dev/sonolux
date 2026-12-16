@@ -17,6 +17,7 @@ mod worker;
 use anyhow::Context as _;
 use clap::Parser;
 use eframe::egui;
+use sonolux_core::config::GpuMode;
 
 use crate::app::{Options, Page, SonoluxApp};
 use crate::theme::Appearance;
@@ -52,6 +53,15 @@ fn parse_appearance(s: &str) -> Result<Appearance, String> {
     }
 }
 
+/// `SONOLUX_GPU`, else `render.gpu` from the config file.
+fn gpu_mode() -> GpuMode {
+    if let Some(mode) = std::env::var("SONOLUX_GPU").ok().and_then(|v| v.parse().ok()) {
+        return mode;
+    }
+    let path = sonolux_core::paths::config_file();
+    sonolux_core::config::Config::load(&path).map(|c| c.render.gpu).unwrap_or_default()
+}
+
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -63,6 +73,12 @@ fn main() -> anyhow::Result<()> {
         .with_writer(std::io::stderr)
         .init();
     let cli = Cli::parse();
+    // Before any thread exists (and before OpenGL loads): the panel draws
+    // where the visualizer would (`render.gpu`, or `SONOLUX_GPU` from
+    // `sonolux --gpu ... gui`).
+    if gpu_mode() == GpuMode::Software {
+        sonolux_core::graphics::use_software_rendering();
+    }
     let options = Options { page: cli.page, appearance: cli.theme, socket: cli.socket };
 
     let mut viewport = egui::ViewportBuilder::default()

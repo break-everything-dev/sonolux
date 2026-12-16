@@ -188,7 +188,32 @@ impl SonoluxApp {
         };
         app.detect_theme(&ctx);
         app.apply_theme(&ctx);
+        app.check_software_rendering(cc);
         Ok(app)
+    }
+
+    /// With `render.gpu = "software"` this window should draw on the CPU.
+    /// If the driver put it on a GPU anyway (no Mesa CPU renderer), say so
+    /// rather than quietly ignore the setting.
+    fn check_software_rendering(&mut self, cc: &eframe::CreationContext<'_>) {
+        use eframe::glow::HasContext;
+        if !sonolux_core::graphics::software_rendering_requested() {
+            return;
+        }
+        let Some(gl) = &cc.gl else { return };
+        // SAFETY: eframe's GL context is current while the app is created;
+        // this only reads a string.
+        let renderer = unsafe { gl.get_parameter_string(eframe::glow::RENDERER) };
+        if !sonolux_core::graphics::is_software_renderer(&renderer) {
+            tracing::warn!("software rendering was asked for, but this window draws on {renderer}");
+            self.toast(
+                format!(
+                    "Software rendering isn't available, so this window uses the graphics card \
+                     ({renderer}). Install Mesa (llvmpipe) to keep it off."
+                ),
+                ToastKind::Error,
+            );
+        }
     }
 
     /// The appearance in effect (command-line override, else saved preference).

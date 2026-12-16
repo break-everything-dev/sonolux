@@ -73,7 +73,9 @@ pub fn outputs_label(outputs: &[String]) -> String {
 
 /// One-line state of an instance.
 pub fn instance_state(i: &InstanceStatus) -> String {
-    if i.paused {
+    if let (Some(problem), true) = (&i.problem, i.outputs.is_empty()) {
+        format!("Cannot draw: {problem}")
+    } else if i.paused {
         "Paused".to_owned()
     } else if i.idle {
         "Resting until sound returns".to_owned()

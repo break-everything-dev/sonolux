@@ -221,6 +221,11 @@ impl AppState {
         matches!(self.connection, Connection::Connected { .. })
     }
 
+    /// How the visualizer draws, when the daemon reports it.
+    pub fn graphics(&self) -> Option<&sonolux_core::ipc::GraphicsStatus> {
+        self.status.as_ref()?.graphics.as_deref()
+    }
+
     /// Running instances.
     pub fn instances(&self) -> &[InstanceStatus] {
         self.status.as_ref().map_or(&[], |s| &s.instances)
@@ -296,6 +301,7 @@ mod tests {
             opacity: 1.0,
             allow_opaque_presets: false,
             anchor: None,
+            problem: None,
         }
     }
 
@@ -309,6 +315,7 @@ mod tests {
             audio_state: AudioState::Playing,
             platform: "x11".into(),
             compositor: "kwin".into(),
+            graphics: None,
             instances,
         }
     }

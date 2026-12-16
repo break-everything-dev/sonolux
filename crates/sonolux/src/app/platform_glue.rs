@@ -5,16 +5,21 @@
 //! draw (preset, parameters, palette, settings) by comparing change counters.
 //! Audio is analysed at most once per frame interval and shared by every
 //! surface.
+//!
+//! It also watches the graphics: a GPU that cannot draw makes the process
+//! restart itself in software mode, a lost context (GPU reset) makes it
+//! restart on a clean driver, and a GPU that works again brings it back
+//! (see [`crate::graphics`]).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
-use sonolux_core::config::{Config, InstanceConfig, Mode, RenderConfig};
-use sonolux_core::ipc::{ErrorKind, Request, Response};
+use sonolux_core::config::{Config, GpuMode, InstanceConfig, Mode, RenderConfig};
+use sonolux_core::ipc::{ErrorKind, GraphicsStatus, Request, Response};
 use sonolux_core::output::OutputInfo;
 use sonolux_core::palette::Rgb;
 use sonolux_platform::{
@@ -27,11 +32,15 @@ use super::audio::AudioInput;
 use super::events::EventBus;
 use super::instance::{Serials, TransitionKind};
 use super::ipc_server::error;
+use super::restart::Handoff;
 use super::state::{load_library, AppState, Host, HostError, KeyAction, StateOptions};
 use super::{
-    handle_event, palette_selector, signals, user_preset_dirs, watch, AppEvent, EventSink, LaunchOptions,
+    handle_event, palette_selector, signals, user_preset_dirs, watch, AppEvent, Ended, EventSink,
+    LaunchOptions,
 };
 use crate::accent;
+use crate::commands::{ExitError, EXIT_NO_GRAPHICS};
+use crate::graphics::{self, GraphicsState, ProbeTarget, Prober, LOSS_WINDOW_SECS, MAX_LOSSES};
 
 /// The windowing side of [`AppState`]: creates and destroys surfaces.
 #[derive(Debug, Default)]
@@ -185,13 +194,74 @@ struct Glue {
     min_analysis_interval: f32,
     audio_config_serial: u64,
     sensitivity_serial: u64,
-    /// Why the requested instance could not start (`sonolux run`).
-    start_error: Rc<RefCell<Option<String>>>,
+    /// Why the requested instance could not start or show (`sonolux run`).
+    start_error: Rc<RefCell<Option<anyhow::Error>>>,
+    /// Set when the loop should end with an in-place restart.
+    ended: Rc<RefCell<Option<Handoff>>>,
+    /// Graphics mode and GPU trouble.
+    gfx: Gfx,
+    /// Surfaces whose GL setup failed: their closing does not end their
+    /// instance (it stays, showing its problem in `status`).
+    failed_surfaces: HashSet<SurfaceId>,
     /// `set` requests waiting until the renderers tried the new preset.
     pending: Vec<PendingSwitch>,
     /// Per instance: the last preset serial a renderer applied, and the
     /// error if loading that preset failed.
     applied_presets: HashMap<String, (u64, Option<String>)>,
+}
+
+/// The graphics side of the visualizer: which mode it runs in, what the
+/// driver reports, and the GPU's trouble so far.
+#[derive(Debug, Default)]
+struct Gfx {
+    /// `render.gpu` (or `--gpu`) as currently configured.
+    requested: GpuMode,
+    /// Mode of this process and GPU history (kept across restarts).
+    state: GraphicsState,
+    /// `GL_RENDERER` of the first surface.
+    renderer: Option<String>,
+    /// A surface got a working renderer in this process.
+    drawn: bool,
+    /// Nothing can draw, not even in software mode.
+    fatal: Option<String>,
+    /// Background check for a GPU that works again.
+    prober: Option<Prober>,
+    /// An in-place restart is on its way.
+    restarting: bool,
+    /// Last housekeeping pass.
+    last_check: Option<Instant>,
+    /// Since when the GPU has been drawing (failed returns are forgotten
+    /// once it has kept going for a while).
+    gpu_since: Option<Instant>,
+    /// The platform backend in use (probes connect the same way).
+    backend: Option<BackendChoice>,
+}
+
+impl Gfx {
+    /// Whether this process renders on the CPU.
+    fn software(&self) -> bool {
+        self.state.active == GpuMode::Software
+            || self.renderer.as_deref().is_some_and(|r| graphics::renderer_is_software(r, self.state.active))
+    }
+
+    fn status(&self) -> GraphicsStatus {
+        let software = self.software();
+        let problem = match (&self.fatal, &self.state.gpu_problem) {
+            (Some(fatal), _) => Some(format!("cannot draw: {fatal}")),
+            (None, Some(gpu)) if software => {
+                Some(format!("the GPU failed ({gpu}); drawing on the CPU until it works again"))
+            }
+            (None, Some(gpu)) => Some(format!("recovering from a GPU problem ({gpu})")),
+            (None, None) => None,
+        };
+        GraphicsStatus {
+            requested: self.requested,
+            active: self.state.active,
+            renderer: self.renderer.clone(),
+            software,
+            problem,
+        }
+    }
 }
 
 /// How long a `set` reply waits for a renderer to try the new preset (it
@@ -428,13 +498,232 @@ impl Glue {
     }
 
     fn start_instances(&mut self) {
-        if let Some(inst) = self.opts.instance.clone() {
+        let handoff = self.opts.graphics.handoff.take();
+        if let Some(Handoff { instances: Some(instances), stopped_by_user, .. }) = handoff {
+            self.state.restore(&instances, &stopped_by_user, &mut self.host);
+            if !self.state.is_daemon() && self.state.instances().next().is_none() {
+                self.host.quit();
+            }
+        } else if let Some(inst) = self.opts.instance.clone() {
             if let Err(e) = self.state.start(inst, &mut self.host) {
-                *self.start_error.borrow_mut() = Some(e.message);
+                *self.start_error.borrow_mut() = Some(anyhow!(e.message));
                 self.host.quit();
             }
         } else if self.opts.daemon {
             self.state.start_configured(&mut self.host);
+        }
+    }
+
+    // ----- graphics -------------------------------------------------------------
+
+    fn publish_graphics(&mut self) {
+        self.state.graphics = Some(self.gfx.status());
+    }
+
+    /// A surface of `instance` got a working renderer on `renderer`.
+    fn note_renderer(&mut self, instance: &str, renderer: String, software: bool) {
+        if let Some(inst) = self.state.instance_mut(instance) {
+            inst.problem = None;
+        }
+        self.gfx.drawn = true;
+        self.gfx.fatal = None;
+        if self.gfx.renderer.as_deref() != Some(renderer.as_str()) {
+            let how = if software { "software rendering" } else { "the GPU" };
+            tracing::info!("drawing with {renderer} ({how}, render.gpu = {})", self.gfx.requested);
+            self.gfx.renderer = Some(renderer);
+        }
+        if !software {
+            self.gfx.gpu_since.get_or_insert_with(Instant::now);
+        }
+        let state = &mut self.gfx.state;
+        if state.gpu_problem.is_some() && !software {
+            // `failed_returns` stays until the GPU has kept drawing for a
+            // while (see `housekeeping`): a GPU that resets every few
+            // minutes must not be trusted again at once.
+            tracing::info!("the GPU works again");
+            state.gpu_problem = None;
+        } else if state.returning && software {
+            // Tried the GPU again, but the driver still only renders on the CPU.
+            state.failed_returns += 1;
+        }
+        state.returning = false;
+        self.update_prober();
+        self.publish_graphics();
+    }
+
+    /// End the loop and start again in place with `graphics` (and the
+    /// instances as they are now).
+    fn restart(&mut self, graphics: GraphicsState, why: &str) {
+        // A quit (signal, `sonolux quit`) wins over a restart.
+        if self.gfx.restarting || self.state.quit_requested() {
+            return;
+        }
+        self.gfx.restarting = true;
+        tracing::warn!("{why}");
+        let (instances, stopped_by_user) = self.state.snapshot();
+        *self.ended.borrow_mut() = Some(Handoff { graphics, instances: Some(instances), stopped_by_user });
+        self.gfx.prober = None;
+        self.host.quit();
+    }
+
+    /// A surface of `instance` cannot draw: `error` says why.
+    fn graphics_failed(&mut self, instance: Option<String>, error: &str) {
+        let error = error.strip_prefix("OpenGL: ").unwrap_or(error).to_owned();
+        tracing::error!("{}: cannot draw: {error}", instance.as_deref().unwrap_or("visualizer"));
+        if let Some(inst) = instance.as_deref().and_then(|n| self.state.instance_mut(n)) {
+            inst.problem = Some(error.clone());
+        }
+        if self.gfx.state.active == GpuMode::Auto && !self.gfx.drawn {
+            // The GPU path does not work at all: draw on the CPU instead.
+            let mut next = self.gfx.state.clone();
+            next.active = GpuMode::Software;
+            if next.returning {
+                next.failed_returns += 1;
+            }
+            next.returning = false;
+            next.gpu_problem = Some(error);
+            self.restart(next, "the GPU cannot draw; switching to software rendering");
+            return;
+        }
+        // Other surfaces may still draw (another monitor): then this is that
+        // surface's problem, not the visualizer's.
+        let drawing = !self.surfaces.is_empty();
+        if self.gfx.state.active == GpuMode::Software && !drawing {
+            // Nothing left to fall back to.
+            self.gfx.fatal = Some(error.clone());
+        }
+        if !self.state.is_daemon() && !drawing {
+            self.fail_run(&error);
+        }
+        self.update_prober();
+        self.publish_graphics();
+    }
+
+    /// `sonolux run` cannot show anything: quit with exit status 7.
+    fn fail_run(&mut self, error: &str) {
+        if self.gfx.restarting || self.start_error.borrow().is_some() {
+            return;
+        }
+        *self.start_error.borrow_mut() =
+            Some(ExitError::new(EXIT_NO_GRAPHICS, format!("cannot show the visualizer: {error}")).into());
+        self.host.quit();
+    }
+
+    /// A surface's context was lost (GPU reset): start again on a clean
+    /// driver, or on the CPU when the GPU keeps failing.
+    fn context_lost(&mut self, reason: &str) {
+        let count = self.gfx.state.record_loss();
+        let mut next = self.gfx.state.clone();
+        if next.active == GpuMode::Software && count >= MAX_LOSSES {
+            let fatal = format!("the graphics context was lost {count} times in 10 minutes ({reason})");
+            tracing::error!("{fatal}; giving up");
+            if !self.state.is_daemon() {
+                self.fail_run(&fatal);
+            }
+            self.gfx.fatal = Some(fatal);
+            self.publish_graphics();
+            return;
+        }
+        if next.active == GpuMode::Auto && count >= MAX_LOSSES {
+            next.active = GpuMode::Software;
+            next.returning = false;
+            // Wait longer before trusting this GPU again.
+            next.failed_returns += 1;
+            next.gpu_problem = Some(format!("the GPU was reset {count} times in 10 minutes ({reason})"));
+            self.restart(next, "the GPU keeps failing; switching to software rendering");
+        } else {
+            if next.active == GpuMode::Auto {
+                next.gpu_problem = Some(reason.to_owned());
+                next.returning = true;
+            }
+            self.restart(next, &format!("{reason}; restarting to recover"));
+        }
+    }
+
+    /// Follow a changed `render.gpu` (config reload).
+    fn check_gpu_setting(&mut self) {
+        let wanted = self.state.config().render.gpu;
+        if wanted == self.gfx.requested || self.gfx.restarting {
+            return;
+        }
+        self.gfx.requested = wanted;
+        match (wanted, self.gfx.state.active) {
+            (GpuMode::Software, GpuMode::Software) => {
+                // Already on the CPU after a fall-back; now by choice.
+                tracing::info!("render.gpu = software: staying on the CPU");
+                self.gfx.state = GraphicsState { active: GpuMode::Software, ..GraphicsState::default() };
+                self.update_prober();
+                self.publish_graphics();
+            }
+            (GpuMode::Software, GpuMode::Auto) => self.restart(
+                GraphicsState { active: GpuMode::Software, ..GraphicsState::default() },
+                "render.gpu = software: switching to software rendering",
+            ),
+            (GpuMode::Auto, _) => self.restart(
+                GraphicsState { active: GpuMode::Auto, ..GraphicsState::default() },
+                "render.gpu = auto: switching to the GPU",
+            ),
+        }
+    }
+
+    /// Probe in the background while the visualizer is on the CPU only
+    /// because the GPU failed.
+    fn update_prober(&mut self) {
+        let want = self.gfx.requested == GpuMode::Auto
+            && self.gfx.state.gpu_problem.is_some()
+            && self.gfx.software()
+            && !self.gfx.restarting;
+        if !want {
+            self.gfx.prober = None;
+            return;
+        }
+        if self.gfx.prober.is_some() {
+            return;
+        }
+        let Some(proxy) = self.host.proxy.clone() else { return };
+        let target = ProbeTarget {
+            backend: self.gfx.backend,
+            transparent: self.state.instances().any(|i| i.cfg.mode == Mode::Desktop),
+            headless: false,
+        };
+        let report = move |r| proxy.send_event(AppEvent::GpuProbe(r)).is_ok();
+        match Prober::spawn(target, self.gfx.state.failed_returns, report) {
+            Ok(p) => self.gfx.prober = Some(p),
+            Err(e) => tracing::warn!("cannot watch for the GPU to come back: {e}"),
+        }
+    }
+
+    fn probe_result(&mut self, result: Result<graphics::ProbeReport, String>) {
+        match result {
+            Ok(report) if !report.software && self.gfx.prober.is_some() => {
+                let mut next = self.gfx.state.clone();
+                next.active = GpuMode::Auto;
+                next.returning = true;
+                self.restart(
+                    next,
+                    &format!("the GPU works again ({}); switching back to it", report.renderer),
+                );
+            }
+            Ok(report) => tracing::debug!("GPU check: still only {}", report.renderer),
+            Err(e) => tracing::debug!("GPU check: {e}"),
+        }
+    }
+
+    /// About once a second: forget failed returns once the GPU has kept
+    /// drawing for a while, and look at the test hooks (`SONOLUX_DEBUG_GPU`).
+    fn housekeeping(&mut self, now: Instant) {
+        if self.gfx.last_check.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(1)) {
+            return;
+        }
+        self.gfx.last_check = Some(now);
+        let steady = Duration::from_secs(LOSS_WINDOW_SECS);
+        if self.gfx.state.failed_returns > 0
+            && self.gfx.gpu_since.is_some_and(|t| now.saturating_duration_since(t) >= steady)
+        {
+            self.gfx.state.failed_returns = 0;
+        }
+        if graphics::debug::enabled() && !self.gfx.restarting && graphics::debug::take_reset() {
+            self.context_lost("simulated GPU reset (SONOLUX_DEBUG_GPU)");
         }
     }
 
@@ -479,6 +768,8 @@ impl AppHandler<AppEvent> for Glue {
         self.start_instances();
         self.ensure_accent_watcher();
         self.relay.connect(sink);
+        self.update_prober();
+        self.publish_graphics();
     }
 
     fn surface_ready(&mut self, ctx: &mut SurfaceContext<'_>) {
@@ -492,9 +783,31 @@ impl AppHandler<AppEvent> for Glue {
             return;
         };
         let settings = settings_for(self.state.config(), inst.palette(), self.state.accent());
-        match Renderer::new(ctx.gl().clone(), self.state.library().clone(), settings) {
+        let mode = inst.cfg.mode;
+        use sonolux_platform::glow::HasContext;
+        // SAFETY: the surface's context is current; this only reads a string.
+        let renderer_name = unsafe { ctx.gl().get_parameter_string(sonolux_platform::glow::RENDERER) };
+        let software = graphics::renderer_is_software(&renderer_name, self.gfx.state.active);
+        let refused = if self.gfx.state.active == GpuMode::Auto && graphics::debug::gpu_failing() {
+            Some("simulated GPU failure (SONOLUX_DEBUG_GPU)".to_owned())
+        } else if self.gfx.state.active == GpuMode::Software && !software {
+            // The lever must hold: never draw on a GPU after being told not to.
+            Some(format!(
+                "software rendering was asked for, but the driver offers only {renderer_name:?}; \
+                 install Mesa's software renderer (llvmpipe), or set render.gpu = \"auto\""
+            ))
+        } else {
+            None
+        };
+        let created = match refused {
+            Some(reason) => Err(reason),
+            None => Renderer::new(ctx.gl().clone(), self.state.library().clone(), settings)
+                .map_err(|e| format!("cannot create a renderer: {e}")),
+        };
+        match created {
             Ok(renderer) => {
                 tracing::debug!("{id} ready for {instance:?} ({}, {:?})", ctx.size(), ctx.mode());
+                self.note_renderer(&instance, renderer_name, software);
                 self.surfaces.insert(
                     id,
                     Surface {
@@ -503,7 +816,7 @@ impl AppHandler<AppEvent> for Glue {
                         size: ctx.size(),
                         transparent: ctx.transparent(),
                         fullscreen: ctx.mode() == Mode::Fullscreen,
-                        mode: inst.cfg.mode,
+                        mode,
                         applied: Serials::default(),
                         library_serial: self.state.library_serial(),
                         config_serial: self.state.config_serial(),
@@ -514,12 +827,23 @@ impl AppHandler<AppEvent> for Glue {
             }
             Err(e) => {
                 // Close the surface rather than leave a blank one mapped.
-                tracing::error!("{instance:?}: cannot create a renderer, closing {id}: {e}");
+                self.failed_surfaces.insert(id);
                 if let Some(p) = &self.host.proxy {
                     let _ = p.destroy_surface(id);
                 }
+                self.graphics_failed(Some(instance), &e);
             }
         }
+    }
+
+    fn surface_failed(&mut self, id: SurfaceId, error: &str) {
+        self.failed_surfaces.insert(id);
+        let instance = self.host.instance_of(id).map(str::to_owned);
+        self.graphics_failed(instance, error);
+    }
+
+    fn graphics_lost(&mut self, _id: SurfaceId, reason: &str) {
+        self.context_lost(reason);
     }
 
     fn surface_resized(&mut self, id: SurfaceId, size: Size) {
@@ -543,6 +867,12 @@ impl AppHandler<AppEvent> for Glue {
         if let Some(inst) = self.state.instance_mut(&name) {
             inst.outputs = outputs.clone();
         }
+        // A surface that could not draw: a restart (to software rendering)
+        // brings its instance back; otherwise windows end as if closed, and
+        // desktop layers stay listed with their problem.
+        if self.failed_surfaces.remove(&id) && self.gfx.restarting {
+            return;
+        }
         // A closed window ends its instance; desktop surfaces vanish with
         // unplugged monitors and come back with them.
         if outputs.is_empty() && !desktop {
@@ -554,10 +884,15 @@ impl AppHandler<AppEvent> for Glue {
     fn draw(&mut self, ctx: &mut SurfaceContext<'_>, now: Instant) -> DrawResult {
         let id = ctx.id();
         self.analyse(now);
+        self.housekeeping(now);
         // The platform presents after every draw (see `AppHandler::draw`):
         // every path below leaves a complete frame.
         let Some(name) = self.surfaces.get(&id).map(|s| s.instance.clone()) else {
-            ctx.clear(); // no renderer (yet): a defined, empty frame
+            // A surface refused for graphics reasons is being destroyed:
+            // draw nothing at all on it.
+            if !self.failed_surfaces.contains(&id) {
+                ctx.clear(); // no renderer (yet): a defined, empty frame
+            }
             return DrawResult::Idle;
         };
         let (resting, paused, opacity, backdrop) = match self.state.instance(&name) {
@@ -672,13 +1007,19 @@ impl AppHandler<AppEvent> for Glue {
             AppEvent::Request(request @ Request::SetPreset { .. }, reply) => {
                 self.set_preset_request(request, reply);
             }
+            AppEvent::GpuProbe(result) => self.probe_result(result),
             event => handle_event(&mut self.state, &mut self.host, event),
         }
+        if self.state.quit_requested() && self.ended.borrow_mut().take().is_some() {
+            tracing::info!("quitting instead of restarting");
+        }
+        self.check_gpu_setting();
         self.ensure_accent_watcher();
         let _ = proxy.wake();
     }
 
     fn idle_tick(&mut self, now: Instant) -> DrawResult {
+        self.housekeeping(now);
         self.resolve_pending(now);
         if !self.pending.is_empty() {
             // Renderers still have to try a preset someone asked for.
@@ -745,8 +1086,8 @@ fn explain_platform_error(e: sonolux_platform::PlatformError) -> anyhow::Error {
     }
 }
 
-/// Run the visualizer with real surfaces until quit.
-pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) -> Result<()> {
+/// Run the visualizer with real surfaces until it quits or must restart.
+pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) -> Result<Ended> {
     let user_dirs = user_preset_dirs();
     let library = Arc::new(load_library(&user_dirs));
     for e in library.errors() {
@@ -802,6 +1143,13 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) ->
     state.audio = audio.report().clone();
     let fps = state.config().render.fps.max(state.config().render.desktop_fps).max(1);
     let start_error = Rc::new(RefCell::new(None));
+    let ended = Rc::new(RefCell::new(None));
+    let gfx = Gfx {
+        requested: opts.graphics.requested,
+        state: opts.graphics.state.clone(),
+        backend,
+        ..Gfx::default()
+    };
     let glue = Glue {
         audio_config_serial: state.config_serial(),
         sensitivity_serial: state.sensitivity().1,
@@ -817,12 +1165,40 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) ->
         last_analysis: None,
         min_analysis_interval: 0.5 / fps as f32,
         start_error: start_error.clone(),
+        ended: ended.clone(),
+        gfx,
+        failed_surfaces: HashSet::new(),
         pending: Vec::new(),
         applied_presets: HashMap::new(),
     };
-    sonolux_platform::run(Vec::new(), platform_opts, glue).map_err(explain_platform_error)?;
+    match sonolux_platform::run(Vec::new(), platform_opts, glue) {
+        Ok(()) => {}
+        // OpenGL could not even be initialised on this display.
+        Err(sonolux_platform::PlatformError::Gl(e)) if opts.graphics.state.active == GpuMode::Auto => {
+            tracing::error!("the GPU cannot draw ({e}); switching to software rendering");
+            let mut next = opts.graphics.state.clone();
+            next.active = GpuMode::Software;
+            if next.returning {
+                next.failed_returns += 1;
+            }
+            next.returning = false;
+            next.gpu_problem = Some(e);
+            let inherited = opts.graphics.handoff.clone().unwrap_or_default();
+            return Ok(Ended::Restart {
+                handoff: Box::new(Handoff { graphics: next, ..inherited }),
+                ipc: None,
+            });
+        }
+        Err(sonolux_platform::PlatformError::Gl(e)) => {
+            return Err(ExitError::new(EXIT_NO_GRAPHICS, format!("cannot draw: {e}")).into());
+        }
+        Err(e) => return Err(explain_platform_error(e)),
+    }
+    if let Some(handoff) = ended.take() {
+        return Ok(Ended::Restart { handoff: Box::new(handoff), ipc: None });
+    }
     match start_error.take() {
-        Some(e) => Err(anyhow!(e)),
-        None => Ok(()),
+        Some(e) => Err(e),
+        None => Ok(Ended::Quit),
     }
 }

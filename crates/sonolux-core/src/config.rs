@@ -433,6 +433,9 @@ impl Default for PostConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RenderConfig {
+    /// Which processor draws: the compositor's GPU (`auto`) or the CPU
+    /// (`software`, which leaves the GPU to other programs).
+    pub gpu: GpuMode,
     /// Frame-rate cap for window and full-screen instances.
     pub fps: u32,
     /// Frame-rate cap for desktop-mode instances (a background layer does not
@@ -462,6 +465,7 @@ pub struct RenderConfig {
 impl Default for RenderConfig {
     fn default() -> Self {
         Self {
+            gpu: GpuMode::Auto,
             fps: 60,
             desktop_fps: 30,
             vsync: true,
@@ -501,6 +505,52 @@ impl Default for PlaylistConfig {
             shuffle: true,
             duration_secs: 60.0,
             switch_on_beat: true,
+        }
+    }
+}
+
+/// Which processor renders the visualizations (`render.gpu`).
+///
+/// Sonolux never chooses a graphics card itself. On screen it draws through
+/// the compositor's (or X server's) connection, so with `Auto` the OpenGL
+/// driver uses the GPU the desktop already runs on (and whatever the user
+/// set up for that, such as `DRI_PRIME`). `Software` keeps the visualizer
+/// off the GPU entirely; see [`crate::graphics`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GpuMode {
+    /// Follow the compositor: render on the GPU the desktop uses.
+    #[default]
+    #[serde(alias = "gpu")]
+    Auto,
+    /// Render on the CPU (Mesa's llvmpipe) and leave the GPU alone.
+    #[serde(alias = "cpu")]
+    Software,
+}
+
+impl GpuMode {
+    /// The config-file spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Software => "software",
+        }
+    }
+}
+
+impl fmt::Display for GpuMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for GpuMode {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "auto" | "gpu" => Ok(Self::Auto),
+            "software" | "cpu" => Ok(Self::Software),
+            other => Err(format!("unknown graphics mode {other:?}: use auto or software")),
         }
     }
 }
@@ -837,6 +887,20 @@ mod tests {
         assert!(cfg.save(&link).is_err());
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "[render\n");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gpu_mode_parses() {
+        assert_eq!(Config::from_toml("").unwrap().render.gpu, GpuMode::Auto);
+        let cfg = Config::from_toml("[render]\ngpu = \"software\"\n").unwrap();
+        assert_eq!(cfg.render.gpu, GpuMode::Software);
+        assert!(Config::from_toml("[render]\ngpu = \"nvidia\"\n").is_err());
+        // The command line's spellings work in the file too.
+        assert_eq!(Config::from_toml("[render]\ngpu = \"cpu\"\n").unwrap().render.gpu, GpuMode::Software);
+        assert_eq!("CPU".parse::<GpuMode>(), Ok(GpuMode::Software));
+        assert_eq!(" auto ".parse::<GpuMode>(), Ok(GpuMode::Auto));
+        assert!("discrete".parse::<GpuMode>().is_err());
+        assert_eq!(GpuMode::Software.to_string(), "software");
     }
 
     #[test]

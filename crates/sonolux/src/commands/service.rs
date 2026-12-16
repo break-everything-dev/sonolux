@@ -464,7 +464,7 @@ mod tests {
         let (interval, burst, restart) =
             (value("StartLimitIntervalSec="), value("StartLimitBurst="), value("RestartSec="));
         assert!((burst - 1) * restart < interval, "{burst} starts every {restart} s within {interval} s");
-        assert!(unit.contains("RestartPreventExitStatus=4 5"), "already running / bad config");
+        assert!(unit.contains("RestartPreventExitStatus=4 5\n"), "already running / bad config");
     }
 
     #[test]

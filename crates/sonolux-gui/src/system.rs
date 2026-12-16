@@ -88,8 +88,22 @@ fn run_sonolux<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> Result<(), String> {
     run_with(&sonolux_bin(), args)
 }
 
+/// Programs started from the panel (the sonolux command, the file opener)
+/// get the user's own graphics environment, not the one this panel set up
+/// for itself (`render.gpu = "software"`), and follow the config file rather
+/// than a `--gpu` the panel was started with.
+fn plain_env(cmd: &mut Command) -> &mut Command {
+    for (key, value) in sonolux_core::graphics::default_env_changes(|k| std::env::var(k).ok()) {
+        match value {
+            Some(v) => cmd.env(key, v),
+            None => cmd.env_remove(key),
+        };
+    }
+    cmd.env_remove("SONOLUX_GPU")
+}
+
 fn run_with<S: AsRef<std::ffi::OsStr>>(bin: &Path, args: &[S]) -> Result<(), String> {
-    let output = Command::new(bin)
+    let output = plain_env(&mut Command::new(bin))
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -122,7 +136,7 @@ pub fn autostart_enabled() -> bool {
 /// Open a file or folder with the desktop's default application.
 pub fn open_path(path: &Path) {
     let target = if path.exists() { path } else { path.parent().unwrap_or(path) };
-    if let Err(e) = Command::new("xdg-open")
+    if let Err(e) = plain_env(&mut Command::new("xdg-open"))
         .arg(target)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

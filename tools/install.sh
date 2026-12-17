@@ -16,6 +16,9 @@ Usage: tools/install.sh [options]
 Options:
   --prefix DIR      install under DIR (default: $PREFIX, else ~/.local)
   --destdir DIR     stage everything below DIR (default: $DESTDIR; for packagers)
+  --check           only check that Rust and the system libraries the build
+                    needs are installed, then stop
+  --skip-checks     build without checking for them first
   --no-build        don't run cargo; use binaries that are already built
   --bin-dir DIR     take the built binaries from DIR (implies --no-build;
                     default: target/release, or $CARGO_TARGET_DIR/release)
@@ -46,6 +49,8 @@ do_man=1
 do_completions=1
 uninstall=0
 dry=0
+check_only=0
+skip_checks=0
 
 while [ $# -gt 0 ]; do
     case $1 in
@@ -53,6 +58,8 @@ while [ $# -gt 0 ]; do
         --prefix=*) prefix=${1#*=} ;;
         --destdir) [ $# -ge 2 ] || die "--destdir needs a directory"; destdir=$2; shift ;;
         --destdir=*) destdir=${1#*=} ;;
+        --check) check_only=1 ;;
+        --skip-checks) skip_checks=1 ;;
         --no-build) build=0 ;;
         --bin-dir) [ $# -ge 2 ] || die "--bin-dir needs a directory"; bin_dir=$2; build=0; shift ;;
         --bin-dir=*) bin_dir=${1#*=}; build=0 ;;
@@ -162,12 +169,143 @@ if [ "$uninstall" -eq 1 ]; then
     exit 0
 fi
 
+# --- build dependencies ---------------------------------------------------------
+# What the build needs from the system: Rust, a C compiler, pkg-config, libclang
+# (bindgen reads the PipeWire headers with it) and the PipeWire and PulseAudio
+# client libraries. They are checked first, so that a missing package shows up
+# now and not after cargo has downloaded and compiled a few hundred crates.
+
+# distro_family: debian, fedora, arch, suse, or nothing when unknown.
+distro_family() {
+    [ -r /etc/os-release ] || return 0
+    ids=$(. /etc/os-release && printf ' %s %s ' "${ID:-}" "${ID_LIKE:-}")
+    case $ids in
+        *" debian "* | *" ubuntu "*) say debian ;;
+        *" fedora "* | *" rhel "*) say fedora ;;
+        *" arch "*) say arch ;;
+        *" suse "* | *" opensuse"*) say suse ;;
+    esac
+}
+
+# package_for WHAT FAMILY: the package(s) that provide WHAT (docs/installation.md).
+package_for() {
+    case $2:$1 in
+        debian:cc) say build-essential ;;
+        debian:pkg-config) say pkg-config ;;
+        debian:libclang) say libclang-dev ;;
+        debian:pipewire) say libpipewire-0.3-dev libspa-0.2-dev ;;
+        debian:pulse) say libpulse-dev ;;
+        fedora:cc) say gcc ;;
+        fedora:pkg-config) say pkgconf-pkg-config ;;
+        fedora:libclang) say clang-devel ;;
+        fedora:pipewire) say pipewire-devel ;;
+        fedora:pulse) say pulseaudio-libs-devel ;;
+        arch:cc) say base-devel ;;
+        arch:pkg-config) say pkgconf ;;
+        arch:libclang) say clang ;;
+        arch:pipewire) say pipewire ;;
+        arch:pulse) say libpulse ;;
+        suse:cc) say gcc ;;
+        suse:pkg-config) say pkg-config ;;
+        suse:libclang) say clang-devel ;;
+        suse:pipewire) say pipewire-devel ;;
+        suse:pulse) say libpulse-devel ;;
+    esac
+}
+
+# have_libclang: where clang-sys looks for it (LIBCLANG_PATH, llvm-config, the
+# usual library directories).
+have_libclang() {
+    [ -n "${LIBCLANG_PATH:-}" ] && return 0
+    for d in $(llvm-config --libdir 2>/dev/null) /usr/lib64 /usr/lib /usr/local/lib \
+        /usr/lib/*-linux-gnu /usr/lib/llvm-*/lib /usr/lib64/llvm*/lib; do
+        for f in "$d"/libclang.so "$d"/libclang.so.* "$d"/libclang-*.so "$d"/libclang-*.so.*; do
+            [ -e "$f" ] && return 0
+        done
+    done
+    return 1
+}
+
+check_build_deps() {
+    if ! command -v cargo >/dev/null 2>&1; then
+        say "install.sh: Rust is not installed (or cargo is not on your PATH)." >&2
+        say "  Install it from https://rustup.rs, open a new terminal, and run this again." >&2
+        say "  (Or use --no-build with binaries you built elsewhere.)" >&2
+        exit 1
+    fi
+    want=$(sed -n 's/^rust-version = "\([0-9.]*\)"/\1/p' "$root/Cargo.toml")
+    have=$(rustc --version 2>/dev/null | sed -n 's/^rustc \([0-9]*\.[0-9]*\).*/\1/p')
+    if [ -n "$want" ] && [ -n "$have" ]; then
+        if [ "${have%%.*}" -lt "${want%%.*}" ] ||
+            { [ "${have%%.*}" -eq "${want%%.*}" ] && [ "${have#*.}" -lt "${want#*.}" ]; }; then
+            say "install.sh: Rust $have is too old; Sonolux needs $want or newer." >&2
+            say "  With rustup: rustup update stable. Distribution packages are often older." >&2
+            exit 1
+        fi
+    fi
+
+    missing=
+    reasons=
+    command -v cc >/dev/null 2>&1 || command -v gcc >/dev/null 2>&1 || {
+        missing="$missing cc"
+        reasons="$reasons
+  - a C compiler (cc or gcc)"
+    }
+    if command -v pkg-config >/dev/null 2>&1; then
+        pkg-config --exists libpipewire-0.3 libspa-0.2 || {
+            missing="$missing pipewire"
+            reasons="$reasons
+  - the PipeWire development files (pkg-config cannot find libpipewire-0.3 or libspa-0.2)"
+        }
+        pkg-config --exists libpulse libpulse-simple || {
+            missing="$missing pulse"
+            reasons="$reasons
+  - the PulseAudio client development files (pkg-config cannot find libpulse)"
+        }
+    else
+        missing="$missing pkg-config"
+        reasons="$reasons
+  - pkg-config (needed to find the PipeWire and PulseAudio libraries)"
+    fi
+    have_libclang || {
+        missing="$missing libclang"
+        reasons="$reasons
+  - libclang (bindgen uses it to read the PipeWire headers)"
+    }
+    [ -z "$missing" ] && return 0
+
+    say "install.sh: the build needs some packages that are not installed:$reasons" >&2
+    family=$(distro_family)
+    case $family in
+        debian) cmd="sudo apt install" ;;
+        fedora) cmd="sudo dnf install" ;;
+        arch) cmd="sudo pacman -S --needed" ;;
+        suse) cmd="sudo zypper install" ;;
+        *) cmd= ;;
+    esac
+    if [ -n "$cmd" ]; then
+        pkgs=
+        for m in $missing; do pkgs="$pkgs $(package_for "$m" "$family")"; done
+        say "Install them with:" >&2
+        say "  $cmd$pkgs" >&2
+    fi
+    say "docs/installation.md lists the packages for each distribution." >&2
+    say "If they are installed after all, --skip-checks builds anyway." >&2
+    exit 1
+}
+
+if [ "$check_only" -eq 1 ]; then
+    check_build_deps
+    say "Everything the build needs is installed."
+    exit 0
+fi
+
 # --- build --------------------------------------------------------------------
 target=${CARGO_TARGET_DIR:-$root/target}
 [ -n "$bin_dir" ] || bin_dir=$target/release
 
 if [ "$build" -eq 1 ]; then
-    command -v cargo >/dev/null 2>&1 || die "cargo not found; install Rust (https://rustup.rs) or use --no-build"
+    [ "$skip_checks" -eq 1 ] || check_build_deps
     say "Building release binaries (this takes a few minutes the first time)..."
     # Panic locations embed source paths: map the checkout and Cargo's and
     # rustup's directories to neutral names so binaries do not reveal the

@@ -196,7 +196,7 @@ struct Entry {
     // Fields drop in order: the listener must go before the stream it is
     // hooked into (destroying the stream frees the hook list).
     _listener: pw::stream::StreamListener<()>,
-    stream: pw::stream::Stream,
+    stream: pw::stream::StreamRc,
     state: Arc<Mutex<EntryState>>,
 }
 
@@ -221,9 +221,10 @@ fn run(
     started: &std::sync::mpsc::Sender<Result<(), String>>,
 ) -> Result<(), String> {
     pw::init();
-    let mainloop = pw::main_loop::MainLoop::new(None).map_err(|e| format!("PipeWire main loop: {e}"))?;
-    let context = pw::context::Context::new(&mainloop).map_err(|e| format!("PipeWire context: {e}"))?;
-    let core = context.connect(None).map_err(|e| format!("cannot connect to PipeWire: {e}"))?;
+    let mainloop = pw::main_loop::MainLoopRc::new(None).map_err(|e| format!("PipeWire main loop: {e}"))?;
+    let context =
+        pw::context::ContextRc::new(&mainloop, None).map_err(|e| format!("PipeWire context: {e}"))?;
+    let core = context.connect_rc(None).map_err(|e| format!("cannot connect to PipeWire: {e}"))?;
     let lost = Rc::new(RefCell::new(None::<String>));
     let (ml, lost_c) = (mainloop.clone(), Rc::clone(&lost));
     let _core_listener = core
@@ -413,14 +414,14 @@ fn buffers_pod(size: (u32, u32)) -> Result<Vec<u8>, String> {
 }
 
 fn open_stream(
-    core: &pw::core::Core,
+    core: &pw::core::CoreRc,
     key: &str,
     size: (u32, u32),
     description: &str,
     report: &Rc<dyn Fn(HubEvent) -> bool>,
     pool: &Pool,
 ) -> Result<Entry, String> {
-    let mut props = pw::properties::Properties::new();
+    let mut props = pw::properties::PropertiesBox::new();
     props.insert(*pw::keys::MEDIA_TYPE, "Video");
     props.insert(*pw::keys::MEDIA_CATEGORY, "Source");
     props.insert(*pw::keys::MEDIA_ROLE, "Production");
@@ -429,7 +430,7 @@ fn open_stream(
     props.insert(*pw::keys::APP_NAME, "Sonolux");
     props.insert(*pw::keys::NODE_NAME, format!("sonolux.{key}"));
     props.insert(*pw::keys::NODE_DESCRIPTION, description);
-    let stream = pw::stream::Stream::new(core, &format!("Sonolux {key}"), props)
+    let stream = pw::stream::StreamRc::new(core.clone(), &format!("Sonolux {key}"), props)
         .map_err(|e| format!("cannot create the stream: {e}"))?;
     let state = Arc::new(Mutex::new(EntryState { size, pending: None, streaming: false, announced: false }));
 

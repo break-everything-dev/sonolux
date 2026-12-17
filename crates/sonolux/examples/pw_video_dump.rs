@@ -39,10 +39,10 @@ fn main() {
     let nv12_only = args.get(4).is_some_and(|a| a == "nv12");
 
     pw::init();
-    let mainloop = pw::main_loop::MainLoop::new(None).unwrap();
-    let context = pw::context::Context::new(&mainloop).unwrap();
-    let core = context.connect(None).unwrap();
-    let mut props = pw::properties::Properties::new();
+    let mainloop = pw::main_loop::MainLoopRc::new(None).unwrap();
+    let context = pw::context::ContextRc::new(&mainloop, None).unwrap();
+    let core = context.connect_rc(None).unwrap();
+    let mut props = pw::properties::PropertiesBox::new();
     props.insert(*pw::keys::MEDIA_TYPE, "Video");
     props.insert(*pw::keys::MEDIA_CATEGORY, "Capture");
     props.insert(*pw::keys::MEDIA_ROLE, "Screen");
@@ -53,7 +53,7 @@ fn main() {
         }
         None => Some(target.parse::<u32>().expect("node id")),
     };
-    let stream = pw::stream::Stream::new(&core, "pw-video-dump", props).unwrap();
+    let stream = pw::stream::StreamRc::new(core.clone(), "pw-video-dump", props).unwrap();
     // The callbacks may run on PipeWire's data thread.
     let seen = Arc::new(Mutex::new(Seen::default()));
     let (seen_f, seen_p) = (Arc::clone(&seen), Arc::clone(&seen));

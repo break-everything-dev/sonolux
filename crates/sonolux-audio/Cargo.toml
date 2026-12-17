@@ -29,7 +29,7 @@ realfft = "3"
 rtrb = "0.3"
 libpulse-binding = { version = "2", optional = true }
 libpulse-simple-binding = { version = "2", optional = true }
-pipewire = { version = "0.8", optional = true }
+pipewire = { version = "0.10", optional = true }
 symphonia = { version = "0.5", optional = true, default-features = false, features = ["wav", "pcm", "flac", "mp3", "ogg", "vorbis"] }
 
 [lints]

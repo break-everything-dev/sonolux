@@ -40,7 +40,7 @@ sudo apt install build-essential pkg-config libclang-dev git \
 
 git clone https://github.com/break-everything-dev/sonolux.git
 cd sonolux
-tools/install.sh            # builds, installs into ~/.local (add --help to see options)
+tools/install.sh            # checks the packages, builds, installs into ~/.local (--help for options)
 
 sonolux doctor              # checks your session, graphics and audio
 sonolux service enable      # starts the desktop visualizer now and at every login
@@ -93,7 +93,7 @@ We would rather you hear it from us. Everything so far was tested in a **headles
 - **Not verified:** real KDE Plasma and GNOME Shell sessions (including GNOME's desktop-icons extension), Hyprland, Cinnamon, MATE, HiDPI and fractional scaling (not implemented yet), multi-monitor on X11, real input devices and sound cards.
 - **GNOME has no layer-shell**, so desktop mode there runs through XWayland.
 - On X11 you need a **compositing manager** for transparency (KWin, Mutter, Xfwm4 and picom all do it).
-- The Fedora, Arch and openSUSE package names on the installation page were translated from the Debian ones and not tried on those systems.
+- The Arch and openSUSE package names on the installation page were translated from the Debian ones and not tried on those systems. The Debian/Ubuntu and Fedora lists are built in CI.
 
 The full table is on the [compatibility page](docs/compatibility.md) (and in [`docs/dev/platform.md`](docs/dev/platform.md#compatibility-matrix) with the commands to reproduce it). If you try Sonolux on real hardware, **please tell us what happened**, good or bad: [open an issue](https://github.com/break-everything-dev/sonolux/issues).
 

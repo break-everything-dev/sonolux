@@ -401,6 +401,10 @@ impl Renderer {
                 history_head: self.audio.history_head(),
                 transparent: if info.transparent { 1.0 } else { 0.0 },
                 music_rate,
+                energy_left: f.energy_left,
+                energy_right: f.energy_right,
+                balance: f.balance,
+                width: f.width,
                 ..FrameUniforms::default()
             },
         };

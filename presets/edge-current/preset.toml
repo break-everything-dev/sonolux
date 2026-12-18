@@ -1,0 +1,99 @@
+id = "edge-current"
+name = "Edge Current"
+description = "Electricity running round the edges of the screen, for films and games: the middle stays clear. The current crawls in quiet scenes and races when the music picks up, treble makes the wire crackle, and beats send a surge round it."
+category = "modern"
+tags = ["minimal", "stereo", "cinematic", "energetic", "desktop"]
+transparent = true
+cost = "low"
+thumbnail_time = 44.0
+
+[defaults]
+palette = "ice"
+bloom = 0.6
+
+[[param]]
+id = "speed"
+label = "Speed"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+step = 0.05
+description = "How fast the current runs; it also follows the pace of the music"
+
+[[param]]
+id = "packets"
+label = "Sparks"
+kind = "int"
+default = 5
+min = 1
+max = 16
+step = 1
+description = "How many bright sparks travel round the frame"
+
+[[param]]
+id = "crackle"
+label = "Crackle"
+kind = "float"
+default = 0.8
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How much the treble makes the wire jitter"
+
+[[param]]
+id = "thickness"
+label = "Thickness"
+kind = "float"
+default = 1.5
+min = 0.5
+max = 5.0
+step = 0.1
+description = "Wire thickness (pixels on a 1080p screen; scales with the output)"
+
+[[param]]
+id = "inset"
+label = "Inset"
+kind = "float"
+default = 0.012
+min = 0.0
+max = 0.1
+step = 0.002
+description = "Distance of the wire from the screen edge, as a fraction of its shorter side"
+
+[[param]]
+id = "glow"
+label = "Glow"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "Soft light around the wire"
+
+[[param]]
+id = "stereo"
+label = "Stereo"
+kind = "bool"
+default = true
+description = "Each side of the wire glows with its own speaker"
+
+# Flow state: r = how far the current has run (laps, wrapped), g = surge
+# envelope, b = last uBeat (to see new beats).
+[[buffer]]
+id = "flow"
+size = [1, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "flow"
+fragment = "flow.frag"
+target = "flow"
+inputs = ["flow"]
+
+[[pass]]
+name = "current"
+fragment = "current.frag"
+inputs = ["flow"]

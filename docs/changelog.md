@@ -10,6 +10,7 @@ All notable changes to Sonolux are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+* Keep a visualization: `sonolux keep` (and `keep --off`), `sonolux set ID --keep`, a pin on the control panel's *Now playing* page, and `K` in full-screen and window views. A kept instance is left alone by the playlist; switching by hand while kept keeps the new one. Instances from the config file remember it there (`preset`), and `sonolux status` marks them `(kept)`.
 * First public preview: 35 visualizations (7 classic, 5 retro, 23 modern; 17 of them desktop-ready) and 20 colour palettes.
 * Desktop mode: transparent, click-through layer on X11 and Wayland (layer-shell, or XWayland on GNOME).
 * Full-screen and window modes with keyboard and mouse control.

@@ -9,7 +9,8 @@
 //! 3. Automatic gain control against a slowly decaying recent maximum, then
 //!    dB scaling into 0..1, frame-rate independent attack/decay smoothing and
 //!    gravity peak caps.
-//! 4. Band energies, overall energy, beat pulse, onset strength and tempo
+//! 4. Band energies, overall and per-channel energy, stereo balance and
+//!    width (`stereo.rs`), beat pulse, onset strength and tempo
 //!    (beats and tempo come from [`onset`], which runs on a fixed ~10 ms hop
 //!    as samples arrive, independent of the render rate).
 //! 5. `music_time`, `silence` and zero-crossing-aligned waveforms.
@@ -23,6 +24,7 @@ mod history;
 pub mod onset;
 pub mod smooth;
 mod spectrum;
+mod stereo;
 pub mod tempo;
 mod waveform;
 
@@ -319,12 +321,9 @@ impl Analyzer {
 
         // 1. Level of the newest block and noise gate.
         let block = self.new_samples.clamp((rate * 0.01) as usize, (rate * 0.1) as usize);
-        let (mut sl, mut sr) = (0.0f32, 0.0f32);
-        self.history.for_each_latest(block, |l, r| {
-            sl += l * l;
-            sr += r * r;
-        });
-        let rms = (sl.max(sr) / block.max(1) as f32).sqrt();
+        let mut sums = stereo::BlockSums::default();
+        self.history.for_each_latest(block, |l, r| sums.add(l, r));
+        let rms = (sums.ll.max(sums.rr) / block.max(1) as f32).sqrt();
         let level_db = 20.0 * (rms + 1e-12).log10();
         let gated = level_db < GATE_DBFS;
         self.onset.set_gated(gated);
@@ -360,15 +359,16 @@ impl Analyzer {
         }
         self.peaks.update(&f.spectrum, dt, &mut f.peaks);
 
-        // 4. Bands and energy.
-        let mut band_values = [0.0f32; 5];
-        for (value, &(lo, hi)) in band_values.iter_mut().zip(&self.band_bins) {
-            let slice = &self.raw[2][lo..hi];
-            *value = slice.iter().sum::<f32>() / slice.len().max(1) as f32;
-        }
-        let weighted: f32 = band_values.iter().zip(ENERGY_WEIGHTS).map(|(v, w)| v * w).sum();
-        let energy_raw = soft_knee(ENERGY_GAIN * weighted);
+        // 4. Bands, energy, and the stereo picture.
+        let band_values = band_means(&self.raw[2], &self.band_bins);
+        let energy_raw = energy_of(&band_values);
+        let energy_left = energy_of(&band_means(&self.raw[0], &self.band_bins));
+        let energy_right = energy_of(&band_means(&self.raw[1], &self.band_bins));
         let feat = &mut f.features;
+        feat.energy_left = smoothing.apply(feat.energy_left, energy_left);
+        feat.energy_right = smoothing.apply(feat.energy_right, energy_right);
+        feat.balance += (sums.balance() * self.gate - feat.balance) * blend(dt, stereo::BALANCE_SECS);
+        feat.width += (sums.width() * self.gate - feat.width) * blend(dt, stereo::WIDTH_SECS);
         for (dst, v) in
             [&mut feat.bass, &mut feat.low_mid, &mut feat.mid, &mut feat.high_mid, &mut feat.treble]
                 .into_iter()
@@ -464,6 +464,20 @@ impl Analyzer {
     pub fn reset(&mut self) {
         *self = Self::new(&self.cfg.clone(), self.sample_rate);
     }
+}
+
+/// Mean display value of each band in `raw` (one channel's display bins).
+fn band_means(raw: &[f32], band_bins: &[(usize, usize); 5]) -> [f32; 5] {
+    band_bins.map(|(lo, hi)| {
+        let slice = raw.get(lo..hi).unwrap_or(&[]);
+        slice.iter().sum::<f32>() / slice.len().max(1) as f32
+    })
+}
+
+/// `energy` from band means: their weighted mean, scaled, with a soft knee.
+fn energy_of(band_values: &[f32; 5]) -> f32 {
+    let weighted: f32 = band_values.iter().zip(ENERGY_WEIGHTS).map(|(v, w)| v * w).sum();
+    soft_knee(ENERGY_GAIN * weighted)
 }
 
 /// Display-bin ranges `[lo, hi)` for each band.

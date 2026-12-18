@@ -214,8 +214,8 @@ pub enum Command {
     #[command(after_help = concat!(
         "Layers:\n  top       on top of your windows (click-through), below full-screen apps; the default\n  \
          desktop   on the desktop, behind every window, like a widget\n  \
-         overlay   above everything, full-screen apps included (on Wayland; X11\n            \
-         window managers treat it like top)\n  \
+         overlay   above everything, full-screen apps and the taskbar included (on\n            \
+         Wayland; X11 window managers treat it like top)\n  \
          background  with the wallpaper (some desktops cover it)\n\n\
          Lasts until the visualizer stops, or until you change `layer` in the\n\
          config file; set `layer` there to keep it.\n\n",

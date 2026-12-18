@@ -76,8 +76,11 @@ check "frames paced by frame callbacks (>= 30 in 5 s)" bash -c \
     "[ \$(grep -c 'wl_surface@[0-9]*\.frame(' '$OUT/desktop.err') -ge 30 ]"
 check "clean exit" grep -q 'EVENT exit' "$OUT/desktop.log"
 run_ring top --mode desktop --layer top --anchor bottom --height 35% --seconds 2
-check "layer top (2), namespace $NS_TOP" \
-    grep -qE 'get_layer_surface\(.*wl_output@[0-9]+, 2, "'"$NS_TOP"'"\)' "$OUT/top.err"
+check "layer top (2), namespace $NS_TOP, keeps clear of panels (exclusive zone 0)" bash -c \
+    "grep -qE 'get_layer_surface\(.*wl_output@[0-9]+, 2, \"$NS_TOP\"\)' '$OUT/top.err' && grep -q 'set_exclusive_zone(0)' '$OUT/top.err'"
+run_ring overlay --mode desktop --layer overlay --anchor fill --seconds 2
+check "layer overlay (3), namespace $NS_TOP, covers panels (exclusive zone -1)" bash -c \
+    "grep -qE 'get_layer_surface\(.*wl_output@[0-9]+, 3, \"$NS_TOP\"\)' '$OUT/overlay.err' && grep -q 'set_exclusive_zone(-1)' '$OUT/overlay.err'"
 
 run_ring window --mode window
 check "window: toplevel ready, server-side decorations granted" bash -c \

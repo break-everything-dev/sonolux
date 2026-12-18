@@ -13,7 +13,7 @@ use sonolux_core::output::OutputInfo;
 use super::{Role, Surf, WlState};
 use crate::error::PlatformError;
 use crate::pacing::FrameTimer;
-use crate::spec::{anchor_stretch, desktop_size, SurfaceSpec};
+use crate::spec::{anchor_stretch, covers_panels, desktop_size, SurfaceSpec};
 use crate::types::{Size, SurfaceId};
 
 impl WlState {
@@ -59,7 +59,8 @@ impl WlState {
                 layer.set_anchor(anchor);
                 layer.set_size(w, h);
                 layer.set_margin(mt, mr, mb, ml);
-                layer.set_exclusive_zone(0);
+                // 0 keeps clear of panels' reserved space; -1 ignores it.
+                layer.set_exclusive_zone(if covers_panels(spec.layer) { -1 } else { 0 });
                 layer.set_keyboard_interactivity(KeyboardInteractivity::None);
                 if spec.click_through {
                     // A region with no rectangles: nothing is input-sensitive.

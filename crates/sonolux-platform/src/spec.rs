@@ -153,6 +153,18 @@ impl Rect {
     }
 }
 
+/// Whether a desktop surface on `layer` ignores the space panels reserve
+/// (taskbars, docks) and is placed against the edges of the whole output.
+///
+/// Only `overlay` does: it exists to stay above full-screen video and games,
+/// which hide the panels anyway, and a glow or strip that stopped where the
+/// taskbar would be would float above the bottom of the film. On `top` a
+/// visualizer keeps clear of panels, as windows do; under the windows the
+/// panels cover it either way.
+pub(crate) fn covers_panels(layer: Layer) -> bool {
+    matches!(layer, Layer::Overlay)
+}
+
 /// Which dimensions an anchor stretches over the whole output (minus margins).
 pub(crate) fn anchor_stretch(anchor: Anchor) -> (bool, bool) {
     match anchor {

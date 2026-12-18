@@ -3,7 +3,7 @@
 //! for every pointer button press, and `CONFIGURED w h` when mapped.
 //!
 //! ```text
-//! cargo run -p sonolux-platform --example wl_click_logger -- 336699 [WIDTHxHEIGHT] [title=NAME] [fullscreen | background]
+//! cargo run -p sonolux-platform --example wl_click_logger -- 336699 [WIDTHxHEIGHT] [title=NAME] [fullscreen | background | panel]
 //! ```
 //!
 //! The title and app id are `click-logger` unless `title=NAME` is given;
@@ -12,6 +12,9 @@
 //! layer-shell `background` layer, named NAME (`title=desktop` makes KWin
 //! treat it as the desktop): a stand-in for a desktop shell's wallpaper
 //! layer. (The background mode is adapted from Horalux's copy of this file.)
+//! With `panel` it is a stand-in taskbar: a strip HEIGHT pixels tall along
+//! the bottom on the `top` layer that reserves its height (exclusive zone),
+//! named NAME (`title=dock` makes KWin treat it as a panel).
 
 use std::io::Write;
 
@@ -279,6 +282,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Like a desktop shell (plasmashell's desktop takes focus on demand):
         // KWin's Show Desktop focuses the desktop, and gives up if it cannot.
         layer.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
+        layer.commit();
+        Role::Layer(layer)
+    } else if args.iter().any(|a| a == "panel") {
+        let shell = LayerShell::bind(&globals, &qh)?;
+        let layer = shell.create_layer_surface(&qh, surface, Layer::Top, Some(title), None);
+        layer.set_anchor(Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+        layer.set_size(0, size.1);
+        layer.set_exclusive_zone(size.1 as i32);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.commit();
         Role::Layer(layer)
     } else {

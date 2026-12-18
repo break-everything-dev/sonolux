@@ -274,7 +274,7 @@ impl SonoluxApp {
         });
     }
 
-    /// "On top" / "On the desktop" for a desktop instance: applied at once,
+    /// "On top" / "On the desktop" / "Above everything" for a desktop instance: applied at once,
     /// and saved in the config when the instance comes from there.
     fn layer_choice(&mut self, ui: &mut Ui, tokens: &Tokens, inst: &InstanceStatus) {
         // An older daemon neither reports nor changes the layer.
@@ -283,7 +283,7 @@ impl SonoluxApp {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Position").font(font::body()).color(tokens.text_dim))
                 .on_hover_text(layer_help(current));
-            for layer in [Layer::Top, Layer::Bottom] {
+            for layer in [Layer::Top, Layer::Bottom, Layer::Overlay] {
                 if widgets::chip(ui, tokens, layer_label(layer), current == layer)
                     .on_hover_text(layer_help(layer))
                     .clicked()
@@ -292,7 +292,7 @@ impl SonoluxApp {
                     picked = Some(layer);
                 }
             }
-            if !matches!(current, Layer::Top | Layer::Bottom) {
+            if !matches!(current, Layer::Top | Layer::Bottom | Layer::Overlay) {
                 ui.label(RichText::new(layer_label(current)).font(font::caption()).color(tokens.text_dim));
             }
         });
@@ -718,7 +718,10 @@ fn layer_help(layer: Layer) -> &'static str {
         Layer::Background => "Some desktops draw their own wallpaper over this layer.",
         Layer::Bottom => "Like a desktop widget: on the wallpaper, behind every window.",
         Layer::Top => "Floats over your windows; clicks go through it. Steps aside for full-screen apps.",
-        Layer::Overlay => "Above everything, even full-screen video and games.",
+        Layer::Overlay => {
+            "Above everything, even full-screen video and games, and over the taskbar too: \
+             for a film, pick Edge Glow here."
+        }
     }
 }
 

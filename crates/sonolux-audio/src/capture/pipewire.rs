@@ -22,9 +22,9 @@ use crate::SourceInfo;
 
 /// Check that a PipeWire server answers.
 pub(crate) fn probe() -> Result<String, String> {
-    let mainloop = pw::main_loop::MainLoop::new(None).map_err(|e| e.to_string())?;
-    let context = pw::context::Context::new(&mainloop).map_err(|e| e.to_string())?;
-    let _core = context.connect(None).map_err(|e| format!("no PipeWire server: {e}"))?;
+    let mainloop = pw::main_loop::MainLoopRc::new(None).map_err(|e| e.to_string())?;
+    let context = pw::context::ContextRc::new(&mainloop, None).map_err(|e| e.to_string())?;
+    let _core = context.connect_rc(None).map_err(|e| format!("no PipeWire server: {e}"))?;
     Ok("PipeWire".to_owned())
 }
 
@@ -69,9 +69,9 @@ fn target(device: Option<&str>) -> (Option<String>, bool) {
 
 /// One connection: returns when the server goes away or a stop is requested.
 fn session(cfg: &AudioConfig, sink: &Rc<RefCell<Sink>>, connected: &Rc<Cell<bool>>) -> Result<(), String> {
-    let mainloop = pw::main_loop::MainLoop::new(None).map_err(|e| format!("main loop: {e}"))?;
-    let context = pw::context::Context::new(&mainloop).map_err(|e| format!("context: {e}"))?;
-    let core = context.connect(None).map_err(|e| format!("cannot connect to PipeWire: {e}"))?;
+    let mainloop = pw::main_loop::MainLoopRc::new(None).map_err(|e| format!("main loop: {e}"))?;
+    let context = pw::context::ContextRc::new(&mainloop, None).map_err(|e| format!("context: {e}"))?;
+    let core = context.connect_rc(None).map_err(|e| format!("cannot connect to PipeWire: {e}"))?;
 
     // Wake-up channel so `Capture::drop` can end `run()` from another thread.
     let (waker, wake_rx) = pw::channel::channel::<()>();
@@ -94,7 +94,7 @@ fn session(cfg: &AudioConfig, sink: &Rc<RefCell<Sink>>, connected: &Rc<Cell<bool
         .register();
 
     let (target_object, capture_sink) = target(cfg.device.as_deref());
-    let mut props = pw::properties::Properties::new();
+    let mut props = pw::properties::PropertiesBox::new();
     props.insert(*pw::keys::MEDIA_TYPE, "Audio");
     props.insert(*pw::keys::MEDIA_CATEGORY, "Capture");
     props.insert(*pw::keys::MEDIA_ROLE, "Music");
@@ -116,8 +116,8 @@ fn session(cfg: &AudioConfig, sink: &Rc<RefCell<Sink>>, connected: &Rc<Cell<bool
         None => "default output (monitor)".to_owned(),
     };
 
-    let stream =
-        pw::stream::Stream::new(&core, "Sonolux capture", props).map_err(|e| format!("stream: {e}"))?;
+    let stream = pw::stream::StreamRc::new(core.clone(), "Sonolux capture", props)
+        .map_err(|e| format!("stream: {e}"))?;
     let channels = Rc::new(Cell::new(0usize));
     let sink_d = Rc::clone(sink);
 
@@ -208,9 +208,9 @@ fn session(cfg: &AudioConfig, sink: &Rc<RefCell<Sink>>, connected: &Rc<Cell<bool
 
 /// Sources via the PipeWire registry: sinks (as `<name>.monitor`) and inputs.
 pub(crate) fn list_sources() -> Result<Vec<SourceInfo>, String> {
-    let mainloop = pw::main_loop::MainLoop::new(None).map_err(|e| e.to_string())?;
-    let context = pw::context::Context::new(&mainloop).map_err(|e| e.to_string())?;
-    let core = context.connect(None).map_err(|e| format!("no PipeWire server: {e}"))?;
+    let mainloop = pw::main_loop::MainLoopRc::new(None).map_err(|e| e.to_string())?;
+    let context = pw::context::ContextRc::new(&mainloop, None).map_err(|e| e.to_string())?;
+    let core = context.connect_rc(None).map_err(|e| format!("no PipeWire server: {e}"))?;
     let registry = core.get_registry().map_err(|e| e.to_string())?;
     let found = Rc::new(RefCell::new(Vec::new()));
     let f = Rc::clone(&found);

@@ -32,6 +32,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: install.sh finds the build dependencies
+        run: tools/install.sh --check
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # The audio regression test (beats, tempo, sections) needs the song;
@@ -79,6 +81,40 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.89
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-targets --locked
+
+  fedora:
+    # Ubuntu 24.04 above has clang 18 and PipeWire 1.0. This job builds on the
+    # newest Fedora, which carries the newest clang and PipeWire, so a change in
+    # either (bindgen output, headers) shows up here first. It installs exactly
+    # the Fedora list from docs/installation.md, which keeps that list honest.
+    name: build and test on Fedora (newest clang and PipeWire)
+    runs-on: ubuntu-24.04
+    container: fedora:latest
+    steps:
+      - name: System libraries (the Fedora list in docs/installation.md)
+        run: |
+          dnf install -y gcc gcc-c++ make pkgconf-pkg-config clang-devel git \
+            pulseaudio-libs-devel pipewire-devel \
+            wayland-devel libxkbcommon-devel libxkbcommon-x11-devel \
+            libX11-devel libxcb-devel \
+            mesa-libEGL-devel mesa-libGL-devel fontconfig-devel
+          # For the tests only: software GL and the test song.
+          dnf install -y mesa-dri-drivers python3-numpy
+          clang --version | head -n 1
+          echo "PipeWire $(pkg-config --modversion libpipewire-0.3)"
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97
+      - uses: Swatinem/rust-cache@v2
+      - name: install.sh finds the build dependencies
+        run: tools/install.sh --check
+      - run: cargo build --workspace --all-targets
+      - name: Test song
+        run: python3 tools/gen_test_song.py
+      - name: Tests (software GL via Mesa llvmpipe)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          EGL_PLATFORM: surfaceless
+        run: cargo test --workspace
 
   licenses:
     name: dependency licences

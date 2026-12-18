@@ -36,6 +36,8 @@ This is the list the project itself builds with (Ubuntu 24.04).
 
 ### Fedora
 
+This list is built and tested on every change, on the newest Fedora.
+
 ```console
 $ sudo dnf install gcc gcc-c++ make pkgconf-pkg-config clang-devel git \
     pulseaudio-libs-devel pipewire-devel \
@@ -65,7 +67,7 @@ $ sudo zypper install gcc gcc-c++ make pkg-config clang-devel git \
 ```
 
 ```{warning}
-Only the Debian/Ubuntu list was built and tested by the Sonolux team. The Fedora, Arch and openSUSE names are translations of the same libraries and were **not** tried on those systems. If your build stops with a "package not found" or "cannot find -l..." message, install the matching `-devel` package and please [tell us](https://github.com/break-everything-dev/sonolux/issues) so we can fix this page.
+The Debian/Ubuntu and Fedora lists are built and tested on every change (Ubuntu 24.04 and the newest Fedora). The Arch and openSUSE names are translations of the same libraries and were **not** tried on those systems. If your build stops with a "package not found" or "cannot find -l..." message, install the matching `-devel` package and please [tell us](https://github.com/break-everything-dev/sonolux/issues) so we can fix this page.
 ```
 
 ### What you need at run time
@@ -83,7 +85,7 @@ $ cd sonolux
 $ tools/install.sh
 ```
 
-By default this builds release binaries and installs under `~/.local`:
+It first checks that Rust and the development libraries the build needs are installed, and names the packages to install if something is missing (`tools/install.sh --check` runs only this check). Then it builds release binaries and installs under `~/.local`:
 
 | What | Where (under the prefix) |
 |---|---|

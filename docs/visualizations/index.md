@@ -2,13 +2,13 @@
 
 # Visualizations
 
-Sonolux ships 35 visualizations in three families. 17 of them are **desktop-ready**: they keep their background transparent, so they look good floating over a wallpaper. The rest need an opaque canvas and are for window and full-screen modes (you can still allow them on the desktop with `allow_opaque_presets = true`, see {doc}`../desktop-mode`).
+Sonolux ships 36 visualizations in three families. 18 of them are **desktop-ready**: they keep their background transparent, so they look good floating over a wallpaper. The rest need an opaque canvas and are for window and full-screen modes (you can still allow them on the desktop with `allow_opaque_presets = true`, see {doc}`../desktop-mode`).
 
 | Family | Count | About |
 |---|---|---|
 | [Classic](classic.md) | 7 | The visualizations you know from every media player, redrawn with soft edges, glow and stereo detail |
 | [Retro](retro.md) | 5 | The psychedelic, demoscene and screensaver look of the old Windows Media Player and Winamp era, rebuilt with modern light |
-| [Modern](modern.md) | 23 | New scenes made for Sonolux |
+| [Modern](modern.md) | 24 | New scenes made for Sonolux |
 
 Thumbnails are stills from the built-in test song. On your screen they move with your music. List everything from a terminal with `sonolux list presets`.
 
@@ -39,6 +39,7 @@ Thumbnails are stills from the built-in test song. On your screen they move with
 <div class="sx-grid">
 <a class="sx-card" href="modern.html#preset-aurora"><img src="../_static/thumbs/aurora.jpg" width="384" height="216" loading="lazy" alt="Aurora"><span class="sx-name">Aurora</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-medium">medium</span></a>
 <a class="sx-card" href="modern.html#preset-cymatics"><img src="../_static/thumbs/cymatics.jpg" width="384" height="216" loading="lazy" alt="Cymatics"><span class="sx-name">Cymatics</span><span class="sx-cost sx-cost-medium">medium</span></a>
+<a class="sx-card" href="modern.html#preset-edge-glow"><img src="../_static/thumbs/edge-glow.jpg" width="384" height="216" loading="lazy" alt="Edge Glow"><span class="sx-name">Edge Glow</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
 <a class="sx-card" href="modern.html#preset-ferrofluid"><img src="../_static/thumbs/ferrofluid.jpg" width="384" height="216" loading="lazy" alt="Ferrofluid"><span class="sx-name">Ferrofluid</span><span class="sx-cost sx-cost-high">high</span></a>
 <a class="sx-card" href="modern.html#preset-field-lines"><img src="../_static/thumbs/field-lines.jpg" width="384" height="216" loading="lazy" alt="Field Lines"><span class="sx-name">Field Lines</span><span class="sx-cost sx-cost-medium">medium</span></a>
 <a class="sx-card" href="modern.html#preset-fractal-bloom"><img src="../_static/thumbs/fractal-bloom.jpg" width="384" height="216" loading="lazy" alt="Fractal Bloom"><span class="sx-name">Fractal Bloom</span><span class="sx-cost sx-cost-medium">medium</span></a>
@@ -67,15 +68,16 @@ Thumbnails are stills from the built-in test song. On your screen they move with
 | Id | Name | Category | Desktop-ready | Cost | Parameters |
 |---|---|---|---|---|---|
 | [`aurora`](modern.md#preset-aurora) | Aurora | modern | yes | medium | 4 |
-| [`bars`](classic.md#preset-bars) | Bars | classic | yes | low | 10 |
+| [`bars`](classic.md#preset-bars) | Bars | classic | yes | low | 11 |
 | [`circle`](classic.md#preset-circle) | Circle | classic | yes | low | 5 |
 | [`cymatics`](modern.md#preset-cymatics) | Cymatics | modern | no | medium | 3 |
+| [`edge-glow`](modern.md#preset-edge-glow) | Edge Glow | modern | yes | low | 8 |
 | [`ferrofluid`](modern.md#preset-ferrofluid) | Ferrofluid | modern | no | high | 3 |
 | [`field-lines`](modern.md#preset-field-lines) | Field Lines | modern | no | medium | 4 |
 | [`fractal-bloom`](modern.md#preset-fractal-bloom) | Fractal Bloom | modern | no | medium | 4 |
 | [`galaxy`](modern.md#preset-galaxy) | Galaxy | modern | no | medium | 4 |
 | [`graph`](classic.md#preset-graph) | Graph | classic | yes | low | 5 |
-| [`hyperspace`](modern.md#preset-hyperspace) | Hyperspace | modern | yes | low | 4 |
+| [`hyperspace`](modern.md#preset-hyperspace) | Hyperspace | modern | yes | low | 5 |
 | [`ink`](modern.md#preset-ink) | Ink | modern | no | high | 5 |
 | [`kaleido-feedback`](retro.md#preset-kaleido-feedback) | Kaleido Feedback | retro | no | medium | 4 |
 | [`liquid-chrome`](modern.md#preset-liquid-chrome) | Liquid Chrome | modern | no | high | 4 |
@@ -91,7 +93,7 @@ Thumbnails are stills from the built-in test song. On your screen they move with
 | [`reaction-diffusion`](modern.md#preset-reaction-diffusion) | Reaction Diffusion | modern | no | high | 4 |
 | [`retro-plasma`](retro.md#preset-retro-plasma) | Retro Plasma | retro | no | medium | 4 |
 | [`ridgeline`](modern.md#preset-ridgeline) | Ridgeline | modern | yes | low | 4 |
-| [`ripples`](modern.md#preset-ripples) | Ripples | modern | no | high | 4 |
+| [`ripples`](modern.md#preset-ripples) | Ripples | modern | no | high | 5 |
 | [`silk`](modern.md#preset-silk) | Silk | modern | yes | medium | 4 |
 | [`spiral-smoke`](retro.md#preset-spiral-smoke) | Spiral Smoke | retro | no | medium | 4 |
 | [`stained-glass`](modern.md#preset-stained-glass) | Stained Glass | modern | no | medium | 4 |

@@ -26,7 +26,7 @@ New here? Read these three in order and you will be watching your music dance in
 | Put the visualizer on the desktop | {doc}`desktop-mode` |
 | Make it your KDE Plasma wallpaper | {doc}`plasma-wallpaper` |
 | Go full screen | {doc}`fullscreen-mode` |
-| Browse all 35 visualizations | {doc}`visualizations/index` |
+| Browse all 36 visualizations | {doc}`visualizations/index` |
 | Change a setting | {doc}`configuration` |
 | Fix "I hear music but see nothing" | {doc}`audio` |
 | Make it lighter on your machine | {doc}`performance` |

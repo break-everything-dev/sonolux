@@ -25,6 +25,7 @@ Classic spectrum bars, refined: soft rounded bars with a gentle glow and falling
 | `bars` | int | `64` | 8–256 | **Bars.** Number of bars across the surface |
 | `gap` | float | `0.32` | 0–0.8 | **Gap.** Space between bars, as a fraction of each bar's slot |
 | `mirror` | bool | `off` | on / off | **Mirror.** Centre-out layout: bass in the middle, treble at both edges |
+| `stereo` | bool | `off` | on / off | **Stereo.** Left speaker on the left half, right speaker on the right (centre-out, as Mirror) |
 | `rounded` | bool | `on` | on / off | **Rounded caps.** Fully rounded bar ends |
 | `peaks` | bool | `on` | on / off | **Peak caps.** Small caps that mark recent peaks and fall slowly |
 | `glow` | float | `0.6` | 0–1.5 | **Glow.** Soft light around the bars |
@@ -40,6 +41,7 @@ Change them live with `sonolux param <name> <value>`, or set defaults in your co
 bars = 64
 gap = 0.32
 mirror = false
+stereo = false
 rounded = true
 peaks = true
 glow = 0.6

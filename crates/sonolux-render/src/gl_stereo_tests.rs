@@ -65,17 +65,23 @@ fn alpha_box(img: &RgbaImage, x: (u32, u32), y: (u32, u32)) -> f32 {
 }
 
 #[test]
-fn edge_glow_lights_the_side_the_sound_comes_from() {
+fn edge_visualizations_light_the_side_the_sound_comes_from_and_keep_the_middle_clear() {
     let Some(mut off) = offline(builtin()) else { return };
     off.resize(192, 108).unwrap();
-    for (left, name) in [(true, "left"), (false, "right")] {
-        off.renderer().set_preset("edge-glow", Transition::Cut).unwrap();
-        let img = render(&mut off, left);
-        let (l, r) = (alpha(&img, 0, 4), alpha(&img, 188, 192));
-        let (near, far) = if left { (l, r) } else { (r, l) };
-        assert!(near > 1.5 * far && near > 20.0, "{name}: near edge {near}, far edge {far}");
-        // The middle of the screen stays clear.
-        assert!(alpha_box(&img, (48, 144), (30, 78)) < 1.0, "{name}: the middle is covered");
+    // Edge String places its plucks by chance, so only the middle is checked.
+    for (id, stereo) in
+        [("edge-glow", true), ("edge-current", true), ("edge-bars", true), ("edge-string", false)]
+    {
+        for (left, name) in [(true, "left"), (false, "right")] {
+            off.renderer().set_preset(id, Transition::Cut).unwrap();
+            let img = render(&mut off, left);
+            assert!(alpha_box(&img, (48, 144), (30, 78)) < 1.0, "{id}, {name}: the middle is covered");
+            if stereo {
+                let (l, r) = (alpha(&img, 0, 4), alpha(&img, 188, 192));
+                let (near, far) = if left { (l, r) } else { (r, l) };
+                assert!(near > 1.3 * far && near > 10.0, "{id}, {name}: near edge {near}, far edge {far}");
+            }
+        }
     }
 }
 

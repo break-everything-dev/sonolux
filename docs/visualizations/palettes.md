@@ -34,13 +34,13 @@ Id: `molten`. Default for `wax-lamp`.
 
 <div class="sx-palette" role="img" aria-label="Glacier gradient" style="background: linear-gradient(90deg, #020617, #0c2d48, #145da0, #38bdf8, #a5f3fc, #f0fbff)"></div>
 
-Id: `ice`. Default for `hyperspace`, `polygon-shards`, `ridgeline`.
+Id: `ice`. Default for `edge-current`, `hyperspace`, `polygon-shards`, `ridgeline`.
 
 ## Vaporwave
 
 <div class="sx-palette" role="img" aria-label="Vaporwave gradient" style="background: linear-gradient(90deg, #1a0b2e, #b967ff, #ff71ce, #01cdfe, #05ffa1, #fffb96)"></div>
 
-Id: `vapor`. Default for `circle`, `fractal-bloom`, `ink`, `wave`.
+Id: `vapor`. Default for `circle`, `edge-bars`, `fractal-bloom`, `ink`, `wave`.
 
 ## Forest Canopy
 
@@ -58,7 +58,7 @@ Id: `spectrum`. Default for `kaleido-feedback`, `radial`, `stained-glass`.
 
 <div class="sx-palette" role="img" aria-label="Pastel Candy gradient" style="background: linear-gradient(90deg, #ffadad, #ffd6a5, #fdffb6, #caffbf, #9bf6ff, #a0c4ff, #bdb2ff, #ffc6ff)"></div>
 
-Id: `pastel`. Default for `mandala`, `silk`.
+Id: `pastel`. Default for `edge-string`, `mandala`, `silk`.
 
 ## Neon Noir
 

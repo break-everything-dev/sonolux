@@ -4,7 +4,7 @@
 
 New scenes made for Sonolux: landscapes, particle swarms, simulations and 3D worlds that move with the music.
 
-24 visualizations. Switch with `sonolux set <id>`.
+27 visualizations. Switch with `sonolux set <id>`.
 
 (preset-aurora)=
 ## Aurora
@@ -66,6 +66,78 @@ vibration = 1.0
 complexity = 0.5
 ```
 
+(preset-edge-bars)=
+## Edge Bars
+
+<img class="sx-thumb" src="../_static/thumbs/edge-bars.jpg" width="384" height="216" alt="Thumbnail of the Edge Bars visualization">
+
+Small spectrum bars along all four edges of the screen, pointing inwards, for films and games: the middle stays clear. Bass along the bottom, treble along the top, and each side follows its own speaker.
+
+- **Id:** `edge-bars`
+- **Category:** Modern
+- **Desktop-ready:** yes
+- **Cost:** low. Light on the GPU: a handful of texture reads per pixel.
+- **Tags:** `spectrum`, `minimal`, `stereo`, `cinematic`, `desktop`
+- **Default look:** palette `vapor`, bloom 0.45
+
+| Parameter | Type | Default | Range | What it does |
+|---|---|---|---|---|
+| `bars` | int | `200` | 24–256 | **Bars.** Number of bars round the whole frame |
+| `length` | float | `0.08` | 0.02–0.2 | **Length.** The longest bar, as a fraction of the screen's shorter side |
+| `gap` | float | `0.6` | 0–0.8 | **Gap.** Space between bars, as a fraction of each bar's slot |
+| `sensitivity` | float | `1` | 0.3–3 | **Sensitivity.** Scales bar lengths |
+| `glow` | float | `0.5` | 0–1.5 | **Glow.** Soft light around the bars |
+| `stereo` | bool | `on` | on / off | **Stereo.** Bars on the left edge follow the left speaker, on the right edge the right one |
+
+Change them live with `sonolux param <name> <value>`, or set defaults in your config:
+
+```toml
+[presets.edge-bars]
+bars = 200
+length = 0.08
+gap = 0.6
+sensitivity = 1.0
+glow = 0.5
+stereo = true
+```
+
+(preset-edge-current)=
+## Edge Current
+
+<img class="sx-thumb" src="../_static/thumbs/edge-current.jpg" width="384" height="216" alt="Thumbnail of the Edge Current visualization">
+
+Electricity running round the edges of the screen, for films and games: the middle stays clear. The current crawls in quiet scenes and races when the music picks up, treble makes the wire crackle, and beats send a surge round it.
+
+- **Id:** `edge-current`
+- **Category:** Modern
+- **Desktop-ready:** yes
+- **Cost:** low. Light on the GPU: a handful of texture reads per pixel.
+- **Tags:** `minimal`, `stereo`, `cinematic`, `energetic`, `desktop`
+- **Default look:** palette `ice`, bloom 0.6
+
+| Parameter | Type | Default | Range | What it does |
+|---|---|---|---|---|
+| `speed` | float | `1` | 0.2–3 | **Speed.** How fast the current runs; it also follows the pace of the music |
+| `packets` | int | `5` | 1–16 | **Sparks.** How many bright sparks travel round the frame |
+| `crackle` | float | `0.8` | 0–2 | **Crackle.** How much the treble makes the wire jitter |
+| `thickness` | float | `1.5` | 0.5–5 | **Thickness.** Wire thickness (pixels on a 1080p screen; scales with the output) |
+| `inset` | float | `0.012` | 0–0.1 | **Inset.** Distance of the wire from the screen edge, as a fraction of its shorter side |
+| `glow` | float | `1` | 0–2 | **Glow.** Soft light around the wire |
+| `stereo` | bool | `on` | on / off | **Stereo.** Each side of the wire glows with its own speaker |
+
+Change them live with `sonolux param <name> <value>`, or set defaults in your config:
+
+```toml
+[presets.edge-current]
+speed = 1.0
+packets = 5
+crackle = 0.8
+thickness = 1.5
+inset = 0.012
+glow = 1.0
+stereo = true
+```
+
 (preset-edge-glow)=
 ## Edge Glow
 
@@ -103,6 +175,47 @@ follow = 0.7
 idle = 0.15
 spread = 0.8
 drift = 0.5
+```
+
+(preset-edge-string)=
+## Edge String
+
+<img class="sx-thumb" src="../_static/thumbs/edge-string.jpg" width="384" height="216" alt="Thumbnail of the Edge String visualization">
+
+A fine line round the edges of the screen, for films and games: a plain, calm rectangle when it is quiet. The music plucks it like a string, and the waves run round the frame and settle; beats pluck it on the side the sound comes from.
+
+- **Id:** `edge-string`
+- **Category:** Modern
+- **Desktop-ready:** yes
+- **Cost:** low. Light on the GPU: a handful of texture reads per pixel.
+- **Tags:** `calm`, `minimal`, `stereo`, `cinematic`, `waveform`, `desktop`
+- **Default look:** palette `pastel`, bloom 0.5
+
+| Parameter | Type | Default | Range | What it does |
+|---|---|---|---|---|
+| `amplitude` | float | `1` | 0.2–3 | **Swing.** How far the string swings when plucked |
+| `drive` | float | `0.7` | 0–2 | **Sound.** How much the sound itself keeps the string moving: the left speaker shakes the left side, the right speaker the right |
+| `pluck` | float | `1` | 0–2 | **Pluck.** How hard beats pluck the string |
+| `shimmer` | float | `0.6` | 0–2 | **Shimmer.** How much the treble makes the string tremble |
+| `damping` | float | `0.4` | 0–1 | **Settling.** How quickly the waves die down (0 = they ring for long) |
+| `follow` | float | `0.7` | 0–1 | **Follow the sound.** Plucks land on the side of the speaker the sound comes from (0 = anywhere) |
+| `inset` | float | `0.035` | 0.01–0.1 | **Inset.** Distance of the line from the screen edge, as a fraction of its shorter side |
+| `thickness` | float | `1.6` | 0.5–5 | **Thickness.** Line thickness (pixels on a 1080p screen; scales with the output) |
+| `glow` | float | `0.8` | 0–2 | **Glow.** Soft light around the line |
+
+Change them live with `sonolux param <name> <value>`, or set defaults in your config:
+
+```toml
+[presets.edge-string]
+amplitude = 1.0
+drive = 0.7
+pluck = 1.0
+shimmer = 0.6
+damping = 0.4
+follow = 0.7
+inset = 0.035
+thickness = 1.6
+glow = 0.8
 ```
 
 (preset-ferrofluid)=

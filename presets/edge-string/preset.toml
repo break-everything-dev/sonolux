@@ -1,0 +1,124 @@
+id = "edge-string"
+name = "Edge String"
+description = "A fine line round the edges of the screen, for films and games: a plain, calm rectangle when it is quiet. The music plucks it like a string, and the waves run round the frame and settle; beats pluck it on the side the sound comes from."
+category = "modern"
+tags = ["calm", "minimal", "stereo", "cinematic", "waveform", "desktop"]
+transparent = true
+cost = "low"
+thumbnail_time = 44.0
+
+[defaults]
+palette = "pastel"
+bloom = 0.5
+
+[[param]]
+id = "amplitude"
+label = "Swing"
+kind = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+step = 0.05
+description = "How far the string swings when plucked"
+
+[[param]]
+id = "drive"
+label = "Sound"
+kind = "float"
+default = 0.7
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How much the sound itself keeps the string moving: the left speaker shakes the left side, the right speaker the right"
+
+[[param]]
+id = "pluck"
+label = "Pluck"
+kind = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How hard beats pluck the string"
+
+[[param]]
+id = "shimmer"
+label = "Shimmer"
+kind = "float"
+default = 0.6
+min = 0.0
+max = 2.0
+step = 0.05
+description = "How much the treble makes the string tremble"
+
+[[param]]
+id = "damping"
+label = "Settling"
+kind = "float"
+default = 0.4
+min = 0.0
+max = 1.0
+step = 0.05
+description = "How quickly the waves die down (0 = they ring for long)"
+
+[[param]]
+id = "follow"
+label = "Follow the sound"
+kind = "float"
+default = 0.7
+min = 0.0
+max = 1.0
+step = 0.05
+description = "Plucks land on the side of the speaker the sound comes from (0 = anywhere)"
+
+[[param]]
+id = "inset"
+label = "Inset"
+kind = "float"
+default = 0.035
+min = 0.01
+max = 0.1
+step = 0.002
+description = "Distance of the line from the screen edge, as a fraction of its shorter side"
+
+[[param]]
+id = "thickness"
+label = "Thickness"
+kind = "float"
+default = 1.6
+min = 0.5
+max = 5.0
+step = 0.1
+description = "Line thickness (pixels on a 1080p screen; scales with the output)"
+
+[[param]]
+id = "glow"
+label = "Glow"
+kind = "float"
+default = 0.8
+min = 0.0
+max = 2.0
+step = 0.05
+description = "Soft light around the line"
+
+# The string: 1024 points evenly round the frame (t of edge.glsl).
+# r = displacement now, g = the step before (wave equation).
+[[buffer]]
+id = "wire"
+size = [1024, 1]
+format = "rgba32f"
+filter = "linear"
+wrap = "repeat"
+persistent = true
+
+[[pass]]
+name = "waves"
+fragment = "waves.frag"
+target = "wire"
+inputs = ["wire"]
+repeat = 6
+
+[[pass]]
+name = "line"
+fragment = "line.frag"
+inputs = ["wire"]

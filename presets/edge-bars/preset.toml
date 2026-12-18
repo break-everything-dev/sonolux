@@ -1,0 +1,88 @@
+id = "edge-bars"
+name = "Edge Bars"
+description = "Small spectrum bars along all four edges of the screen, pointing inwards, for films and games: the middle stays clear. Bass along the bottom, treble along the top, and each side follows its own speaker."
+category = "modern"
+tags = ["spectrum", "minimal", "stereo", "cinematic", "desktop"]
+transparent = true
+cost = "low"
+thumbnail_time = 44.0
+
+[defaults]
+palette = "vapor"
+bloom = 0.45
+
+[[param]]
+id = "bars"
+label = "Bars"
+kind = "int"
+default = 200
+min = 24
+max = 256
+step = 1
+description = "Number of bars round the whole frame"
+
+[[param]]
+id = "length"
+label = "Length"
+kind = "float"
+default = 0.08
+min = 0.02
+max = 0.2
+step = 0.005
+description = "The longest bar, as a fraction of the screen's shorter side"
+
+[[param]]
+id = "gap"
+label = "Gap"
+kind = "float"
+default = 0.6
+min = 0.0
+max = 0.8
+step = 0.01
+description = "Space between bars, as a fraction of each bar's slot"
+
+[[param]]
+id = "sensitivity"
+label = "Sensitivity"
+kind = "float"
+default = 1.0
+min = 0.3
+max = 3.0
+step = 0.05
+description = "Scales bar lengths"
+
+[[param]]
+id = "glow"
+label = "Glow"
+kind = "float"
+default = 0.5
+min = 0.0
+max = 1.5
+step = 0.05
+description = "Soft light around the bars"
+
+[[param]]
+id = "stereo"
+label = "Stereo"
+kind = "bool"
+default = true
+description = "Bars on the left edge follow the left speaker, on the right edge the right one"
+
+# One texel per bar: r = level, g = how fast it is falling.
+[[buffer]]
+id = "levels"
+size = [256, 1]
+format = "rgba16f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "levels"
+fragment = "levels.frag"
+target = "levels"
+inputs = ["levels"]
+
+[[pass]]
+name = "bars"
+fragment = "bars.frag"
+inputs = ["levels"]

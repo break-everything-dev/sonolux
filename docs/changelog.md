@@ -10,6 +10,8 @@ All notable changes to Sonolux are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+* **Edge Glow**, a new visualization for films and games: a soft light round the edges of the screen that leaves the middle clear. Bass glows along the bottom, treble along the top, and each side follows its own speaker, so a sound moving between them moves the light. See "A glow round the screen while you watch" in the desktop-mode docs.
+* **Stereo for visualizations.** The analyzer now reports left and right loudness, where the sound sits between the speakers (`uBalance`) and how wide the mix is (`uWidth`), and shaders get `bandL`, `bandR` and `balanceAt`. Bars has a **Stereo** option (left speaker on the left half), Hyperspace turns towards the speaker the sound comes from, and Ripples drops its stones and rain nearer it ("Follow the sound" in both; 0 turns it off).
 * Keep a visualization: `sonolux keep` (and `keep --off`), `sonolux set ID --keep`, a pin on the control panel's *Now playing* page, and `K` in full-screen and window views. A kept instance is left alone by the playlist; switching by hand while kept keeps the new one. Instances from the config file remember it there (`preset`), and `sonolux status` marks them `(kept)`.
 * First public preview: 35 visualizations (7 classic, 5 retro, 23 modern; 17 of them desktop-ready) and 20 colour palettes.
 * Desktop mode: transparent, click-through layer on X11 and Wayland (layer-shell, or XWayland on GNOME).

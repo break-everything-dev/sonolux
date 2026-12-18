@@ -10,7 +10,7 @@
 
 <div class="sx-palette" role="img" aria-label="Aurora gradient" style="background: linear-gradient(90deg, #020b1a 0.0%, #073b4c 25.0%, #00a896 50.0%, #5cffb0 70.0%, #c6ff9e 85.0%, #ff7ad9 100.0%)"></div>
 
-Id: `aurora`. Default for `aurora`.
+Id: `aurora`. Default for `aurora`, `edge-glow`.
 
 ## Synthwave
 

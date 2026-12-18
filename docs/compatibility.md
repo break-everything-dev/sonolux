@@ -33,7 +33,7 @@ Versions used: Xvfb 21.1, XWayland 23.2, Mesa 25.2 (llvmpipe), picom 10.2, Openb
 | Part | Status |
 |---|---|
 | Streams (`mode = "stream"`) through PipeWire with WirePlumber | ✓ frames by node id and by `object.serial`, RGBA at the frame rate, new sizes (renegotiated), pictures, pausing, nobody watching, a consumer that cannot take the format, a node PipeWire removes, a PipeWire restart, streams from the config file, owner and expiry clean-up, and a window that keeps drawing meanwhile (`tools/verify-stream.sh`) |
-| Shown by KDE's PipeWire QML module | ✓ KPipeWire 5.27 (Qt 5) showed the stream; Plasma 6 uses KPipeWire 6 |
+| Shown by KDE's PipeWire QML module | ✓ KPipeWire 5.27 (Qt 5) and KPipeWire 6.6 (Qt 6, with PipeWire 1.6 and WirePlumber 0.5, unpacked from Ubuntu 26.04's packages) showed the stream in the right place. KPipeWire 6 reads a shared-memory buffer from the start of its file, so Sonolux gives each buffer its own file; `verify-stream.sh` checks that layout |
 | The wallpaper's own QML (`main.qml`, `Stream.qml`) | ~ ran on Qt 5 with small stand-ins for Plasma's wallpaper item and command engine: it started the daemon, got the stream, showed it with the picture and closed it again |
 | The settings dialog (`config.qml`) | ✗ only checked for syntax (Qt 6 `qmlformat`) |
 | A real Plasma 6 session | ✗ not checked yet |

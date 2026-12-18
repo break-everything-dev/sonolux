@@ -10,7 +10,15 @@
 //!
 //! TARGET is a node id, or `serial:N` for an object serial (as newer
 //! KPipeWire connects). Prints the negotiated format and, at the end,
-//! `FRAMES n FPS f` (frames per second while frames arrived).
+//! `FRAMES n FPS f` (frames per second while frames arrived), the buffer
+//! layouts seen (`BUFFER MemFd mapoffset 0`), and `KPIPEWIRE-VIEW same n
+//! differs m`: for shared-memory (MemFd) buffers, whether reading the frame
+//! as KPipeWire 6 does (mapping the file from offset 0 and ignoring
+//! `mapoffset`) gives the real frame.
+//!
+//! Buffers are asked for as KPipeWire 6 asks: MemFd or MemPtr, two to
+//! sixteen, with a header and a cursor metadata area, not mapped by PipeWire
+//! (so MemFd buffers arrive as files to map).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a test tool: a panic is the right failure
 
@@ -29,6 +37,101 @@ struct Seen {
     last: Option<Instant>,
     image: Vec<u8>,
     stride: usize,
+    layouts: std::collections::BTreeSet<(String, u32)>,
+    kpipewire_same: u32,
+    kpipewire_differs: u32,
+}
+
+/// Map a MemFd buffer's file from offset 0, as KPipeWire 6 does, and return
+/// the frame at `start..start + len` and whether KPipeWire's view (the first
+/// `len` bytes) is the same.
+fn read_memfd(fd: i32, map_len: usize, start: usize, len: usize) -> Option<(Vec<u8>, bool)> {
+    if start + len > map_len {
+        return None;
+    }
+    // SAFETY: a read-only private mapping of a descriptor PipeWire gave us.
+    let map = unsafe { libc::mmap(std::ptr::null_mut(), map_len, libc::PROT_READ, libc::MAP_PRIVATE, fd, 0) };
+    if map == libc::MAP_FAILED {
+        return None;
+    }
+    // SAFETY: `map` holds `map_len` readable bytes.
+    let file = unsafe { std::slice::from_raw_parts(map.cast::<u8>(), map_len) };
+    let result = (file[start..start + len].to_vec(), file[..len] == file[start..start + len]);
+    // SAFETY: the mapping made above.
+    unsafe { libc::munmap(map, map_len) };
+    Some(result)
+}
+
+/// KPipeWire 6's metadata request: a header, and room for a 64x64 cursor.
+fn meta_params() -> [Vec<u8>; 2] {
+    use spa::pod::{ChoiceValue, Object, Property, Value};
+    use spa::utils::{Choice, ChoiceEnum, ChoiceFlags, Id};
+    let cursor = |side: i32| {
+        (std::mem::size_of::<spa::sys::spa_meta_cursor>() + std::mem::size_of::<spa::sys::spa_meta_bitmap>())
+            as i32
+            + side * side * 4
+    };
+    let meta = |kind: u32, size: Value| {
+        let object = Object {
+            type_: spa::sys::SPA_TYPE_OBJECT_ParamMeta,
+            id: spa::sys::SPA_PARAM_Meta,
+            properties: vec![
+                Property::new(spa::sys::SPA_PARAM_META_type, Value::Id(Id(kind))),
+                Property::new(spa::sys::SPA_PARAM_META_size, size),
+            ],
+        };
+        spa::pod::serialize::PodSerializer::serialize(
+            std::io::Cursor::new(Vec::new()),
+            &Value::Object(object),
+        )
+        .unwrap()
+        .0
+        .into_inner()
+    };
+    [
+        meta(spa::sys::SPA_META_Header, Value::Int(std::mem::size_of::<spa::sys::spa_meta_header>() as i32)),
+        meta(
+            spa::sys::SPA_META_Cursor,
+            Value::Choice(ChoiceValue::Int(Choice(
+                ChoiceFlags::empty(),
+                ChoiceEnum::Range { default: cursor(64), min: cursor(1), max: cursor(1024) },
+            ))),
+        ),
+    ]
+}
+
+/// KPipeWire 6's buffer request: 3 (2 to 16) buffers, MemFd or MemPtr.
+fn buffers_param() -> Vec<u8> {
+    use spa::pod::{ChoiceValue, Object, Property, Value};
+    use spa::utils::{Choice, ChoiceEnum, ChoiceFlags};
+    let object = Object {
+        type_: spa::sys::SPA_TYPE_OBJECT_ParamBuffers,
+        id: spa::sys::SPA_PARAM_Buffers,
+        properties: vec![
+            Property::new(
+                spa::sys::SPA_PARAM_BUFFERS_buffers,
+                Value::Choice(ChoiceValue::Int(Choice(
+                    ChoiceFlags::empty(),
+                    ChoiceEnum::Range { default: 3, min: 2, max: 16 },
+                ))),
+            ),
+            Property::new(spa::sys::SPA_PARAM_BUFFERS_align, Value::Int(16)),
+            Property::new(
+                spa::sys::SPA_PARAM_BUFFERS_dataType,
+                Value::Choice(ChoiceValue::Int(Choice(
+                    ChoiceFlags::empty(),
+                    ChoiceEnum::Flags {
+                        default: (1 << spa::sys::SPA_DATA_MemFd) | (1 << spa::sys::SPA_DATA_MemPtr),
+                        flags: vec![],
+                    },
+                ))),
+            ),
+        ],
+    };
+    spa::pod::serialize::PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &Value::Object(object))
+        .unwrap()
+        .0
+        .into_inner()
 }
 
 fn main() {
@@ -60,7 +163,7 @@ fn main() {
     let _listener = stream
         .add_local_listener_with_user_data(())
         .state_changed(|_, _, old, new| eprintln!("state {old:?} -> {new:?}"))
-        .param_changed(move |_, _, id, param| {
+        .param_changed(move |stream, _, id, param| {
             let Some(param) = param else { return };
             if id != spa::param::ParamType::Format.as_raw() {
                 return;
@@ -70,6 +173,13 @@ fn main() {
                 println!("FORMAT {:?} {}x{}", info.format(), info.size().width, info.size().height);
                 seen_f.lock().unwrap().size = (info.size().width, info.size().height);
             }
+            let bytes = buffers_param();
+            let [header, cursor] = meta_params();
+            let _ = stream.update_params(&mut [
+                Pod::from_bytes(&bytes).unwrap(),
+                Pod::from_bytes(&header).unwrap(),
+                Pod::from_bytes(&cursor).unwrap(),
+            ]);
         })
         .process(move |stream, _| {
             let Some(mut buffer) = stream.dequeue_buffer() else { return };
@@ -77,16 +187,40 @@ fn main() {
             let Some(d) = datas.first_mut() else { return };
             let (size, offset, stride) =
                 (d.chunk().size() as usize, d.chunk().offset() as usize, d.chunk().stride());
-            let Some(bytes) = d.data() else { return };
-            if size == 0 || offset + size > bytes.len() {
+            let kind = format!("{:?}", d.type_());
+            let raw = d.as_raw();
+            let mapoffset = raw.mapoffset as usize;
+            // The real frame, and (MemFd) what KPipeWire 6 shows: the file
+            // from offset 0, ignoring `mapoffset` and the chunk's offset.
+            if size == 0 {
                 return;
             }
+            let (frame, kpipewire) = if raw.type_ == spa::sys::SPA_DATA_MemFd {
+                let Some((frame, same)) =
+                    read_memfd(raw.fd as i32, raw.maxsize as usize + mapoffset, mapoffset + offset, size)
+                else {
+                    return;
+                };
+                (frame, Some(same))
+            } else {
+                let Some(bytes) = d.data() else { return };
+                if offset + size > bytes.len() {
+                    return;
+                }
+                (bytes[offset..offset + size].to_vec(), None)
+            };
             let mut s = seen_p.lock().unwrap();
+            s.layouts.insert((kind, mapoffset as u32));
+            match kpipewire {
+                Some(true) => s.kpipewire_same += 1,
+                Some(false) => s.kpipewire_differs += 1,
+                None => {}
+            }
             let now = Instant::now();
             s.first.get_or_insert(now);
             s.last = Some(now);
             s.frames += 1;
-            s.image = bytes[offset..offset + size].to_vec();
+            s.image = frame;
             s.stride = stride.max(0) as usize;
         })
         .register()
@@ -145,12 +279,7 @@ fn main() {
     .into_inner();
     let mut params = [Pod::from_bytes(&bytes).unwrap()];
     stream
-        .connect(
-            spa::utils::Direction::Input,
-            node,
-            pw::stream::StreamFlags::AUTOCONNECT | pw::stream::StreamFlags::MAP_BUFFERS,
-            &mut params,
-        )
+        .connect(spa::utils::Direction::Input, node, pw::stream::StreamFlags::AUTOCONNECT, &mut params)
         .unwrap();
 
     let ml = mainloop.clone();
@@ -164,6 +293,10 @@ fn main() {
         _ => 0.0,
     };
     println!("FRAMES {} FPS {fps:.1}", s.frames);
+    for (kind, mapoffset) in &s.layouts {
+        println!("BUFFER {kind} mapoffset {mapoffset}");
+    }
+    println!("KPIPEWIRE-VIEW same {} differs {}", s.kpipewire_same, s.kpipewire_differs);
     if s.frames > 0 && s.size.0 > 0 {
         let (w, h) = s.size;
         let stride = if s.stride > 0 { s.stride } else { w as usize * 4 };

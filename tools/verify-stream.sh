@@ -10,7 +10,8 @@
 # when `open` is not repeated in time, and on `close`, without disturbing a
 # window; a bad request starts nothing; streams from the config file start
 # with the daemon and come back after PipeWire restarts; `wallpaper
-# install` writes the Plasma package. With
+# install` writes the Plasma package. Buffers are one memfd each with the
+# frame at offset 0, which is how KPipeWire 6 reads them. With
 # qmlscene and KDE's Qt 5 PipeWire module, the wallpaper's own QML (with
 # stand-ins for Plasma) shows the stream through KPipeWire.
 #
@@ -41,7 +42,7 @@ ko() { echo "FAIL  $*"; FAIL=$((FAIL + 1)); }
 check() { local name=$1; shift; if "$@"; then ok "$name"; else ko "$name"; fi; }
 json() { python3 -c "import json,sys; print(json.load(sys.stdin).get('$1'))"; }
 # frames TARGET SECS NAME: watch a stream; leaves $OUT/NAME.png and .txt.
-frames() { timeout 30 "$DUMP" "$1" "$2" "$OUT/$3.png" >"$OUT/$3.txt" 2>"$OUT/$3.err"; }
+frames() { timeout 30 "$DUMP" "$1" "$2" "$OUT/$3.png" ${4:-} >"$OUT/$3.txt" 2>"$OUT/$3.err"; } # target secs name [nv12]
 count() { sed -n 's/^FRAMES \([0-9]*\).*/\1/p' "$OUT/$1.txt"; }
 fps() { sed -n 's/^FRAMES [0-9]* FPS \([0-9.]*\)/\1/p' "$OUT/$1.txt"; }
 # colours NAME X,Y=RRGGBB ...
@@ -131,12 +132,22 @@ echo "      ($(count by-node) frames, $F fps)"
 check "watched by node: about 30 frames a second" python3 -c "import sys; sys.exit(0 if 20 <= float('${F:-0}') <= 33 else 1)"
 frames "serial:$SERIAL" 2 by-serial
 check "watched by serial (as newer KPipeWire connects)" test "$(count by-serial)" -gt 20
+# KPipeWire 6 maps a shared-memory buffer's file from offset 0 and ignores
+# where the frame is in it: each buffer must be its own memfd with the frame
+# at the start, or Plasma shows it shifted sideways. pw_video_dump asks for
+# buffers as KPipeWire does and also reads them its way.
+buffers_ok() { # name
+    [ "$(grep -c '^BUFFER' "$OUT/$1.txt")" = 1 ] && grep -q '^BUFFER DataType::MemFd mapoffset 0$' "$OUT/$1.txt" &&
+        grep -qE '^KPIPEWIRE-VIEW same [1-9][0-9]* differs 0$' "$OUT/$1.txt"
+}
+check "buffers: one memfd each, frame at offset 0 (as KPipeWire 6 reads it)" buffers_ok by-node
 
 "$BIN" --json wallpaper open wall --size 800x450 --background "$OUT/quad.png" --fit contain >"$OUT/open2.json"
 SERIAL2=$(json serial <"$OUT/open2.json")
 check "a new size: the same stream (same serial)" test "$SERIAL2" = "$SERIAL"
 frames "serial:$SERIAL2" 2 picture
 check "a new size: renegotiated to 800x450" grep -q "800x450" "$OUT/picture.txt"
+check "a new size: new buffers, still one memfd each at offset 0" buffers_ok picture
 # Contain: 450x450 in the middle (x 175..625), black bars at the sides.
 check "a picture under the visuals (contain)" colours picture 50,225=000000 750,225=000000 200,20=dc2828 600,430=28c83c
 see_through() {
@@ -296,7 +307,8 @@ EOF
     wait "$Q"
     # The 640x360 frame shown at 1280x720: contain puts the picture at x 280..1000.
     # (Top corners: visualizations rarely draw there.)
-    check "plasma: KPipeWire shows the stream (picture and bars)" colours kpipewire 100,360=000000 1180,360=000000 300,20=dc2828 980,20=1e5ac8
+    # Letterbox samples near the top: the bars can reach mid-height.
+    check "plasma: KPipeWire shows the stream (picture and bars)" colours kpipewire 100,15=000000 1180,15=000000 300,20=dc2828 980,20=1e5ac8
     check "plasma: the wallpaper closes its stream when it goes" grep -q "CMD .*'close' 'wallpaper-" "$H/show.log"
     kill "$XV" 2>/dev/null
 else

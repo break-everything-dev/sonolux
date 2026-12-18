@@ -11,7 +11,7 @@ use crate::gl_util::{compile_shader, link_program};
 use crate::ubo::{FrameUniforms, FRAME_FIELDS};
 use crate::{OfflineRenderer, RenderError, RenderSettings, Transition};
 
-fn offline(library: PresetLibrary) -> Option<OfflineRenderer> {
+pub(crate) fn offline(library: PresetLibrary) -> Option<OfflineRenderer> {
     match OfflineRenderer::new(
         32,
         32,
@@ -146,12 +146,16 @@ fn synth_frame(i: u32) -> AudioFrame {
             bpm: 120.0,
             music_time: f64::from(t) * 1.2,
             silence: 0.0,
+            energy_left: 0.6,
+            energy_right: 0.5,
+            balance: -0.1,
+            width: 0.3,
         },
         sequence: u64::from(i),
     }
 }
 
-fn info(i: u32, transparent: bool) -> FrameInfo {
+pub(crate) fn info(i: u32, transparent: bool) -> FrameInfo {
     FrameInfo {
         time: f64::from(i) / 60.0,
         delta: 1.0 / 60.0,
@@ -180,7 +184,7 @@ fn save_debug(img: &RgbaImage, name: &str) {
     }
 }
 
-fn builtin() -> PresetLibrary {
+pub(crate) fn builtin() -> PresetLibrary {
     let lib = PresetLibrary::builtin();
     assert!(lib.errors().is_empty(), "broken built-in presets: {:#?}", lib.errors());
     lib

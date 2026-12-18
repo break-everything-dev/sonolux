@@ -101,6 +101,8 @@ pub enum Key {
     F11,
     /// The letter H.
     H,
+    /// The letter K.
+    K,
     /// The letter P.
     P,
     /// The letter R.
@@ -131,6 +133,7 @@ impl Key {
             0xffc8 => Self::F11,            // XK_F11
             0x0066 | 0x0046 => Self::F,     // f F
             0x0068 | 0x0048 => Self::H,     // h H
+            0x006b | 0x004b => Self::K,     // k K
             0x0070 | 0x0050 => Self::P,     // p P
             0x0072 | 0x0052 => Self::R,     // r R
             0x0071 | 0x0051 => Self::Q,     // q Q
@@ -154,6 +157,7 @@ impl Key {
             33 => Self::F,
             87 => Self::F11,
             35 => Self::H,
+            37 => Self::K,
             25 => Self::P,
             19 => Self::R,
             16 => Self::Q,
@@ -185,6 +189,8 @@ mod tests {
         assert_eq!(Key::from_keysym(0xffb3), Key::Digit(3));
         assert_eq!(Key::from_keysym(0xffc8), Key::F11);
         assert_eq!(Key::from_keysym(u32::from(b'z')), Key::Other);
+        assert_eq!(Key::from_keysym(u32::from(b'k')), Key::K);
+        assert_eq!(Key::from_keysym(u32::from(b'K')), Key::K);
     }
 
     #[test]
@@ -193,5 +199,6 @@ mod tests {
         assert_eq!(Key::from_evdev(2), Key::Digit(1));
         assert_eq!(Key::from_evdev(11), Key::Digit(0));
         assert_eq!(Key::from_evdev(87), Key::F11);
+        assert_eq!(Key::from_evdev(37), Key::K);
     }
 }

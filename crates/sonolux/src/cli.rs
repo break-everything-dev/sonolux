@@ -141,6 +141,24 @@ pub enum Command {
     Set {
         /// Preset id (see `sonolux list presets`).
         preset: String,
+        /// Keep it: the playlist stops changing it (see `sonolux keep`).
+        #[arg(long)]
+        keep: bool,
+        #[command(flatten)]
+        target: Target,
+    },
+    /// Keep the visualization showing now: the playlist stops changing it.
+    #[command(after_help = concat!(
+        "Switching by hand while kept (next, prev, random, set, the control panel) keeps the new one.\n\
+         Instances from the config file remember it there, as their `preset`.\n\n\
+         Examples:\n  sonolux keep\n  sonolux keep --off        # let the playlist rotate again\n  \
+         sonolux set aurora --keep\n\n",
+        targeting!()
+    ))]
+    Keep {
+        /// Let the playlist rotate again.
+        #[arg(long)]
+        off: bool,
         #[command(flatten)]
         target: Target,
     },
@@ -773,12 +791,19 @@ mod tests {
         assert!(matches!(cli.command, Command::Prev(_)));
         let cli = parse(&["set", "aurora", "--instance", "desktop"]);
         match cli.command {
-            Command::Set { preset, target } => {
+            Command::Set { preset, keep, target } => {
                 assert_eq!(preset, "aurora");
+                assert!(!keep);
                 assert_eq!(target.instance.as_deref(), Some("desktop"));
             }
             other => panic!("{other:?}"),
         }
+        assert!(matches!(parse(&["set", "aurora", "--keep"]).command, Command::Set { keep: true, .. }));
+        assert!(matches!(parse(&["keep"]).command, Command::Keep { off: false, .. }));
+        let cli = parse(&["keep", "--off", "-i", "desktop"]);
+        assert!(
+            matches!(cli.command, Command::Keep { off: true, target: Target { instance: Some(ref n) } } if n == "desktop")
+        );
     }
 
     #[test]

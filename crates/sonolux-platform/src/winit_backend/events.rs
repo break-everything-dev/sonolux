@@ -150,6 +150,7 @@ fn map_key(key: &WKey) -> Key {
             Some(' ') => Key::Space,
             Some('f') => Key::F,
             Some('h') => Key::H,
+            Some('k') => Key::K,
             Some('p') => Key::P,
             Some('r') => Key::R,
             Some('q') => Key::Q,
@@ -170,5 +171,6 @@ mod tests {
         assert_eq!(map_key(&WKey::Character("F".into())), Key::F);
         assert_eq!(map_key(&WKey::Character("5".into())), Key::Digit(5));
         assert_eq!(map_key(&WKey::Character("x".into())), Key::Other);
+        assert_eq!(map_key(&WKey::Character("K".into())), Key::K);
     }
 }

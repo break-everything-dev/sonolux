@@ -132,7 +132,11 @@ mod tests {
                 ..GraphicsState::default()
             },
             instances: Some(vec![InstanceSnapshot {
-                cfg: InstanceConfig { name: "desktop".into(), ..InstanceConfig::default() },
+                cfg: InstanceConfig {
+                    name: "desktop".into(),
+                    preset: Some("bars".into()),
+                    ..InstanceConfig::default()
+                },
                 from_config: true,
                 preset: "bars".into(),
                 palette: "ocean".into(),
@@ -141,6 +145,8 @@ mod tests {
                 session_params: Default::default(),
                 layer_override: Some(sonolux_core::config::Layer::Bottom),
                 config_layer: Some(sonolux_core::config::Layer::Top),
+                preset_chosen: true,
+                config_preset: None,
                 stream_owner: Some(4242),
                 stream_expire: Some(120),
             }]),

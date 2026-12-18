@@ -1311,6 +1311,7 @@ impl AppHandler<AppEvent> for Glue {
             Key::Right => Some(KeyAction::Next),
             Key::Space => Some(KeyAction::Random),
             Key::P => Some(KeyAction::TogglePause),
+            Key::K => Some(KeyAction::ToggleKeep),
             Key::H => Some(KeyAction::Help),
             Key::Up => Some(KeyAction::SensitivityUp),
             Key::Down => Some(KeyAction::SensitivityDown),

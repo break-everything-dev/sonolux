@@ -21,10 +21,11 @@ Use the sidebar, or `Ctrl+1` to `Ctrl+5`.
 
 ### Now playing
 
-![The Now playing page: Aurora with transport buttons, live level meters and desktop layer controls](_static/gui/now-playing.png)
+![The Now playing page: Aurora, kept, with transport buttons and the Keep pin, live level meters and desktop layer controls](_static/gui/now-playing.png)
 
 * The big card shows the current visualization, its category, whether it is **desktop-ready**, and a small dot gauge for how demanding it is.
 * **Previous, Pause/Play, Next and Random** do what they say. **Full screen** opens this visualization full screen on your primary monitor.
+* **Keep** (the pin) leaves this visualization on: the playlist stops changing it, and the card says *Kept*. Switching by hand while kept (here, in the Gallery or with a key) keeps the new one. Click the pin again to let the playlist change it. Instances from your config file remember what they keep there.
 * **Live audio** shows what Sonolux hears: bass, mids and treble meters (with falling peak marks) and a ring for beat and energy. It is the quickest way to see whether audio capture works. If it says it cannot hear anything, see {doc}`audio`.
 * **Desktop layer** adjusts the opacity and the colours of the selected instance.
 
@@ -88,6 +89,7 @@ Settings are grouped in plain language, and each change is saved to your config 
 | `R` | Random visualization |
 | `Space` | Pause or resume |
 | `F` | Open full screen |
+| `K` | Keep this visualization, or let the playlist change it again |
 | `Ctrl+1` to `Ctrl+5` | Switch page |
 | `Ctrl+F` | Search the gallery |
 

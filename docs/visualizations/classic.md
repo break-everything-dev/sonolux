@@ -31,7 +31,7 @@ Classic spectrum bars, refined: soft rounded bars with a gentle glow and falling
 | `gradient` | float | `0.35` | 0–1 | **Colour by frequency.** 0 colours bars by height, 1 by frequency (palette across the screen) |
 | `height` | float | `0.88` | 0.2–1 | **Height.** Tallest bar as a fraction of the surface height |
 | `sensitivity` | float | `1` | 0.3–3 | **Sensitivity.** Scales bar heights |
-| `flip` | bool | `off` | on / off | **Hang from top.** Grow downwards from the top edge (for top-anchored instances) |
+| `flip` | bool | `off` | on / off | **Hang from top.** Bars grow down from the top of this visualizer's own area, not the screen's. For the top of the screen, place the instance on the top edge (Instances page, or anchor = "top") |
 
 Change them live with `sonolux param <name> <value>`, or set defaults in your config:
 

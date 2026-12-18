@@ -101,6 +101,16 @@ pub enum Request {
         /// Preset id.
         preset: String,
     },
+    /// Keep the visualization showing now (no automatic changes; switching
+    /// by hand keeps the new one), or with `keep: false` let the playlist
+    /// rotate again. Saving it in the config file is up to the client.
+    Keep {
+        /// Target instance.
+        #[serde(default)]
+        instance: Option<String>,
+        /// Keep (`true`) or rotate again (`false`).
+        keep: bool,
+    },
     /// Next preset in the playlist.
     Next {
         /// Target instance.
@@ -374,6 +384,10 @@ pub struct InstanceStatus {
     /// daemons.
     #[serde(default)]
     pub background_error: Option<String>,
+    /// The visualization is kept: the playlist does not change it (see
+    /// [`Request::Keep`]). Absent from older daemons.
+    #[serde(default)]
+    pub kept: bool,
 }
 
 /// Audio capture state.

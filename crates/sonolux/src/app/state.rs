@@ -146,6 +146,8 @@ pub enum KeyAction {
     Random,
     /// Pause/resume.
     TogglePause,
+    /// Keep the visualization, or let the playlist change it again.
+    ToggleKeep,
     /// Show key help on the OSD.
     Help,
     /// More analyzer sensitivity.
@@ -158,6 +160,7 @@ pub enum KeyAction {
 /// `Glue::key`). Several lines make the renderer draw it on a dark plate.
 pub const KEY_HELP: &str = "\u{2190} / \u{2192}    previous / next visualization\n\
 Space    random visualization\n\
+K    keep this visualization (or let the playlist change it again)\n\
 P    pause and resume\n\
 \u{2191} / \u{2193}    more / less sensitivity\n\
 F or F11    toggle full screen\n\
@@ -687,6 +690,16 @@ impl AppState {
             KeyAction::Random => {
                 let _ = self.handle_switch(&target, Instance::random);
             }
+            KeyAction::ToggleKeep => {
+                let keep = !self.instances[idx].0.is_kept();
+                let _ = self.keep(&target, keep);
+                let inst = &mut self.instances[idx].0;
+                if keep {
+                    inst.show_osd("Kept", "The playlist leaves this one on (K to undo)", OSD_SECS);
+                } else {
+                    inst.show_osd("Playlist", "Visualizations change again", OSD_SECS);
+                }
+            }
             KeyAction::TogglePause => {
                 let paused = !self.instances[idx].0.paused;
                 self.set_paused(idx, paused);
@@ -808,6 +821,7 @@ impl AppState {
                     // the file's layer was edited since.
                     let mut new_cfg = new_cfg.clone();
                     new_cfg.layer = self.instances[idx].0.layer_after_reload(new_cfg.layer);
+                    new_cfg.preset = self.instances[idx].0.preset_after_reload(new_cfg.preset.take());
                     let new_cfg = &new_cfg;
                     if needs_new_surfaces(&old, new_cfg) {
                         host.close(&name);
@@ -882,6 +896,7 @@ impl AppState {
         for idx in targets {
             if let Some(next) = pick(&mut self.instances[idx].0) {
                 self.instances[idx].0.idle.wake();
+                self.instances[idx].0.keep_choice(&next, &self.config);
                 self.switch(idx, &next, transition);
                 switched = true;
             }
@@ -891,6 +906,33 @@ impl AppState {
         } else {
             error(ErrorKind::NotFound, "no presets available for this instance")
         }
+    }
+
+    /// `sonolux keep`: keep the visualization each target shows now, or
+    /// let the playlist rotate again.
+    fn keep(&mut self, instance: &Option<String>, keep: bool) -> Response {
+        let targets = match self.targets(instance) {
+            Ok(t) => t,
+            Err(e) => return error(e.kind, e.message),
+        };
+        for idx in targets {
+            let inst = &mut self.instances[idx].0;
+            let id = keep.then(|| inst.preset().to_owned()).filter(|p| !p.is_empty());
+            if keep && id.is_none() {
+                continue; // nothing shown yet (no presets): nothing to keep
+            }
+            if !inst.set_kept(id, &self.config) {
+                continue;
+            }
+            tracing::debug!("instance {:?}: {}", inst.name(), if keep { "kept" } else { "rotates again" });
+            // Rotating again over a picture: an opaque preset gives way.
+            if !keep {
+                if let Some(p) = self.see_through_choice(idx) {
+                    self.switch(idx, &p, TransitionKind::Cut);
+                }
+            }
+        }
+        Response::Ok
     }
 
     fn unique_name(&self, base: &str) -> String {
@@ -950,10 +992,12 @@ impl AppState {
                 let transition = self.manual_transition();
                 for idx in allowed {
                     self.instances[idx].0.idle.wake();
+                    self.instances[idx].0.keep_choice(&preset, &self.config);
                     self.switch(idx, &preset, transition);
                 }
                 Response::Ok
             }
+            Request::Keep { instance, keep } => self.keep(&instance, keep),
             Request::Next { instance } => self.handle_switch(&instance, Instance::advance),
             Request::Previous { instance } => self.handle_switch(&instance, Instance::previous),
             Request::Random { instance } => self.handle_switch(&instance, Instance::random),
@@ -1602,6 +1646,140 @@ pub(crate) mod tests {
             assert!(matches!(r, Response::Error { kind: ErrorKind::InvalidArgument, .. }), "{r:?}");
         }
         assert_eq!(host.opened, vec!["desktop"], "nothing else was opened");
+    }
+
+    /// Run `secs` of loud audio through the playlist clock.
+    fn play(state: &mut AppState, secs: f32) {
+        let mut frame = AudioFrame::silent();
+        frame.features.silence = 0.0;
+        let t0 = Instant::now();
+        let dt = 1.0 / 30.0;
+        for i in 0..(secs / dt) as usize {
+            state.tick(&frame, dt, t0 + Duration::from_secs_f32(i as f32 * dt));
+        }
+    }
+
+    fn kept(state: &AppState, name: &str) -> bool {
+        state.instance(name).unwrap().status(state.library(), Instant::now()).kept
+    }
+
+    #[test]
+    fn keep_stops_the_rotation_and_follows_switches_by_hand() {
+        let (mut state, mut host) = daemon();
+        assert_eq!(preset_of(&state, "desktop"), "bars");
+        assert!(!kept(&state, "desktop"));
+        let keep = |keep: bool| Request::Keep { instance: Some("desktop".into()), keep };
+
+        assert_eq!(state.handle(keep(true), &mut host), Response::Ok);
+        assert!(kept(&state, "desktop"));
+        play(&mut state, 25.0);
+        assert_eq!(preset_of(&state, "desktop"), "bars", "kept: no rotation (10 s playlist)");
+
+        // Switching by hand while kept keeps the new one.
+        assert_eq!(state.handle(Request::Next { instance: None }, &mut host), Response::Ok);
+        assert_eq!(preset_of(&state, "desktop"), "radial");
+        let r = state.handle(Request::SetPreset { instance: None, preset: "wave".into() }, &mut host);
+        assert_eq!(r, Response::Ok);
+        play(&mut state, 25.0);
+        assert_eq!(preset_of(&state, "desktop"), "wave");
+        assert!(kept(&state, "desktop"));
+        assert_eq!(state.instance("desktop").unwrap().cfg.preset.as_deref(), Some("wave"));
+
+        // Rotating again: the playlist moves on after its 10 s.
+        assert_eq!(state.handle(keep(false), &mut host), Response::Ok);
+        assert!(!kept(&state, "desktop"));
+        play(&mut state, 12.0);
+        assert_ne!(preset_of(&state, "desktop"), "wave");
+
+        // Not kept: a preset picked by hand is only shown until the next turn
+        // (as before), and keeping twice or rotating twice is harmless.
+        state.handle(Request::SetPreset { instance: None, preset: "bars".into() }, &mut host);
+        play(&mut state, 12.0);
+        assert_ne!(preset_of(&state, "desktop"), "bars");
+        assert_eq!(state.handle(keep(false), &mut host), Response::Ok);
+        assert_eq!(state.handle(keep(true), &mut host), Response::Ok);
+        assert_eq!(state.handle(keep(true), &mut host), Response::Ok);
+        assert!(kept(&state, "desktop"));
+        let r = state.handle(Request::Keep { instance: Some("nope".into()), keep: true }, &mut host);
+        assert!(matches!(r, Response::Error { kind: ErrorKind::NotFound, .. }), "{r:?}");
+
+        // K in a visualizer window toggles it, and says so.
+        state.key_action("desktop", KeyAction::ToggleKeep);
+        assert!(!kept(&state, "desktop"));
+        assert_eq!(state.instance("desktop").unwrap().osd().title, "Playlist");
+        state.key_action("desktop", KeyAction::ToggleKeep);
+        assert!(kept(&state, "desktop"));
+        assert_eq!(state.instance("desktop").unwrap().osd().title, "Kept");
+    }
+
+    #[test]
+    fn a_kept_choice_outlasts_a_reload_until_the_file_says_otherwise() {
+        let dir = std::env::temp_dir().join(format!("sonolux-keep-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let file = |extra: &str| {
+            format!("[playlist]\nduration_secs = 10\nshuffle = false\nswitch_on_beat = false\n[[instance]]\nname = \"desktop\"\n{extra}")
+        };
+        std::fs::write(&path, file("")).unwrap();
+        let mut cfg = config();
+        cfg.instances = vec![InstanceConfig::default()];
+        let mut state = state_with(cfg, true);
+        state.opts.config_path = path.clone();
+        let mut host = FakeHost::default();
+        state.start_configured(&mut host);
+        state.handle(Request::Keep { instance: None, keep: true }, &mut host);
+        state.handle(Request::Next { instance: None }, &mut host);
+        assert_eq!(preset_of(&state, "desktop"), "radial");
+
+        // Another setting saved (a reload): the choice stays.
+        std::fs::write(&path, file("opacity = 0.8\n")).unwrap();
+        state.handle(Request::ReloadConfig, &mut host);
+        assert!(kept(&state, "desktop"));
+        play(&mut state, 25.0);
+        assert_eq!(preset_of(&state, "desktop"), "radial");
+
+        // It survives an in-place restart.
+        let (snapshots, stopped) = state.snapshot();
+        let mut fresh = state_with(config(), true);
+        fresh.restore(&snapshots, &stopped, &mut FakeHost::default());
+        assert!(kept(&fresh, "desktop"));
+        assert_eq!(preset_of(&fresh, "desktop"), "radial");
+        assert!(fresh.instance("desktop").unwrap().preset_chosen);
+
+        // The clients' way: keep, then save the same in the file.
+        std::fs::write(&path, file("preset = \"radial\"\n")).unwrap();
+        state.handle(Request::ReloadConfig, &mut host);
+        assert!(kept(&state, "desktop"));
+        assert!(!state.instance("desktop").unwrap().preset_chosen, "the file says so now");
+
+        // Editing the file's preset afterwards wins: another one, then none.
+        std::fs::write(&path, file("preset = \"wave\"\n")).unwrap();
+        state.handle(Request::ReloadConfig, &mut host);
+        assert_eq!(preset_of(&state, "desktop"), "wave");
+        std::fs::write(&path, file("")).unwrap();
+        state.handle(Request::ReloadConfig, &mut host);
+        assert!(!kept(&state, "desktop"));
+        play(&mut state, 12.0);
+        assert_ne!(preset_of(&state, "desktop"), "wave", "rotates again");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rotating_again_over_a_picture_leaves_an_opaque_preset() {
+        let (mut state, mut host) = daemon();
+        let window = InstanceConfig {
+            name: "win".into(),
+            mode: Mode::Window,
+            background_image: Some("/nonexistent/picture.png".into()),
+            ..InstanceConfig::default()
+        };
+        state.start(window, &mut host).unwrap();
+        let win = || Some("win".to_owned());
+        state.handle(Request::SetPreset { instance: win(), preset: "tunnel".into() }, &mut host);
+        state.handle(Request::Keep { instance: win(), keep: true }, &mut host);
+        assert_eq!(preset_of(&state, "win"), "tunnel", "kept, even over the picture");
+        state.handle(Request::Keep { instance: win(), keep: false }, &mut host);
+        assert_ne!(preset_of(&state, "win"), "tunnel", "the picture shows again");
     }
 
     #[test]

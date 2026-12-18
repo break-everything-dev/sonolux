@@ -65,6 +65,7 @@ Global shortcuts are a feature of your desktop, not of Sonolux; you tell the des
 |---|---|
 | `sonolux next` / `sonolux prev` | Switch visualization |
 | `sonolux random` | Surprise me |
+| `sonolux keep` / `sonolux keep --off` | Keep this visualization / let the playlist change it again |
 | `sonolux toggle` | Pause or resume |
 | `sonolux fullscreen --fallback-run` | Open full screen (starts a standalone one if the service is off) |
 | `sonolux palette auto` | Slowly cycle colours |

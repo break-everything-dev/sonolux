@@ -87,7 +87,7 @@ Unset values use each visualization's own suggestion. Setting one overrides it f
 | `presets` | list of strings | `[]` | Visualizations to rotate through. Empty means a curated selection for the instance's mode (one for desktop layers, one for full screen and windows); `["all"]` means every one that suits the instance. |
 | `exclude` | list of strings | `[]` | Visualizations never to use. |
 | `shuffle` | boolean | `true` | Random order instead of list order. |
-| `duration_secs` | float | `60.0` | Seconds per visualization, up to 86400. `0` means only change on request. |
+| `duration_secs` | float | `60.0` | Seconds per visualization, up to 86400. `0` means only change on request. To leave just one instance on one visualization, keep it instead (its `preset`). |
 | `switch_on_beat` | boolean | `true` | When the time is up, wait (a few seconds at most) for a beat so the change lands on the music. |
 
 ## `[[instance]]`: what is shown, and where
@@ -99,7 +99,7 @@ Write one `[[instance]]` table per visualizer. With none, Sonolux runs a single 
 | `name` | string | `"desktop"` | Name used by the CLI (`sonolux next --instance desktop`). |
 | `mode` | string | `"desktop"` | `"desktop"` (transparent, click-through, on top of your windows or on the desktop, see `layer`), `"window"` (a normal resizable window), `"fullscreen"` (opaque) or `"stream"` (no window: a PipeWire video stream that another program shows, such as the {doc}`plasma-wallpaper`; `width` and `height` in pixels set its size, 1920x1080 otherwise). |
 | `output` | string | `"all"` | `"all"`, `"primary"`, or a connector name such as `"DP-1"`. See `sonolux list outputs`. |
-| `preset` | string | unset | Pin one visualization. Unset follows the playlist. |
+| `preset` | string | unset | Keep this visualization: the playlist leaves it on. Unset follows the playlist. `sonolux keep` and the control panel's Keep set it for you. |
 | `layer` | string | `"top"` | Desktop mode stacking. `"top"` (the default) is on top of your windows, click-through. `"bottom"` is on the desktop: above the wallpaper, behind every window. `"overlay"` is above everything, even full-screen apps. `"background"` is with the wallpaper. Plain words work too: `"desktop"`, `"below"` and `"behind"` mean `"bottom"`; `"above"` and `"on-top"` mean `"top"`; `"wallpaper"` means `"background"`. See {doc}`desktop-mode`. |
 | `anchor` | string | `"bottom"` | Desktop mode placement: `"fill"`, `"top"`, `"bottom"`, `"left"`, `"right"`, `"center"`, `"top-left"`, `"top-right"`, `"bottom-left"`, `"bottom-right"`. |
 | `width` | size | `"full"` | Desktop mode. Pixels (`300` or `"300px"`, at most 16384), a percentage (`"35%"`) or `"full"`. Ignored for `top` and `bottom` anchors. |

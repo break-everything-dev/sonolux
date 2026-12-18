@@ -248,6 +248,8 @@ pub enum Icon {
     Window,
     /// A four-point sparkle.
     Sparkle,
+    /// A pin: keep this one.
+    Pin,
 }
 
 /// Paint `icon` centred in `rect`, sized to the smaller side.
@@ -393,6 +395,12 @@ pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             let r = Rect::from_min_max(p(3.5, 5.0), p(20.5, 19.0));
             closed(rounded_rect_points(r, 2.5 * scale));
             line(vec![p(3.5, 9.0), p(20.5, 9.0)]);
+        }
+        Icon::Pin => {
+            // A push pin: head, body widening to a collar, and the needle.
+            line(vec![p(8.0, 3.5), p(16.0, 3.5)]);
+            line(vec![p(9.5, 3.5), p(9.5, 9.5), p(6.0, 14.0), p(18.0, 14.0), p(14.5, 9.5), p(14.5, 3.5)]);
+            line(vec![p(12.0, 14.0), p(12.0, 20.5)]);
         }
         Icon::Sparkle => {
             let c = p(12.0, 12.0);

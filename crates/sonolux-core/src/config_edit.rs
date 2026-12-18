@@ -162,6 +162,22 @@ impl ConfigEditor {
         }
     }
 
+    /// Keep `preset` on an instance (its `preset` key), or with `None` let
+    /// the playlist rotate again. The implicit default instance is written
+    /// out first. Returns `false` if no instance has that name.
+    pub fn set_kept_preset(&mut self, name: &str, preset: Option<String>) -> bool {
+        if self.edited.instances.is_empty() {
+            self.edited.instances = self.edited.effective_instances();
+        }
+        match self.edited.instances.iter_mut().find(|i| i.name == name) {
+            Some(instance) => {
+                instance.preset = preset;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Set (or with `None`, remove) an instance's background image and,
     /// when given, its fit. The implicit default instance is written out
     /// first. Returns `false` if no instance has that name.
@@ -663,6 +679,36 @@ speed = 1.5
         assert!(fresh.set_layer("desktop", Layer::Top));
         fresh.save().unwrap();
         assert!(std::fs::read_to_string(dir.join("other.toml")).unwrap().contains("layer = \"top\""));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_kept_preset_is_saved_and_removed() {
+        let dir = std::env::temp_dir().join(format!("sonolux-keep-edit-{}", std::process::id()));
+        let path = dir.join("config.toml");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, "# mine\n[[instance]]\nname = \"desktop\" # the main one\nopacity = 0.8\n")
+            .unwrap();
+        let mut editor = ConfigEditor::load(&path).unwrap();
+        assert!(!editor.set_kept_preset("nope", Some("bars".into())));
+        assert!(editor.set_kept_preset("desktop", Some("aurora".into())));
+        editor.save().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("preset = \"aurora\"") && text.contains("# the main one"), "{text}");
+        assert_eq!(Config::load(&path).unwrap().instances[0].preset.as_deref(), Some("aurora"));
+        assert!(editor.set_kept_preset("desktop", None));
+        editor.save().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("preset") && text.contains("opacity = 0.8"), "{text}");
+        // The implicit default instance is written out first.
+        let mut fresh = ConfigEditor::load(&dir.join("other.toml")).unwrap();
+        assert!(fresh.set_kept_preset("desktop", Some("bars".into())));
+        fresh.save().unwrap();
+        assert_eq!(
+            Config::load(&dir.join("other.toml")).unwrap().instances[0].preset.as_deref(),
+            Some("bars")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

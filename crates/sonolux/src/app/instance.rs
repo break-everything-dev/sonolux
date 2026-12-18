@@ -40,6 +40,13 @@ pub struct InstanceSnapshot {
     /// The config file's layer when that choice was made.
     #[serde(default)]
     pub config_layer: Option<Layer>,
+    /// The kept preset (`cfg.preset`) was chosen this session (see
+    /// `Instance::preset_chosen`).
+    #[serde(default)]
+    pub preset_chosen: bool,
+    /// The config file's `preset` when that choice was made.
+    #[serde(default)]
+    pub config_preset: Option<String>,
     /// Stream instances: the process they belong to (see `Instance::stream_owner`).
     #[serde(default)]
     pub stream_owner: Option<u32>,
@@ -195,6 +202,13 @@ pub struct Instance {
     /// The config file's layer when the override was chosen: a different
     /// value on reload means the file was edited since, and the file wins.
     pub config_layer: Option<Layer>,
+    /// Whether the kept preset (`cfg.preset`, `None` when the playlist
+    /// rotates) was chosen this session: `sonolux keep`, or a switch by
+    /// hand while kept. Like a layer choice, it wins over the config file's
+    /// until the file's `preset` is edited.
+    pub preset_chosen: bool,
+    /// The config file's `preset` when that choice was first made.
+    pub config_preset: Option<String>,
 }
 
 impl Instance {
@@ -228,6 +242,8 @@ impl Instance {
             stream_expire: None,
             layer_override: None,
             config_layer: None,
+            preset_chosen: false,
+            config_preset: None,
             cfg,
         };
         let first = match inst.cfg.preset.clone() {
@@ -495,6 +511,8 @@ impl Instance {
             session_params: self.session_params.clone(),
             layer_override: self.layer_override,
             config_layer: self.config_layer,
+            preset_chosen: self.preset_chosen,
+            config_preset: self.config_preset.clone(),
             stream_owner: self.stream_owner,
             stream_expire: self.stream_expire,
         }
@@ -520,6 +538,8 @@ impl Instance {
         self.paused = snap.paused;
         self.layer_override = snap.layer_override;
         self.config_layer = snap.config_layer;
+        self.preset_chosen = snap.preset_chosen;
+        self.config_preset.clone_from(&snap.config_preset);
         self.stream_owner = snap.stream_owner;
         self.stream_expire = snap.stream_expire;
     }
@@ -536,6 +556,49 @@ impl Instance {
                 file
             }
         }
+    }
+
+    /// Kept: the playlist does not change the visualization. That is the
+    /// case when `cfg.preset` holds one (from the config file, `sonolux
+    /// keep`, the control panel or the Plasma wallpaper's settings).
+    pub fn is_kept(&self) -> bool {
+        self.cfg.preset.is_some()
+    }
+
+    /// Keep `id`, or with `None` let the playlist rotate again. Returns
+    /// whether that changed anything.
+    pub fn set_kept(&mut self, id: Option<String>, config: &Config) -> bool {
+        if self.cfg.preset == id {
+            return false;
+        }
+        if !self.preset_chosen {
+            self.preset_chosen = true;
+            self.config_preset.clone_from(&self.cfg.preset);
+        }
+        self.cfg.preset = id;
+        self.failed_pinned = None;
+        self.scheduler =
+            if self.cfg.preset.is_some() { Scheduler::manual() } else { Scheduler::new(&config.playlist) };
+        true
+    }
+
+    /// A switch by hand to `id`: while kept, the new one is the one kept.
+    pub fn keep_choice(&mut self, id: &str, config: &Config) {
+        if self.is_kept() {
+            self.set_kept(Some(id.to_owned()), config);
+        }
+    }
+
+    /// The kept preset to use after the config file was (re)read with
+    /// `file` as this instance's `preset`: a choice made this session stays
+    /// unless the file's `preset` was edited since it was made.
+    pub fn preset_after_reload(&mut self, file: Option<String>) -> Option<String> {
+        if self.preset_chosen && self.config_preset == file {
+            return self.cfg.preset.clone();
+        }
+        self.preset_chosen = false;
+        self.config_preset = None;
+        file
     }
 
     /// Effective parameter values (defaults + overrides) for status reports.
@@ -573,6 +636,7 @@ impl Instance {
             layer: (self.cfg.mode == Mode::Desktop).then_some(self.cfg.layer),
             background: self.cfg.background_image.clone().map(|i| (i, self.cfg.background_fit)),
             background_error: self.cfg.background_image.as_ref().and(self.background_error.clone()),
+            kept: self.is_kept(),
         }
     }
 }

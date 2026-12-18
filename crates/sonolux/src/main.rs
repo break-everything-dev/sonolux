@@ -141,30 +141,25 @@ fn dispatch(cli: &Cli, boot: graphics::Boot) -> Result<()> {
     match &cli.command {
         Command::Run(args) => commands::run::run(g, args, boot),
         Command::Daemon(args) => commands::run::daemon(g, args, boot),
-        Command::Next(t) => control::simple(
-            g,
-            Request::Next { instance: t.instance.clone() },
-            t.instance.as_deref(),
-            Report::Preset,
-        ),
-        Command::Prev(t) => control::simple(
+        Command::Next(t) => {
+            control::switch(g, Request::Next { instance: t.instance.clone() }, t.instance.as_deref(), false)
+        }
+        Command::Prev(t) => control::switch(
             g,
             Request::Previous { instance: t.instance.clone() },
             t.instance.as_deref(),
-            Report::Preset,
+            false,
         ),
-        Command::Random(t) => control::simple(
-            g,
-            Request::Random { instance: t.instance.clone() },
-            t.instance.as_deref(),
-            Report::Preset,
-        ),
-        Command::Set { preset, target } => control::simple(
+        Command::Random(t) => {
+            control::switch(g, Request::Random { instance: t.instance.clone() }, t.instance.as_deref(), false)
+        }
+        Command::Set { preset, keep, target } => control::switch(
             g,
             Request::SetPreset { instance: target.instance.clone(), preset: preset.clone() },
             target.instance.as_deref(),
-            Report::Preset,
+            *keep,
         ),
+        Command::Keep { off, target } => control::keep(g, *off, target.instance.as_deref()),
         Command::Param { name: Some(name), value: Some(value), target, .. } => control::simple(
             g,
             Request::SetParam { instance: target.instance.clone(), name: name.clone(), value: value.clone() },

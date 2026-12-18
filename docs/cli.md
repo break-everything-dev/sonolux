@@ -37,7 +37,7 @@ applied to 2 instances (desktop, fullscreen); use -i NAME to pick one
 $ sonolux next -i fullscreen       # only the full-screen view
 ```
 
-`-i` goes after the command (`sonolux set aurora -i desktop`), and every control command takes it: `next`, `prev`, `random`, `set`, `param`, `palette`, `opacity`, `layer`, `pause`, `resume`, `toggle`. `--help` on any of them repeats the rule.
+`-i` goes after the command (`sonolux set aurora -i desktop`), and every control command takes it: `next`, `prev`, `random`, `set`, `keep`, `param`, `palette`, `opacity`, `layer`, `pause`, `resume`, `toggle`. `--help` on any of them repeats the rule.
 
 ### Switching visualizations
 
@@ -52,6 +52,21 @@ $ sonolux set aurora -i desktop    # only on the instance called "desktop"
 ```
 
 Ids are listed by `sonolux list presets`. The {doc}`gallery <visualizations/index>` shows them all.
+
+A visualization you switch to only stays until the playlist's next turn (every minute by default). To leave one on, **keep** it:
+
+```console
+$ sonolux keep                     # keep what each instance shows now
+desktop: keeping Aurora (aurora)
+Saved in ~/.config/sonolux/config.toml.
+$ sonolux set galaxy --keep        # switch and keep, in one go
+$ sonolux next                     # while kept, a switch by hand keeps the new one
+desktop: Galaxy (galaxy), kept
+$ sonolux keep --off               # let the playlist change it again
+desktop: Galaxy (galaxy), the playlist changes it again
+```
+
+An instance from your config file remembers what it keeps there, as its `preset`, so it comes back after a restart; one started on demand keeps it while it runs. `sonolux status` marks kept ones with `(kept)`. The control panel has the same switch (the pin on *Now playing*), and `K` does it in a full-screen view.
 
 ### Tuning
 

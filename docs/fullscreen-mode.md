@@ -31,6 +31,7 @@ These work in full-screen and in window mode:
 | `Right` / `Left` | Next / previous visualization |
 | `Space` | A random visualization |
 | `P` | Pause or resume |
+| `K` | Keep this visualization (the playlist stops changing it), or let it change again |
 | `Up` / `Down` | More or less sensitivity (live, about 15 % per press) |
 | `H` | Show the key help on screen for a few seconds |
 | `F` or `F11` | Toggle between full screen and a window |
@@ -65,7 +66,7 @@ With `output = "all"`, one full-screen visualizer opens on every monitor.
 
 * **Sound comes from the movie.** Sonolux listens to the monitor of your default output, so whatever you play (a film, a game, a stream) drives it. See {doc}`audio` if you listen on headphones that are a different output.
 * **Use a second monitor, a TV or a projector**: `sonolux fullscreen --output HDMI-A-1` while the film plays on the first one.
-* **Keep it calm.** For a living-room background pick slow scenes (`aurora`, `galaxy`, `wax-lamp`, `ink`; the gallery tags every calm one) with `--preset`, or set `[playlist] duration_secs = 0` so nothing changes by itself. Turn the sensitivity down with `Down` if it jumps around.
+* **Keep it calm.** For a living-room background pick slow scenes (`aurora`, `galaxy`, `wax-lamp`, `ink`; the gallery tags every calm one) with `--preset`, or press `K` on one you like (`sonolux keep`) so it stays. Turn the sensitivity down with `Down` if it jumps around.
 * **Keep it lively.** The default playlist shuffles every minute and waits for a beat before it switches. `duration_secs = 30` makes it brisker; `shuffle = false` plays your `presets` list in order.
 * **Pick colours that fit the room**: `sonolux palette ember` for candlelight, `ocean` for chill, `accent` to follow your desktop's accent colour.
 * **Old or modest hardware?** Use `render.fps = 30` and `render.render_scale = 0.75` to save power and fan noise, see {doc}`performance`.

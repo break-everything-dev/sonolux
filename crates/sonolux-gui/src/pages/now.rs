@@ -109,6 +109,10 @@ impl SonoluxApp {
                                     .font(font::label_small())
                                     .color(tokens.text_dim),
                             );
+                            if inst.kept {
+                                widgets::badge(ui, "Kept", tokens.violet, tokens)
+                                    .on_hover_text("The playlist leaves this one on");
+                            }
                             if p.transparent {
                                 widgets::badge(ui, "Desktop-ready", tokens.teal, tokens).on_hover_text(
                                     "Has a transparent background, so it works as a desktop layer",
@@ -126,13 +130,13 @@ impl SonoluxApp {
                         }
                     }
                     ui.add_space(space::S);
-                    self.transport(ui, tokens, inst.paused);
+                    self.transport(ui, tokens, inst.paused, inst.kept);
                 });
             });
         });
     }
 
-    fn transport(&mut self, ui: &mut Ui, tokens: &Tokens, paused: bool) {
+    fn transport(&mut self, ui: &mut Ui, tokens: &Tokens, paused: bool, kept: bool) {
         let instance = self.state.target();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = space::M;
@@ -153,6 +157,15 @@ impl SonoluxApp {
             }
             if widgets::icon_button(ui, tokens, Icon::Shuffle, "Random preset (R)", 40.0, false).clicked() {
                 self.send(Request::Random { instance: instance.clone() }, "pick a random preset", None);
+            }
+            let tip = if kept {
+                "Kept: the playlist leaves this one on. Click to let it change again (K)"
+            } else {
+                "Keep this one: the playlist stops changing it (K)"
+            };
+            // Filled while kept, like a pressed button.
+            if widgets::icon_button(ui, tokens, Icon::Pin, tip, 40.0, kept).clicked() {
+                self.toggle_keep(kept);
             }
             ui.add_space(space::S);
             // In a narrow column the label would overflow: show the icon only.

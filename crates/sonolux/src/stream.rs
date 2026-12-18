@@ -11,6 +11,9 @@
 //! shared-memory buffers.
 //!
 //! [`Mode::Stream`]: sonolux_core::config::Mode::Stream
+//!
+//! The buffers are Sonolux's own, one memfd each (see `buffers`): that is the
+//! layout KPipeWire reads correctly.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -22,6 +25,8 @@ use std::time::Duration;
 use pipewire as pw;
 use pw::spa;
 use spa::pod::{Pod, Property, Value};
+
+mod buffers;
 
 /// What the hub tells the visualizer.
 #[derive(Debug)]
@@ -402,9 +407,10 @@ fn buffers_pod(size: (u32, u32)) -> Result<Vec<u8>, String> {
                 sys::SPA_PARAM_BUFFERS_dataType,
                 Value::Choice(spa::pod::ChoiceValue::Int(Choice(
                     ChoiceFlags::empty(),
+                    // MemFd only (see `buffers`), which we allocate ourselves.
                     ChoiceEnum::Flags {
                         default: 1 << sys::SPA_DATA_MemFd,
-                        flags: vec![1 << sys::SPA_DATA_MemFd, 1 << sys::SPA_DATA_MemPtr],
+                        flags: vec![1 << sys::SPA_DATA_MemFd],
                     },
                 ))),
             ),
@@ -437,6 +443,7 @@ fn open_stream(
     let (state_s, report_s, key_s) = (Arc::clone(&state), Rc::clone(report), key.to_owned());
     let (state_p, key_p, pool_p) = (Arc::clone(&state), key.to_owned(), Arc::clone(pool));
     let state_f = Arc::clone(&state);
+    let (state_a, key_a) = (Arc::clone(&state), key.to_owned());
     let listener = stream
         .add_local_listener_with_user_data(())
         .state_changed(move |stream, _, old, new| {
@@ -503,6 +510,14 @@ fn open_stream(
                 Err(e) => tracing::warn!("{e}"),
             }
         })
+        .add_buffer(move |_, _, buffer| {
+            let (w, h) = lock(&state_a).size;
+            let bytes = w as usize * h as usize * 4;
+            if let Err(e) = buffers::allocate(buffer, bytes) {
+                tracing::warn!("stream {key_a:?}: {e}");
+            }
+        })
+        .remove_buffer(|_, _, buffer| buffers::free(buffer))
         .process(move |stream, _| {
             let (frame, size) = {
                 let mut st = lock(&state_p);
@@ -541,7 +556,7 @@ fn open_stream(
         .connect(
             spa::utils::Direction::Output,
             None,
-            pw::stream::StreamFlags::DRIVER | pw::stream::StreamFlags::MAP_BUFFERS,
+            pw::stream::StreamFlags::DRIVER | pw::stream::StreamFlags::ALLOC_BUFFERS,
             &mut [format],
         )
         .map_err(|e| format!("cannot connect the stream: {e}"))?;

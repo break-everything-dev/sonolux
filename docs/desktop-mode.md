@@ -182,10 +182,11 @@ Monitors can be plugged and unplugged while Sonolux runs: layers on a removed mo
 
 To make Sonolux the wallpaper itself (behind your desktop icons and widgets, chosen in Plasma's wallpaper settings), see {doc}`plasma-wallpaper`.
 
-* On **Wayland** Plasma supports the layer-shell protocol, so Sonolux draws a proper layer surface with an empty input region. That is verified at protocol level only; transparency and click-through could not be exercised on a real Plasma session.
+* On **Wayland** Plasma supports the layer-shell protocol, so Sonolux draws a proper layer surface with an empty input region. Click-through, stacking and full-screen behaviour were checked on KWin 5.27 and 6.6 run nested in a test display, not on a real Plasma session.
+* **"Show Desktop" (Meta+D) on Plasma 6 Wayland** leaves Sonolux on screen, on either layer. KWin treats a layer surface as an ordinary window unless its name says otherwise, and Plasma 6 hides ordinary windows for Show Desktop. So on KWin 6 Sonolux names its surfaces `dock`, as Plasma's panels do. Stacking still follows `layer`, and no screen space is reserved. On **Plasma 5** Wayland, Show Desktop raises Plasma's desktop over a visualizer on the desktop layer until it ends (`sonolux doctor` says so); `top` stays visible.
 * On **X11** KWin needs its compositor on (the default). Sonolux uses a normal window kept *below* others, because Plasma's own desktop window would otherwise be raised over a "desktop"-type window whenever you click the desktop.
 * The layer is drawn above Plasma's wallpaper, so it can visually cover desktop icons and widgets, while clicks still pass through. Real plasmashell was not part of the tests.
-* "Show Desktop" and "Peek at Desktop" hide it like any other window. If that matters more to you than the plasmashell issue, try `x11_window_type = "desktop"`.
+* On **X11**, "Show Desktop" and "Peek at Desktop" hide it like any other window. If that matters more to you than the plasmashell issue, try `x11_window_type = "desktop"`.
 
 ### GNOME
 

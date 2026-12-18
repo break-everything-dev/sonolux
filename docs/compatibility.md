@@ -24,9 +24,9 @@ Sonolux is brand new, and we would rather tell you exactly what has been tried t
 2. Without a desktop window behind it there is nothing to receive clicks, so click-through was verified with the layer on the `top` layer above a normal window instead.
 3. Click-through was verified with the visualizer on the `top` layer (the default), above a window, with injected clicks reaching the window behind it.
 4. There was no way to take screenshots of headless Mutter on Wayland, so what it draws could not be seen.
-5. KWin was run nested inside a virtual X display, which made screenshots and real pointer clicks possible. With click-through on, every click reached the window behind the visualizer (3 of 3, in three separate runs); with it off, the visualizer took them all. The visualizer blended translucently over a window, the `bottom` layer ("on the desktop") stayed hidden under windows, the `top` layer was drawn above a window, and windows and full screen map correctly (keys were not injected). This is KWin's own Wayland server, but not a full Plasma desktop on real hardware.
+5. KWin was run nested inside a virtual X display, which made screenshots and real pointer clicks possible. With click-through on, every click reached the window behind the visualizer (3 of 3, in three separate runs); with it off, the visualizer took them all. The visualizer blended translucently over a window, the `bottom` layer ("on the desktop") stayed hidden under windows, the `top` layer was drawn above a window, a full-screen window covered the `top` layer but not `overlay`, "Show Desktop" hid the window and left Sonolux on screen, and windows and full screen map correctly (keys were not injected). This ran on KWin 5.27 and on KWin 6.6 (unpacked from Ubuntu 26.04's packages). It is KWin's own Wayland server, but not a full Plasma desktop on real hardware.
 
-Versions used: Xvfb 21.1, XWayland 23.2, Mesa 25.2 (llvmpipe), picom 10.2, Openbox 3.6, Xfwm4 4.18, i3 4.23, KWin 5.27, Mutter 46.2, sway 1.9. The per-feature columns (occlusion, hotplug, idle CPU) and the commands to reproduce every run are in the developer document, [`dev/platform.md`](dev/platform.md#compatibility-matrix).
+Versions used: Xvfb 21.1, XWayland 23.2, Mesa 25.2 (llvmpipe), picom 10.2, Openbox 3.6, Xfwm4 4.18, i3 4.23, KWin 5.27 and 6.6 (Wayland), Mutter 46.2, sway 1.9. The per-feature columns (occlusion, hotplug, idle CPU) and the commands to reproduce every run are in the developer document, [`dev/platform.md`](dev/platform.md#compatibility-matrix).
 
 ## The KDE Plasma wallpaper
 
@@ -66,6 +66,7 @@ Versions used: Xvfb 21.1, XWayland 23.2, Mesa 25.2 (llvmpipe), picom 10.2, Openb
 * No fractional scaling yet (see above).
 * On KWin X11, "Show Desktop" hides the layer like any window (use `x11_window_type = "desktop"` if you prefer it to stay, at the cost of a stacking quirk with Plasma's desktop).
 * On KDE Wayland, `layer = "background"` can be hidden behind Plasma's wallpaper; use `bottom` (or `desktop`).
+* On KDE Plasma 6 Wayland, "Show Desktop" leaves Sonolux on screen (checked on KWin 6.6, both layers). On Plasma 5 Wayland it raises Plasma's desktop over the desktop layer until it ends (checked on KWin 5.27); the top layer stays.
 * On Wayland, applications cannot be told that a layer is fully covered; hidden layers simply stop receiving frame callbacks (the compositor stops asking for frames), which has the same effect. On X11, full-screen applications are detected and the layer pauses.
 * Desktop-ready visualizations are 17 of 36; the rest need an opaque canvas.
 

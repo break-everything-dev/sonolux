@@ -26,17 +26,33 @@ float spectrumR(float x) { return texture(uSpectrum, vec2(sl_texelCoord(x, 512.0
 // Falling peak-hold cap.
 float peak(float x) { return texture(uSpectrum, vec2(sl_texelCoord(x, 512.0), 0.5)).a; }
 
-// Average mono magnitude over [x0, x1] (any order). Uses up to 16 filtered
-// taps, so wide ranges cost more than narrow ones.
-float band(float x0, float x1) {
+// Average over [x0, x1] (any order) of one channel of uSpectrum, picked by
+// `mask` (mono, left or right). Up to 16 filtered taps, so wide ranges cost
+// more than narrow ones.
+float sl_band(float x0, float x1, vec4 mask) {
     float a = clamp(min(x0, x1), 0.0, 1.0);
     float b = clamp(max(x0, x1), 0.0, 1.0);
     int n = int(clamp(ceil((b - a) * 512.0 / 4.0), 1.0, 16.0));
     float sum = 0.0;
     for (int i = 0; i < n; i++) {
-        sum += spectrum(mix(a, b, (float(i) + 0.5) / float(n)));
+        float x = mix(a, b, (float(i) + 0.5) / float(n));
+        sum += dot(texture(uSpectrum, vec2(sl_texelCoord(x, 512.0), 0.5)), mask);
     }
     return sum / float(n);
+}
+// Average mono magnitude over [x0, x1].
+float band(float x0, float x1) { return sl_band(x0, x1, vec4(1.0, 0.0, 0.0, 0.0)); }
+// The same for the left and the right channel alone.
+float bandL(float x0, float x1) { return sl_band(x0, x1, vec4(0.0, 1.0, 0.0, 0.0)); }
+float bandR(float x0, float x1) { return sl_band(x0, x1, vec4(0.0, 0.0, 1.0, 0.0)); }
+
+// Where log-frequency x sits between the speakers: -1 left .. 1 right, near 0
+// when centred or quiet. Compares display levels (roughly decibels), so a
+// partly panned sound reads smaller than its pan position; for the overall
+// position of the music use uBalance.
+float balanceAt(float x) {
+    vec2 lr = texture(uSpectrum, vec2(sl_texelCoord(x, 512.0), 0.5)).gb;
+    return (lr.y - lr.x) / max(lr.x + lr.y, 0.05);
 }
 
 // Waveform samples, x in 0..1 across the buffer, values -1..1.

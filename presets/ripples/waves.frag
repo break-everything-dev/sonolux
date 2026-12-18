@@ -40,12 +40,13 @@ void main() {
     hn -= exp(-dot(d, d) / (r * r)) * uBeat * 0.35 * p_drops * alive;
 
     // Raindrops: a few candidate positions per frame, each falling with a
-    // chance that grows with treble onsets.
+    // chance that grows with treble onsets, gathered on the treble's side.
     float chance = (0.04 + 0.5 * uOnset) * smoothstep(0.03, 0.3, uTreble) * p_rain * alive;
+    float trebleSide = clamp(1.5 * balanceAt(0.85), -1.0, 1.0);
     for (int i = 0; i < 4; i++) {
         vec3 hsh = hash33(vec3(uFrame, float(i), uSeed * 17.0));
         if (hsh.z < chance) {
-            vec2 dr = (uv - hsh.xy) * aspect;
+            vec2 dr = (uv - vec2(followSound(hsh.x, trebleSide), hsh.y)) * aspect;
             hn -= exp(-dot(dr, dr) / (4.0 * px * px)) * 0.15;
         }
     }

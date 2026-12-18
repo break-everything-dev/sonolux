@@ -227,3 +227,18 @@ You only need to change it if the layer appears on the wrong level or gets tiled
 * "On top" steps aside for full-screen apps: they cover it. On X11, desktop layers pause while a full-screen application is focused (`render.pause_on_fullscreen_app`). On Wayland they are simply not drawn (0 fps). Use `layer = "overlay"` if you want it above full-screen apps too.
 * In silence the layer fades and idles ({doc}`background`).
 * To keep the strip subtle, lower the `opacity`, make it shorter, or pick a calm visualization with `preset = "..."`.
+
+### A glow round the screen while you watch
+
+{ref}`preset-edge-glow` lights only the edges of the screen and leaves the middle clear, so it can run during a film or a game without pulling your eyes away. Bass glows along the bottom, treble along the top, and each side follows its own speaker. Give it the whole screen, above full-screen video, and keep it:
+
+```toml
+[[instance]]
+name = "edges"
+mode = "desktop"
+anchor = "fill"
+layer = "overlay"      # above full-screen video and games
+preset = "edge-glow"   # keep it: no playlist rotation
+```
+
+In the control panel, add an instance on the whole screen with the position **Above everything**, pick Edge Glow and pin it. Its **Calm** setting decides how slowly the light follows the sound, and **Depth** how far it reaches in. Mind that `overlay` needs Wayland: X11 window managers keep full-screen windows above everything, so there it works with a maximised (not full-screen) player. A full-screen surface on top also keeps the compositor from handing the video straight to the display, which costs a little power; lower `fps` if that matters.

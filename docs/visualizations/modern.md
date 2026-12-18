@@ -4,7 +4,7 @@
 
 New scenes made for Sonolux: landscapes, particle swarms, simulations and 3D worlds that move with the music.
 
-23 visualizations. Switch with `sonolux set <id>`.
+24 visualizations. Switch with `sonolux set <id>`.
 
 (preset-aurora)=
 ## Aurora
@@ -64,6 +64,45 @@ Change them live with `sonolux param <name> <value>`, or set defaults in your co
 grains = 24000
 vibration = 1.0
 complexity = 0.5
+```
+
+(preset-edge-glow)=
+## Edge Glow
+
+<img class="sx-thumb" src="../_static/thumbs/edge-glow.jpg" width="384" height="216" alt="Thumbnail of the Edge Glow visualization">
+
+A soft light around the edges of the screen, for films and games: the middle stays clear. Bass glows along the bottom, treble along the top, and each side follows its own speaker, so a sound moving between them moves the light.
+
+- **Id:** `edge-glow`
+- **Category:** Modern
+- **Desktop-ready:** yes
+- **Cost:** low. Light on the GPU: a handful of texture reads per pixel.
+- **Tags:** `calm`, `minimal`, `stereo`, `cinematic`, `desktop`
+- **Default look:** palette `aurora`, bloom 0.5
+
+| Parameter | Type | Default | Range | What it does |
+|---|---|---|---|---|
+| `depth` | float | `0.07` | 0.02–0.25 | **Depth.** How far the glow reaches into the screen, as a fraction of its shorter side |
+| `intensity` | float | `1` | 0.2–2 | **Intensity.** Brightness of the glow |
+| `calm` | float | `0.4` | 0–1 | **Calm.** How slowly the glow follows the sound: 0 reacts at once, 1 eases in and out |
+| `stereo` | bool | `on` | on / off | **Stereo.** Light the left edge from the left speaker and the right edge from the right |
+| `follow` | float | `0.7` | 0–1.5 | **Follow the sound.** A brighter patch along the top and bottom that moves to the side the sound comes from |
+| `idle` | float | `0.15` | 0–0.6 | **Resting glow.** Glow kept in quiet scenes; it still fades out when the sound stops |
+| `spread` | float | `0.8` | 0–2 | **Colour spread.** How much of the palette runs around the frame (0 = one colour) |
+| `drift` | float | `0.5` | 0–2 | **Colour drift.** How fast the colours travel around the frame |
+
+Change them live with `sonolux param <name> <value>`, or set defaults in your config:
+
+```toml
+[presets.edge-glow]
+depth = 0.07
+intensity = 1.0
+calm = 0.4
+stereo = true
+follow = 0.7
+idle = 0.15
+spread = 0.8
+drift = 0.5
 ```
 
 (preset-ferrofluid)=
@@ -208,6 +247,7 @@ A starfield rushing towards you: speed follows the music, strong beats stretch t
 | `speed` | float | `1` | 0.2–3 | **Speed.** Cruising speed |
 | `warp` | float | `1` | 0–2 | **Warp.** How far strong beats stretch the stars |
 | `backdrop` | bool | `on` | on / off | **Backdrop.** Deep-space glow behind the stars (window and full-screen modes only) |
+| `steer` | float | `0.6` | 0–1.5 | **Follow the sound.** How far the flight turns towards the speaker the sound comes from (0 = straight ahead) |
 
 Change them live with `sonolux param <name> <value>`, or set defaults in your config:
 
@@ -217,6 +257,7 @@ stars = 2500
 speed = 1.0
 warp = 1.0
 backdrop = true
+steer = 0.6
 ```
 
 (preset-ink)=
@@ -549,6 +590,7 @@ A moonlit pool: beats drop stones (placed by pitch), treble patters like rain, a
 | `rain` | float | `1` | 0–2 | **Rain.** How much the treble patters on the surface |
 | `wind` | float | `1` | 0–2 | **Wind.** How much the music's energy ruffles the water |
 | `moon` | float | `1` | 0–1.5 | **Moon.** Brightness of the moon's reflection |
+| `follow` | float | `0.6` | 0–1 | **Follow the sound.** Stones and raindrops fall nearer the speaker the sound comes from (0 = by pitch only) |
 
 Change them live with `sonolux param <name> <value>`, or set defaults in your config:
 
@@ -558,6 +600,7 @@ drops = 1.0
 rain = 1.0
 wind = 1.0
 moon = 1.0
+follow = 0.6
 ```
 
 (preset-silk)=

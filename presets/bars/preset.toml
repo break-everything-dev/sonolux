@@ -38,6 +38,13 @@ default = false
 description = "Centre-out layout: bass in the middle, treble at both edges"
 
 [[param]]
+id = "stereo"
+label = "Stereo"
+kind = "bool"
+default = false
+description = "Left speaker on the left half, right speaker on the right (centre-out, as Mirror)"
+
+[[param]]
 id = "rounded"
 label = "Rounded caps"
 kind = "bool"

@@ -13,10 +13,18 @@ vec4 hsFlight() {
     return texelFetch(flight, ivec2(0, 0), 0);
 }
 
-// Vanishing point (screen units), gently steering.
+// Smoothed stereo balance, -1 (left) .. 1 (right).
+float hsSteer() {
+    return texelFetch(flight, ivec2(1, 0), 0).r;
+}
+
+// Vanishing point (screen units), gently steering, and turning towards the
+// speaker the sound comes from.
 vec2 hsCentre() {
     float t = uMusicTime * 0.05;
-    return vec2(0.12 * sin(t * 1.3 + uSeed * 6.0), 0.07 * sin(t * 0.9 + 1.0)) * (1.0 - 0.5 * uSilence);
+    vec2 wander = vec2(0.12 * sin(t * 1.3 + uSeed * 6.0), 0.07 * sin(t * 0.9 + 1.0));
+    vec2 follow = vec2(0.35 * p_steer * hsSteer() * min(uAspect, 2.0), 0.0);
+    return (wander + follow) * (1.0 - 0.5 * uSilence);
 }
 
 float hsFocal() {

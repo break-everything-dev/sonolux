@@ -48,11 +48,22 @@ kind = "bool"
 default = true
 description = "Deep-space glow behind the stars (window and full-screen modes only)"
 
-# Flight state: r = distance travelled (wrapped), g = speed, b = warp
-# envelope, a = last uBeat (to detect new beats).
+[[param]]
+id = "steer"
+label = "Follow the sound"
+kind = "float"
+default = 0.6
+min = 0.0
+max = 1.5
+step = 0.05
+description = "How far the flight turns towards the speaker the sound comes from (0 = straight ahead)"
+
+# Flight state. Texel 0: r = distance travelled (wrapped), g = speed,
+# b = warp envelope, a = last uBeat (to detect new beats). Texel 1: r = the
+# stereo balance, slowly smoothed (where the flight is heading).
 [[buffer]]
 id = "flight"
-size = [1, 1]
+size = [2, 1]
 format = "rgba32f"
 filter = "nearest"
 persistent = true

@@ -155,6 +155,10 @@ layout(std140) uniform SonoluxFrame {
     float uTransparent;       // 1 when drawn on a transparent desktop surface, else 0
     float uAspect;            // uResolution.x / uResolution.y (this pass's target, too)
     float uMusicRate;         // how fast uMusicTime advances now (music s per real s)
+    float uEnergyL;           // loudness of the left channel alone, scale of uEnergy
+    float uEnergyR;           // loudness of the right channel alone
+    float uBalance;           // where the sound sits: -1 left .. 0 centre/silent .. 1 right
+    float uWidth;             // stereo width: 0 same signal in both .. 1 unrelated channels
 };
 ```
 
@@ -192,6 +196,8 @@ float spectrum(float x);          // mono magnitude at log-frequency x in 0..1 (
 float spectrumL(float x);  float spectrumR(float x);
 float peak(float x);              // peak-hold cap
 float band(float x0, float x1);   // average magnitude over [x0, x1]
+float bandL(float x0, float x1);  float bandR(float x0, float x1);  // the same per channel
+float balanceAt(float x);         // -1 left .. 1 right for log-frequency x (display levels)
 float waveL(float x); float waveR(float x); float wave(float x);   // x in 0..1, -1..1
 float waveHL(float x); float waveHR(float x); float waveH(float x); // high-passed (no bass), quieter
 float history(float x, float age);  // age 0 = now .. 1 = ~4 s ago (256 frames)
@@ -258,6 +264,17 @@ the same values on every GPU. Helpers that need `gl_FragCoord` or derivatives
   persistent buffer should advance them by `uMusicRate * uDelta * speed`
   rather than computing `uMusicTime * speed`: changing `speed` (a
   parameter) then changes the pace without the phase jumping.
+* **Stereo**: `uBalance` compares the channels' RMS amplitudes, `(R - L) /
+  (R + L)`, so a sound panned with a linear pan law reads as its pan
+  position (hard left = -1); it is smoothed over about 40 ms, enough to
+  follow a sound bouncing between the ears. `uWidth` is `1 - correlation`
+  of the channels (0 for mono or a centred sound, about 1 for unrelated
+  ones; a sound on one side only has width 0). Both rest at 0 in silence and
+  for mono sources. `balanceAt(x)` compares the display levels of one
+  frequency, which are roughly decibels, so a partly panned sound reads
+  smaller there than in `uBalance`. Smooth `uBalance` further in a
+  persistent buffer before moving anything large with it (Hyperspace steers
+  over 0.6 s).
 * **Long sessions**: `uTime` and `uMusicTime` are 32-bit floats. They
   resolve about 1 ms after 3 hours, but `sin(uTime * 50.0)` visibly steps
   after a day. So once either reaches 3 hours (`RenderSettings::

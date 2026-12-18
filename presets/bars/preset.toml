@@ -96,7 +96,7 @@ id = "flip"
 label = "Hang from top"
 kind = "bool"
 default = false
-description = "Grow downwards from the top edge (for top-anchored instances)"
+description = "Bars grow down from the top of this visualizer's own area, not the screen's. For the top of the screen, place the instance on the top edge (Instances page, or anchor = \"top\")"
 
 # Peak caps with hold and gravity, one texel per bar.
 [[buffer]]

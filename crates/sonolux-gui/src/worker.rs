@@ -536,6 +536,7 @@ mod tests {
                 background: None,
                 background_error: None,
                 kept: false,
+                config: None,
             }],
         }
     }

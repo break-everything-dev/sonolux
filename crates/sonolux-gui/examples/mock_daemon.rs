@@ -252,6 +252,14 @@ impl Mock {
             background: None,
             background_error: None,
             kept: false,
+            config: (mode == Mode::Desktop).then(|| {
+                Box::new(InstanceConfig {
+                    name: name.into(),
+                    mode,
+                    output: output.into(),
+                    ..InstanceConfig::default()
+                })
+            }),
         }
     }
 
@@ -412,12 +420,34 @@ impl Mock {
                         self.instances.iter_mut().find(|i| i.name == name && i.mode == Mode::Desktop)
                     {
                         i.layer = Some(layer);
+                        if let Some(c) = i.config.as_deref_mut() {
+                            c.layer = layer;
+                        }
                     }
                 }
                 Response::Ok
             }
             Request::StartInstance { instance } => {
                 self.start(&instance)?;
+                Response::Ok
+            }
+            Request::UpdateInstance { instance, saved: _ } => {
+                let outputs =
+                    self.new_instance(&instance.name, instance.mode, &instance.output, "bars").outputs;
+                let Some(i) = self.instances.iter_mut().find(|i| i.name == instance.name) else {
+                    return Err(not_found(format!(
+                        "No instance called \u{201c}{}\u{201d} is running.",
+                        instance.name
+                    )));
+                };
+                if i.mode != instance.mode {
+                    return Err(invalid("Only the settings can change, not the mode.".into()));
+                }
+                i.outputs = outputs;
+                i.opacity = instance.opacity;
+                i.layer = Some(instance.layer);
+                i.anchor = Some(instance.anchor);
+                i.config = Some(Box::new(instance));
                 Response::Ok
             }
             Request::StopInstance { name } => {
@@ -477,6 +507,11 @@ impl Mock {
         let preset = cfg.preset.clone().unwrap_or_else(|| self.pick_transparent(self.instances.len() + 2));
         let mut inst = self.new_instance(&cfg.name, cfg.mode, &cfg.output, &preset);
         inst.opacity = cfg.opacity;
+        if cfg.mode == Mode::Desktop {
+            inst.layer = Some(cfg.layer);
+            inst.anchor = Some(cfg.anchor);
+            inst.config = Some(Box::new(cfg.clone()));
+        }
         self.instances.push(inst);
         self.broadcast(Event::InstanceStarted { instance: cfg.name.clone() });
         Ok(())

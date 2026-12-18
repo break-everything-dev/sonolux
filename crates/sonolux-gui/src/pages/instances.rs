@@ -10,6 +10,7 @@ use sonolux_core::config::{
 };
 use sonolux_core::ipc::{InstanceStatus, Request};
 
+pub use super::instance_form::NewInstance;
 use super::{instance_state, mode_label, outputs_label};
 use crate::app::{not_running, page_header, SonoluxApp};
 use crate::paint::{self, Icon};
@@ -39,102 +40,17 @@ impl InstancesUi {
         );
         self.form = Some(form);
     }
-}
 
-/// The add-instance form.
-#[derive(Debug, Clone, PartialEq)]
-pub struct NewInstance {
-    /// Unique name.
-    pub name: String,
-    /// `all`, `primary` or a connector.
-    pub output: String,
-    /// Placement.
-    pub anchor: Anchor,
-    /// Thickness for edges, in percent of the screen.
-    pub thickness: f32,
-    /// Width for corners and centre, percent.
-    pub width: f32,
-    /// Height for corners and centre, percent.
-    pub height: f32,
-    /// Stacking.
-    pub layer: Layer,
-    /// Opacity 0..1.
-    pub opacity: f32,
-    /// Dark halo behind the visuals, 0..1 (for light wallpapers).
-    pub backdrop: f32,
-    /// Clicks pass through.
-    pub click_through: bool,
-    /// Save to the config so it starts with Sonolux.
-    pub keep: bool,
-    /// Validation message.
-    pub error: Option<String>,
-}
-
-impl NewInstance {
-    /// Defaults with a name not in `taken`.
-    pub fn new(taken: &[&str]) -> Self {
-        let name = (1..)
-            .map(|n| if n == 1 { "desktop".to_owned() } else { format!("desktop-{n}") })
-            .find(|n| !taken.contains(&n.as_str()))
-            .unwrap_or_else(|| "desktop-new".to_owned());
-        Self {
-            name,
-            output: "all".into(),
-            anchor: Anchor::Bottom,
-            thickness: 35.0,
-            width: 40.0,
-            height: 40.0,
-            layer: Layer::Top,
-            opacity: 1.0,
-            backdrop: 0.0,
-            click_through: true,
-            keep: true,
-            error: None,
-        }
-    }
-
-    /// Check the name.
-    pub fn validate(&self, taken: &[&str]) -> Result<(), String> {
-        let name = self.name.trim();
-        if name.is_empty() {
-            return Err("Give the instance a name.".into());
-        }
-        // The daemon's rule (letters, digits, '_', '.', '-', at most 64).
-        if sonolux_core::config::check_instance_name(name).is_err() {
-            return Err(
-                "Use up to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit."
-                    .into(),
-            );
-        }
-        if taken.contains(&name) {
-            return Err(format!("An instance called \u{201c}{name}\u{201d} already exists."));
-        }
-        Ok(())
-    }
-
-    /// The instance to start.
-    pub fn to_config(&self) -> InstanceConfig {
-        let pct = |p: f32| Dimension::Percent((p.clamp(5.0, 100.0) * 10.0).round() / 10.0);
-        let (width, height) = match self.anchor {
-            Anchor::Fill => (Dimension::Full, Dimension::Full),
-            Anchor::Top | Anchor::Bottom => (Dimension::Full, pct(self.thickness)),
-            Anchor::Left | Anchor::Right => (pct(self.thickness), Dimension::Full),
-            _ => (pct(self.width), pct(self.height)),
-        };
-        InstanceConfig {
-            name: self.name.trim().to_owned(),
-            mode: Mode::Desktop,
-            output: self.output.clone(),
-            layer: self.layer,
-            anchor: self.anchor,
-            width,
-            height,
-            opacity: self.opacity,
-            backdrop: self.backdrop,
-            click_through: self.click_through,
-            autostart: true,
-            ..InstanceConfig::default()
-        }
+    /// Open the form on running instance `inst`, filled in with its
+    /// settings. `saved`: the config file has it.
+    pub fn open_edit(&mut self, inst: &InstanceStatus, saved: bool, state: &AppState) {
+        let Some(cfg) = inst.config.as_deref() else { return };
+        let size =
+            inst.outputs.first().and_then(|name| state.outputs.iter().find(|o| &o.name == name)).map(|o| {
+                let scale = if o.scale > 0.0 { o.scale } else { 1.0 };
+                (o.width as f32 / scale as f32, o.height as f32 / scale as f32)
+            });
+        self.form = Some(NewInstance::edit(cfg, saved, size));
     }
 }
 
@@ -268,6 +184,14 @@ impl SonoluxApp {
                         if inst.paused { (Icon::Play, "Resume") } else { (Icon::Pause, "Pause") };
                     if widgets::small_icon_button(ui, tokens, icon, tip).clicked() {
                         self.send(Request::TogglePause { instance: Some(inst.name.clone()) }, "pause", None);
+                    }
+                    // Older daemons do not report the settings, so they cannot be edited.
+                    if inst.config.is_some()
+                        && widgets::small_icon_button(ui, tokens, Icon::Edit, "Edit: place, size, layer...")
+                            .clicked()
+                    {
+                        let saved = self.config.as_ref().is_ok_and(|e| e.instance(&inst.name).is_some());
+                        self.instances_ui.open_edit(inst, saved, &self.state);
                     }
                 });
             });
@@ -580,15 +504,22 @@ impl SonoluxApp {
         let response = modal.show(ui.ctx(), |ui| {
             let width = (ui.ctx().content_rect().width() - 120.0).clamp(380.0, 560.0);
             ui.set_width(width);
-            ui.label(RichText::new("Add a desktop instance").font(font::heading()).color(tokens.text));
+            let editing = form.editing.is_some();
+            let title = if editing {
+                format!("Edit \u{201c}{}\u{201d}", form.name)
+            } else {
+                "Add a desktop instance".to_owned()
+            };
+            ui.label(RichText::new(title).font(font::heading()).color(tokens.text));
             // On a small window the intro goes, so the form gets the room.
             let compact = ui.ctx().content_rect().height() < 560.0;
             if !compact {
-                ui.label(
-                    RichText::new("A transparent visualizer that sits on your desktop. Clicks go through it to whatever is behind.")
-                        .font(font::body())
-                        .color(tokens.text_dim),
-                );
+                let intro = if editing {
+                    "Saving applies the changes at once. Its visualization, picture and settings stay as they are."
+                } else {
+                    "A transparent visualizer that sits on your desktop. Clicks go through it to whatever is behind."
+                };
+                ui.label(RichText::new(intro).font(font::body()).color(tokens.text_dim));
             }
             ui.add_space(if compact { space::S } else { space::L });
             let h = (ui.ctx().content_rect().height() - if compact { 190.0 } else { 260.0 }).max(180.0);
@@ -598,9 +529,15 @@ impl SonoluxApp {
                 .show(ui, |ui| {
                 // Keep the fields clear of the scroll bar.
                 ui.set_max_width(ui.available_width() - 18.0);
-                widgets::setting_row(ui, tokens, "Name", "Used by the sonolux command.", |ui| {
-                    widgets::text_input(ui, &mut form.name, "desktop-2", ui.available_width())
-                });
+                if editing {
+                    widgets::setting_row(ui, tokens, "Name", "Used by the sonolux command. It stays the same.", |ui| {
+                        ui.label(RichText::new(&form.name).font(font::body()).color(tokens.text))
+                    });
+                } else {
+                    widgets::setting_row(ui, tokens, "Name", "Used by the sonolux command.", |ui| {
+                        widgets::text_input(ui, &mut form.name, "desktop-2", ui.available_width())
+                    });
+                }
                 widgets::setting_row(ui, tokens, "Screen", "", |ui| {
                     let label = match form.output.as_str() {
                         "all" => "All screens".to_owned(),
@@ -674,7 +611,8 @@ impl SonoluxApp {
             ui.add_space(space::L);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = space::S;
-                if widgets::button(ui, tokens, Kind::Primary, Some(Icon::Plus), "Add instance").clicked() {
+                let (icon, label) = if editing { (Icon::Check, "Save") } else { (Icon::Plus, "Add instance") };
+                if widgets::button(ui, tokens, Kind::Primary, Some(icon), label).clicked() {
                     submit = true;
                 }
                 if widgets::button(ui, tokens, Kind::Quiet, None, "Cancel").clicked() {
@@ -689,6 +627,10 @@ impl SonoluxApp {
             let taken: Vec<String> = self.state.instances().iter().map(|i| i.name.clone()).collect();
             let taken_refs: Vec<&str> = taken.iter().map(String::as_str).collect();
             match form.validate(&taken_refs) {
+                Ok(()) if form.editing.is_some() => {
+                    self.save_edit(&form);
+                    close = true;
+                }
                 Ok(()) => {
                     let cfg = form.to_config();
                     if form.keep {
@@ -710,6 +652,34 @@ impl SonoluxApp {
         if !close {
             self.instances_ui.form = Some(form);
         }
+    }
+}
+
+impl SonoluxApp {
+    /// Apply an edit: to the running instance at once, and to the config
+    /// file (where it lives there, or is to from now on).
+    fn save_edit(&mut self, form: &NewInstance) {
+        let cfg = form.to_config();
+        let name = cfg.name.clone();
+        if let Ok(editor) = &mut self.config {
+            match (form.keep, editor.instance(&name)) {
+                // The file's own entry, with the form's fields: nothing the
+                // daemon holds only for this session ends up in the file.
+                (true, Some(mut entry)) => {
+                    form.apply_to(&mut entry);
+                    editor.put_instance(entry);
+                }
+                (true, None) => editor.put_instance(InstanceConfig { autostart: true, ..cfg.clone() }),
+                (false, Some(_)) => editor.remove_instance(&name),
+                (false, None) => {}
+            }
+        }
+        self.save_config(false);
+        self.send(
+            Request::UpdateInstance { instance: cfg, saved: form.keep },
+            format!("edit {name}"),
+            Some(format!("Saved {name}.")),
+        );
     }
 }
 
@@ -860,44 +830,6 @@ fn anchor_picker(ui: &mut Ui, tokens: &Tokens, anchor: &mut Anchor) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn new_instance_names_are_unique() {
-        assert_eq!(NewInstance::new(&[]).name, "desktop");
-        assert_eq!(NewInstance::new(&["desktop"]).name, "desktop-2");
-        assert_eq!(NewInstance::new(&["desktop", "desktop-2"]).name, "desktop-3");
-    }
-
-    #[test]
-    fn validation_explains_problems() {
-        let form = NewInstance::new(&[]);
-        assert!(form.validate(&[]).is_ok());
-        assert!(form.validate(&["desktop"]).unwrap_err().contains("already exists"));
-        let bad = NewInstance { name: "my bar".into(), ..form.clone() };
-        assert!(bad.validate(&[]).is_err());
-        let empty = NewInstance { name: "  ".into(), ..form };
-        assert!(empty.validate(&[]).is_err());
-    }
-
-    #[test]
-    fn sizes_follow_the_anchor() {
-        let mut form = NewInstance::new(&[]);
-        form.anchor = Anchor::Top;
-        form.thickness = 20.0;
-        let cfg = form.to_config();
-        assert_eq!((cfg.width, cfg.height), (Dimension::Full, Dimension::Percent(20.0)));
-        form.anchor = Anchor::Right;
-        let cfg = form.to_config();
-        assert_eq!((cfg.width, cfg.height), (Dimension::Percent(20.0), Dimension::Full));
-        form.anchor = Anchor::BottomRight;
-        form.width = 30.0;
-        form.height = 25.0;
-        let cfg = form.to_config();
-        assert_eq!((cfg.width, cfg.height), (Dimension::Percent(30.0), Dimension::Percent(25.0)));
-        assert_eq!(cfg.mode, Mode::Desktop);
-        form.anchor = Anchor::Fill;
-        assert_eq!(form.to_config().height, Dimension::Full);
-    }
 
     #[test]
     fn placement_reads_naturally() {

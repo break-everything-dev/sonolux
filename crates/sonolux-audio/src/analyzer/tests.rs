@@ -278,3 +278,74 @@ fn beatless_music_has_no_tempo() {
     // and may register, but never more than one per change.
     assert!(f.features.beat_count <= 8, "{} beats in a pad", f.features.beat_count);
 }
+
+#[test]
+fn balance_and_channel_energy_follow_a_panned_sound() {
+    let cfg = AnalysisConfig::default();
+    let s = sine(440.0, 0.5, 1.0, 0.0);
+    let silent = vec![0.0; s.len()];
+    for (l, r, want) in [(&s, &silent, -1.0f32), (&silent, &s, 1.0), (&s, &s, 0.0)] {
+        let mut a = Analyzer::new(&cfg, RATE);
+        let f = run(&mut a, &interleave(l, r), 60.0).features;
+        assert!((f.balance - want).abs() < 0.05, "want {want}, balance {}", f.balance);
+        assert!(f.width < 0.05, "a single sound is not wide: {}", f.width);
+        // One channel alone is at least as loud as the mono mix of it.
+        let (on, off) =
+            if want < 0.0 { (f.energy_left, f.energy_right) } else { (f.energy_right, f.energy_left) };
+        if want != 0.0 {
+            assert!(on > 0.01 && on >= f.energy && off < 1e-3, "{on} / {off}, mono {}", f.energy);
+        } else {
+            assert!((f.energy_left - f.energy_right).abs() < 1e-4 && (f.energy - f.energy_left).abs() < 0.05);
+        }
+    }
+}
+
+#[test]
+fn balance_swings_with_a_sound_alternating_between_the_ears() {
+    // Plucks alternating left and right every 250 ms, as in a ping-pong
+    // intro; sampled at the end of each pluck's first 150 ms.
+    let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+    let pluck = sine(660.0, 0.5, 0.25, 0.0);
+    let quiet = vec![0.0; pluck.len()];
+    let mut seen = Vec::new();
+    for i in 0..8 {
+        let (l, r) = if i % 2 == 0 { (&pluck, &quiet) } else { (&quiet, &pluck) };
+        let stereo = interleave(l, r);
+        let (head, tail) = stereo.split_at((0.15 * RATE as f32) as usize * 2);
+        seen.push(run(&mut a, head, 60.0).features.balance);
+        run(&mut a, tail, 60.0);
+    }
+    for (i, b) in seen.iter().enumerate().skip(1) {
+        let want = if i % 2 == 0 { -1.0 } else { 1.0 };
+        assert!((b - want).abs() < 0.1, "pluck {i}: balance {b}, want {want} ({seen:?})");
+    }
+}
+
+#[test]
+fn width_rises_for_unrelated_channels_and_balance_rests_in_silence() {
+    let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+    let (l, r) = (sine(440.0, 0.4, 1.0, 0.0), sine(587.0, 0.4, 1.0, 0.0));
+    let f = run(&mut a, &interleave(&l, &r), 60.0).features;
+    assert!(f.width > 0.8, "width {}", f.width);
+    assert!(f.balance.abs() < 0.05, "balance {}", f.balance);
+    // A left-only sound, then silence: the balance returns to the centre.
+    run(&mut a, &interleave(&l, &vec![0.0; l.len()]), 60.0);
+    let f = run(&mut a, &vec![0.0; RATE as usize * 2], 60.0).features;
+    assert!(f.balance.abs() < 0.01 && f.width < 0.01, "silence: {} / {}", f.balance, f.width);
+}
+
+#[test]
+fn mono_input_is_centred() {
+    let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+    let f = run_mono(&mut a, &sine(220.0, 0.5, 1.0, 0.0));
+    assert!(f.balance.abs() < 1e-3 && f.width < 1e-3, "{} / {}", f.balance, f.width);
+    assert!((f.energy_left - f.energy_right).abs() < 1e-4);
+}
+
+fn run_mono(a: &mut Analyzer, mono: &[f32]) -> sonolux_core::audio::AudioFeatures {
+    for chunk in mono.chunks(800) {
+        a.push_interleaved(chunk, 1);
+        a.update(chunk.len() as f32 / RATE as f32);
+    }
+    a.frame().features
+}

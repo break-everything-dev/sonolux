@@ -111,4 +111,4 @@ Tuning knobs, all in `[analysis]` and described in {doc}`configuration`:
 
 ## How audio is analysed
 
-If you are curious: the audio thread fills a lock-free ring buffer; the main thread takes a Hann-windowed FFT, groups it on a logarithmic frequency axis (30 Hz to 16 kHz by default), applies automatic gain and smoothing, and derives band energies, onsets, beats and a tempo estimate. Visualizations read all of this. The details are in the developer docs: {doc}`dev/audio`.
+If you are curious: the audio thread fills a lock-free ring buffer; the main thread takes a Hann-windowed FFT, groups it on a logarithmic frequency axis (30 Hz to 16 kHz by default), applies automatic gain and smoothing, and derives band energies, onsets, beats, a tempo estimate, and where the sound sits between your speakers (left, right, or spread wide). Visualizations read all of this. The details are in the developer docs: {doc}`dev/audio`.

@@ -96,6 +96,8 @@ pub(crate) struct WaylandProbe {
     pub(crate) layer_shell: bool,
     pub(crate) xdg_decoration: bool,
     pub(crate) compositor: Option<String>,
+    /// KWin 5 with layer-shell (see `wayland::namespace`).
+    pub(crate) kwin_5: bool,
 }
 
 struct ProbeState;
@@ -118,15 +120,23 @@ pub(crate) fn probe_wayland() -> Option<WaylandProbe> {
     let conn = Connection::connect_to_env().ok()?;
     let (globals, _queue) = registry_queue_init::<ProbeState>(&conn).ok()?;
     let has = |iface: &str| globals.contents().with_list(|l| l.iter().any(|g| g.interface == iface));
+    let compositor = peer_process_name(&conn);
+    let list: Vec<(String, u32)> =
+        globals.contents().with_list(|l| l.iter().map(|g| (g.interface.clone(), g.version)).collect());
+    let kind = crate::wayland::namespace::Compositor::detect(
+        compositor.as_deref(),
+        list.iter().map(|(i, v)| (i.as_str(), *v)),
+    );
     Some(WaylandProbe {
         layer_shell: has("zwlr_layer_shell_v1"),
         xdg_decoration: has("zxdg_decoration_manager_v1"),
-        compositor: peer_process_name(&conn),
+        compositor,
+        kwin_5: kind.is_kwin_5(),
     })
 }
 
 /// Name of the process at the other end of the Wayland socket.
-fn peer_process_name(conn: &Connection) -> Option<String> {
+pub(crate) fn peer_process_name(conn: &Connection) -> Option<String> {
     let fd = conn.backend().poll_fd().as_raw_fd();
     let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
@@ -253,6 +263,15 @@ pub fn detect_environment() -> EnvironmentInfo {
         if session == SessionType::Wayland {
             notes.push("no layer-shell on this compositor: desktop mode uses an XWayland window".into());
         }
+    }
+    if recommended == Some(BackendChoice::LayerShell) && wayland.as_ref().is_some_and(|w| w.kwin_5) {
+        // Seen on KWin 5.27; KWin 6 hides windows instead and leaves Sonolux
+        // alone (see wayland::namespace).
+        notes.push(
+            "KWin 5: \"Show Desktop\" raises Plasma's desktop over visualizers on the desktop \
+             (layer = \"desktop\") until it ends"
+                .into(),
+        );
     }
     if recommended.is_none() && session != SessionType::Unknown {
         notes.push("desktop mode is not possible in this session".into());

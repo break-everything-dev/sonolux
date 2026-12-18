@@ -51,7 +51,7 @@ impl WlState {
                     &self.qh,
                     wl_surface,
                     wlr_layer(spec.layer),
-                    Some(format!("sonolux-{}", spec.instance)),
+                    Some(self.compositor_kind.layer_namespace(&spec.instance)),
                     target.map(|(o, _)| o),
                 );
                 let (anchor, (w, h)) = layer_geometry(&spec, size_from);

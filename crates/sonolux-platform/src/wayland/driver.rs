@@ -365,6 +365,20 @@ where
     if layer_shell.is_none() {
         tracing::warn!("no zwlr_layer_shell_v1: desktop surfaces are unavailable");
     }
+    let compositor_kind = {
+        let process = crate::env::peer_process_name(&conn);
+        let globals: Vec<(String, u32)> =
+            globals.contents().with_list(|l| l.iter().map(|g| (g.interface.clone(), g.version)).collect());
+        super::namespace::Compositor::detect(
+            process.as_deref(),
+            globals.iter().map(|(i, v)| (i.as_str(), *v)),
+        )
+    };
+    if compositor_kind.is_kwin_6() {
+        tracing::info!(
+            "KWin 6: desktop surfaces use the layer namespace \"dock\", so Show Desktop leaves them alone"
+        );
+    }
 
     let display_ptr = NonNull::new(conn.backend().display_ptr().cast())
         .ok_or_else(|| PlatformError::Wayland("no wl_display pointer (system backend missing)".into()))?;
@@ -392,6 +406,7 @@ where
         shm,
         xdg,
         layer_shell,
+        compositor_kind,
         gl_display,
         transparent_config,
         opaque_config,

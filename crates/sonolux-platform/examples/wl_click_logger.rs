@@ -3,8 +3,15 @@
 //! for every pointer button press, and `CONFIGURED w h` when mapped.
 //!
 //! ```text
-//! cargo run -p sonolux-platform --example wl_click_logger -- 336699 [WIDTHxHEIGHT]
+//! cargo run -p sonolux-platform --example wl_click_logger -- 336699 [WIDTHxHEIGHT] [title=NAME] [fullscreen | background]
 //! ```
+//!
+//! The title and app id are `click-logger` unless `title=NAME` is given;
+//! `fullscreen` asks for full screen.
+//! With `background` it is instead a full-output layer surface on the
+//! layer-shell `background` layer, named NAME (`title=desktop` makes KWin
+//! treat it as the desktop): a stand-in for a desktop shell's wallpaper
+//! layer. (The background mode is adapted from Horalux's copy of this file.)
 
 use std::io::Write;
 
@@ -18,15 +25,40 @@ use smithay_client_toolkit::reexports::client::{Connection, Proxy, QueueHandle};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
+use smithay_client_toolkit::shell::wlr_layer::{
+    Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
+};
 use smithay_client_toolkit::shell::xdg::window::{Window, WindowConfigure, WindowDecorations, WindowHandler};
 use smithay_client_toolkit::shell::xdg::XdgShell;
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shm::slot::SlotPool;
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
 use smithay_client_toolkit::{
-    delegate_compositor, delegate_output, delegate_pointer, delegate_registry, delegate_seat, delegate_shm,
-    delegate_xdg_shell, delegate_xdg_window, registry_handlers,
+    delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
+    delegate_shm, delegate_xdg_shell, delegate_xdg_window, registry_handlers,
 };
+
+/// An ordinary window, or a background layer surface.
+enum Role {
+    Window(Window),
+    Layer(LayerSurface),
+}
+
+impl Role {
+    fn wl_surface(&self) -> &wl_surface::WlSurface {
+        match self {
+            Self::Window(w) => w.wl_surface(),
+            Self::Layer(l) => l.wl_surface(),
+        }
+    }
+
+    fn commit(&self) {
+        match self {
+            Self::Window(w) => w.commit(),
+            Self::Layer(l) => l.commit(),
+        }
+    }
+}
 
 struct Logger {
     registry: RegistryState,
@@ -34,7 +66,7 @@ struct Logger {
     outputs: OutputState,
     shm: Shm,
     pool: SlotPool,
-    window: Window,
+    role: Role,
     pointer: Option<wl_pointer::WlPointer>,
     size: (u32, u32),
     color: u32,
@@ -53,10 +85,10 @@ impl Logger {
         for px in canvas.as_chunks_mut::<4>().0.iter_mut() {
             px.copy_from_slice(&self.color.to_le_bytes());
         }
-        let surface = self.window.wl_surface();
+        let surface = self.role.wl_surface();
         surface.damage_buffer(0, 0, w as i32, h as i32);
         if buffer.attach_to(surface).is_ok() {
-            self.window.commit();
+            self.role.commit();
         }
     }
 }
@@ -104,6 +136,27 @@ impl OutputHandler for Logger {
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+}
+
+impl LayerShellHandler for Logger {
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface) {
+        self.exit = true;
+    }
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &LayerSurface,
+        c: LayerSurfaceConfigure,
+        _: u32,
+    ) {
+        if c.new_size.0 > 0 && c.new_size.1 > 0 {
+            self.size = c.new_size;
+        }
+        println!("CONFIGURED {} {}", self.size.0, self.size.1);
+        let _ = std::io::stdout().flush();
+        self.draw();
+    }
 }
 
 impl WindowHandler for Logger {
@@ -196,6 +249,7 @@ delegate_seat!(Logger);
 delegate_pointer!(Logger);
 delegate_xdg_shell!(Logger);
 delegate_xdg_window!(Logger);
+delegate_layer!(Logger);
 delegate_registry!(Logger);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -213,11 +267,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let compositor = CompositorState::bind(&globals, &qh)?;
     let xdg = XdgShell::bind(&globals, &qh)?;
     let shm = Shm::bind(&globals, &qh)?;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let title = args.iter().find_map(|a| a.strip_prefix("title=")).unwrap_or("click-logger").to_string();
     let surface = compositor.create_surface(&qh);
-    let window = xdg.create_window(surface, WindowDecorations::RequestServer, &qh);
-    window.set_title("click-logger");
-    window.set_app_id("click-logger");
-    window.commit();
+    let role = if args.iter().any(|a| a == "background") {
+        let shell = LayerShell::bind(&globals, &qh)?;
+        let layer = shell.create_layer_surface(&qh, surface, Layer::Background, Some(title), None);
+        layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+        layer.set_size(0, 0);
+        layer.set_exclusive_zone(-1);
+        // Like a desktop shell (plasmashell's desktop takes focus on demand):
+        // KWin's Show Desktop focuses the desktop, and gives up if it cannot.
+        layer.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
+        layer.commit();
+        Role::Layer(layer)
+    } else {
+        let window = xdg.create_window(surface, WindowDecorations::RequestServer, &qh);
+        window.set_title(title.clone());
+        window.set_app_id(title);
+        if args.iter().any(|a| a == "fullscreen") {
+            window.set_fullscreen(None);
+        }
+        window.commit();
+        Role::Window(window)
+    };
     let pool = SlotPool::new((size.0 * size.1 * 4) as usize, &shm)?;
     let mut state = Logger {
         registry: RegistryState::new(&globals),
@@ -225,7 +298,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         outputs: OutputState::new(&globals, &qh),
         shm,
         pool,
-        window,
+        role,
         pointer: None,
         size,
         color,

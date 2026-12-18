@@ -35,5 +35,7 @@ All notable changes to Sonolux are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+* Building with clang 22 or newer failed in the `libspa` crate ("no field `data` on type `spa_pod_builder`"). Sonolux now uses pipewire-rs 0.10, whose bindings are generated with a bindgen that handles the newer clang.
+* `tools/install.sh` checks for Rust and the development libraries before it starts building, and names the packages to install for Debian/Ubuntu, Fedora, Arch and openSUSE; `--check` runs only this check. Before, a missing package showed up after every crate had been downloaded.
 * On GNOME, `layer = "top"` could not rise above windows, because Mutter keeps desktop-type windows at the bottom. It now uses a dock window.
 * The documentation said OpenGL ES 3.0 works. It does not: Sonolux needs OpenGL 3.3 core.

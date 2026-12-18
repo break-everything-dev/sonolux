@@ -42,7 +42,7 @@ Versions used: Xvfb 21.1, XWayland 23.2, Mesa 25.2 (llvmpipe), picom 10.2, Openb
 
 | Source | Status |
 |---|---|
-| PipeWire (native) | ✓ checked against a private PipeWire server with a virtual output; follows the default output when it changes; recovers after the server restarts |
+| PipeWire (native) | ✓ checked against a private PipeWire server with a virtual output; follows the default output when it changes; recovers after the server restarts (`tools/verify-pw-audio.sh`) |
 | PulseAudio protocol (pipewire-pulse) | ✓ same checks |
 | PulseAudio (standalone) | ✓ checked against a private server |
 | MPD-style FIFO | ✓ checked with a real-time writer, a pause and a second writer |

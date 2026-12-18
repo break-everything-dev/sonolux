@@ -17,7 +17,6 @@ rust-version = "1.89"
 license = "MIT"
 authors = ["Sonolux contributors"]
 repository = "https://github.com/break-everything-dev/sonolux"
-homepage = "https://github.com/break-everything-dev/sonolux"
 keywords = ["visualizer", "music", "audio", "wayland", "opengl"]
 categories = ["multimedia::audio", "visualization"]
 

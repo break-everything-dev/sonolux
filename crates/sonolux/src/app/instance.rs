@@ -637,6 +637,8 @@ impl Instance {
             background: self.cfg.background_image.clone().map(|i| (i, self.cfg.background_fit)),
             background_error: self.cfg.background_image.as_ref().and(self.background_error.clone()),
             kept: self.is_kept(),
+            config: (self.cfg.mode == Mode::Desktop)
+                .then(|| Box::new(InstanceConfig { opacity: self.opacity, ..self.cfg.clone() })),
         }
     }
 }

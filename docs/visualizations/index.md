@@ -2,13 +2,13 @@
 
 # Visualizations
 
-Sonolux ships 36 visualizations in three families. 18 of them are **desktop-ready**: they keep their background transparent, so they look good floating over a wallpaper. The rest need an opaque canvas and are for window and full-screen modes (you can still allow them on the desktop with `allow_opaque_presets = true`, see {doc}`../desktop-mode`).
+Sonolux ships 39 visualizations in three families. 21 of them are **desktop-ready**: they keep their background transparent, so they look good floating over a wallpaper. The rest need an opaque canvas and are for window and full-screen modes (you can still allow them on the desktop with `allow_opaque_presets = true`, see {doc}`../desktop-mode`).
 
 | Family | Count | About |
 |---|---|---|
 | [Classic](classic.md) | 7 | The visualizations you know from every media player, redrawn with soft edges, glow and stereo detail |
 | [Retro](retro.md) | 5 | The psychedelic, demoscene and screensaver look of the old Windows Media Player and Winamp era, rebuilt with modern light |
-| [Modern](modern.md) | 24 | New scenes made for Sonolux |
+| [Modern](modern.md) | 27 | New scenes made for Sonolux |
 
 Thumbnails are stills from the built-in test song. On your screen they move with your music. List everything from a terminal with `sonolux list presets`.
 
@@ -39,7 +39,10 @@ Thumbnails are stills from the built-in test song. On your screen they move with
 <div class="sx-grid">
 <a class="sx-card" href="modern.html#preset-aurora"><img src="../_static/thumbs/aurora.jpg" width="384" height="216" loading="lazy" alt="Aurora"><span class="sx-name">Aurora</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-medium">medium</span></a>
 <a class="sx-card" href="modern.html#preset-cymatics"><img src="../_static/thumbs/cymatics.jpg" width="384" height="216" loading="lazy" alt="Cymatics"><span class="sx-name">Cymatics</span><span class="sx-cost sx-cost-medium">medium</span></a>
+<a class="sx-card" href="modern.html#preset-edge-bars"><img src="../_static/thumbs/edge-bars.jpg" width="384" height="216" loading="lazy" alt="Edge Bars"><span class="sx-name">Edge Bars</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
+<a class="sx-card" href="modern.html#preset-edge-current"><img src="../_static/thumbs/edge-current.jpg" width="384" height="216" loading="lazy" alt="Edge Current"><span class="sx-name">Edge Current</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
 <a class="sx-card" href="modern.html#preset-edge-glow"><img src="../_static/thumbs/edge-glow.jpg" width="384" height="216" loading="lazy" alt="Edge Glow"><span class="sx-name">Edge Glow</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
+<a class="sx-card" href="modern.html#preset-edge-string"><img src="../_static/thumbs/edge-string.jpg" width="384" height="216" loading="lazy" alt="Edge String"><span class="sx-name">Edge String</span><span class="sx-badge">desktop</span><span class="sx-cost sx-cost-low">low</span></a>
 <a class="sx-card" href="modern.html#preset-ferrofluid"><img src="../_static/thumbs/ferrofluid.jpg" width="384" height="216" loading="lazy" alt="Ferrofluid"><span class="sx-name">Ferrofluid</span><span class="sx-cost sx-cost-high">high</span></a>
 <a class="sx-card" href="modern.html#preset-field-lines"><img src="../_static/thumbs/field-lines.jpg" width="384" height="216" loading="lazy" alt="Field Lines"><span class="sx-name">Field Lines</span><span class="sx-cost sx-cost-medium">medium</span></a>
 <a class="sx-card" href="modern.html#preset-fractal-bloom"><img src="../_static/thumbs/fractal-bloom.jpg" width="384" height="216" loading="lazy" alt="Fractal Bloom"><span class="sx-name">Fractal Bloom</span><span class="sx-cost sx-cost-medium">medium</span></a>
@@ -71,7 +74,10 @@ Thumbnails are stills from the built-in test song. On your screen they move with
 | [`bars`](classic.md#preset-bars) | Bars | classic | yes | low | 11 |
 | [`circle`](classic.md#preset-circle) | Circle | classic | yes | low | 5 |
 | [`cymatics`](modern.md#preset-cymatics) | Cymatics | modern | no | medium | 3 |
+| [`edge-bars`](modern.md#preset-edge-bars) | Edge Bars | modern | yes | low | 6 |
+| [`edge-current`](modern.md#preset-edge-current) | Edge Current | modern | yes | low | 7 |
 | [`edge-glow`](modern.md#preset-edge-glow) | Edge Glow | modern | yes | low | 8 |
+| [`edge-string`](modern.md#preset-edge-string) | Edge String | modern | yes | low | 9 |
 | [`ferrofluid`](modern.md#preset-ferrofluid) | Ferrofluid | modern | no | high | 3 |
 | [`field-lines`](modern.md#preset-field-lines) | Field Lines | modern | no | medium | 4 |
 | [`fractal-bloom`](modern.md#preset-fractal-bloom) | Fractal Bloom | modern | no | medium | 4 |

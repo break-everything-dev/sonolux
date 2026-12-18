@@ -217,6 +217,7 @@ float smin(float a, float b, float k);
 const float PI, TAU;
 ```
 
+
 Also available (do not redefine these names):
 
 ```glsl
@@ -231,6 +232,15 @@ float glowFalloff(float d, float r);      // 1 at d = 0, soft 1/(1+(d/r)^2) tail
 float aaFill(float d);                    // anti-aliased inside test for an SDF (1 px edge)
 float aastep(float edge, float x);        // anti-aliased step
 ```
+
+`_lib/edge.glsl` (include it with `#include "edge.glsl"`) has the layout the
+edge visualizations share: `framePoint(u)` and `frameU(q)` place things a
+quarter of the frame per edge, `edgeNearest(px, res)`, `edgePoint(t, res)`
+and `edgeMirror(t, res)` work in even steps of the perimeter, and
+`frameFrequency(q)` / `frameLevel(q, stereo)` give a frame point's
+frequency (bass along the bottom, treble along the top) and level (from
+the speaker on its side). In a pass drawing into a buffer, pass
+`uOutputResolution` as `res`.
 
 Notes: `palette(t)` uses `t` as is inside 0..1 (so `palette(1.0)` is the last
 colour) and wraps with `fract` outside it. Hashes are integer-based and give

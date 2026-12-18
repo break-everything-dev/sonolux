@@ -228,9 +228,18 @@ You only need to change it if the layer appears on the wrong level or gets tiled
 * In silence the layer fades and idles ({doc}`background`).
 * To keep the strip subtle, lower the `opacity`, make it shorter, or pick a calm visualization with `preset = "..."`.
 
-### A glow round the screen while you watch
+### Round the edges while you watch
 
-{ref}`preset-edge-glow` lights only the edges of the screen and leaves the middle clear, so it can run during a film or a game without pulling your eyes away. Bass glows along the bottom, treble along the top, and each side follows its own speaker. Give it the whole screen, above full-screen video, and keep it:
+Four visualizations draw only round the edges of the screen and leave the middle clear, so they can run during a film or a game without pulling your eyes away. All four put the bass along the bottom and the treble along the top, and let each side follow its own speaker:
+
+| Visualization | What it does |
+|---|---|
+| {ref}`preset-edge-glow` | A soft light falling in from the edges; loud scenes brighten and colour it, quiet ones leave a faint glow. The calmest. |
+| {ref}`preset-edge-current` | A thin wire with sparks running round it: they crawl in quiet scenes and race when the music picks up, and beats send a surge round the frame. |
+| {ref}`preset-edge-bars` | Small spectrum bars standing on all four edges, pointing inwards. |
+| {ref}`preset-edge-string` | A fine line that is a plain rectangle when it is quiet; the sound shakes it and beats pluck it, and the waves run round the frame like on a string. |
+
+Give one the whole screen, above full-screen video, and keep it (here Edge Glow; use `edge-current`, `edge-bars` or `edge-string` for the others):
 
 ```toml
 [[instance]]
@@ -241,4 +250,4 @@ layer = "overlay"      # above full-screen video and games
 preset = "edge-glow"   # keep it: no playlist rotation
 ```
 
-In the control panel, on the Instances page, place the instance on the *Whole screen* and set its **Position** to **Above everything**; then pick Edge Glow and pin it. Above everything, it reaches the very edges of the screen, over the taskbar. Its **Calm** setting decides how slowly the light follows the sound, and **Depth** how far it reaches in. Mind that `overlay` needs Wayland: X11 window managers keep full-screen windows above everything, so there it works with a maximised (not full-screen) player. A full-screen surface on top also keeps the compositor from handing the video straight to the display, which costs a little power; lower `fps` if that matters.
+In the control panel, on the Instances page, edit the instance (the pencil): place it on the *Whole screen* and set its layer to *Above everything* (or use the **Position** row's chip); then pick the visualization and pin it. Above everything, it reaches the very edges of the screen, over the taskbar. Each has its own settings on the Tune page: Edge Glow's **Calm** decides how slowly the light follows the sound and **Depth** how far it reaches in; Edge Current's **Speed**, Edge String's **Swing** and Edge Bars' **Length** do the same jobs for the others. Mind that `overlay` needs Wayland: X11 window managers keep full-screen windows above everything, so there it works with a maximised (not full-screen) player. A full-screen surface on top also keeps the compositor from handing the video straight to the display, which costs a little power; lower `fps` if that matters.

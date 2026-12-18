@@ -1,6 +1,7 @@
 //! The five pages of the control panel, plus pieces they share.
 
 mod gallery;
+mod instance_form;
 mod instances;
 mod now;
 mod settings;

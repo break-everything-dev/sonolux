@@ -46,6 +46,10 @@ An *instance* is one visualizer on one or more screens. Here you can
 * see each running instance, whether it is **Live**, **Paused** or **Resting** (quiet music), and pause or stop it. A red **No output** badge means the instance cannot draw; hover over it to read why ("Cannot draw: ...");
 * give each running visualizer a picture to draw on, in its **Picture** row: *None*, *My wallpaper* (your desktop's, followed when it changes) or *Choose…*, which opens your desktop's file chooser (through the desktop portal, or zenity or kdialog). With a picture, a **Fit** row offers *Fill*, *Whole picture*, *Stretch* and *Center*. Changes apply at once and are saved for instances from your config file;
 * choose where each running desktop visualizer sits, in its **Position** row: *On top* (above your windows, click-through), *On the desktop* (behind your windows) or *Above everything* (even full-screen video and games, and over the taskbar). Hover over a chip to read what it does. A click applies at once, and for instances from your config file it is saved there too. If the layer is *With the wallpaper*, no chip is selected and the name is shown next to them. The placement line reads like "Along the bottom edge, 35% tall, on top";
+* **edit** a running desktop visualizer with the pencil on its card: the same form as for adding one, filled in with its screen, position, size, layer, opacity, halo and click-through. **Save** applies the changes at once, without stopping it: the visualization, its picture and its settings stay, and only a new position, size or layer redraws it. Its name cannot change. *Start with Sonolux* says whether it is saved in your config file: the change is written there too, or the instance is taken out of the file (it keeps running until you stop it);
+
+![Editing a running instance: the same form, filled in, with a Save button](_static/gui/edit-instance.png)
+
 * start or remove instances **saved** in your config but not currently running;
 * **Add desktop instance**, which opens this dialog:
 

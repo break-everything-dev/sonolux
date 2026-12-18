@@ -19,7 +19,7 @@ Sonolux is a clean-room, MIT-licensed successor to [GLava](https://github.com/ja
 - **A desktop layer that does not get in the way.** Transparent, on top of your windows (click-through) or behind them on the desktop, on every workspace, out of Alt+Tab, never takes focus, and **click-through**: clicks go to whatever is behind it.
 - **Your KDE Plasma wallpaper**, if you like: pick "Sonolux" in Plasma's wallpaper settings, with a picture under the visuals if you want one (streamed through PipeWire; see the docs for what was tested).
 - **Full-screen mode** in the spirit of the old Windows Media Player and Winamp visualizers: colourful, always moving, speeding up and slowing down with the music.
-- **36 visualizations**: 7 classics (bars, waveform, radial, ...), 5 retro psychedelics, and 24 brand-new scenes (auroras, galaxies, wax lamps, neon cities, cymatics, ferrofluid, a calm glow round the screen edges for films, ...). 18 of them are desktop-ready.
+- **39 visualizations**: 7 classics (bars, waveform, radial, ...), 5 retro psychedelics, and 27 brand-new scenes (auroras, galaxies, wax lamps, neon cities, cymatics, ferrofluid, ...), among them four that live only round the edges of the screen, for films and games. 21 of them are desktop-ready.
 - **20 colour palettes**, or follow your desktop's accent colour, or let them drift.
 - **A small GUI, a friendly CLI and a background service.** Click, type, or bind `sonolux next` to a key.
 - **Built to be light.** It idles when the music stops, pausing draws nothing, and `fps`, `render_scale` and a cost label per visualization let you tune the rest (real-GPU numbers are still to come, see below).
@@ -75,7 +75,7 @@ The manual is built with Sphinx (sources in [`docs/`](docs/), ready for Read the
 - [Using the control panel](docs/gui.md) and [the command line](docs/cli.md)
 - [Running in the background](docs/background.md), including keyboard shortcuts for KDE and GNOME
 - [Desktop mode](docs/desktop-mode.md), [the KDE Plasma wallpaper](docs/plasma-wallpaper.md) and [full-screen mode](docs/fullscreen-mode.md)
-- [The gallery of all 36 visualizations](docs/visualizations/index.md) with every parameter
+- [The gallery of all 39 visualizations](docs/visualizations/index.md) with every parameter
 - [Configuration reference](docs/configuration.md), [audio setup](docs/audio.md) and [performance tuning](docs/performance.md)
 - [Writing your own visualizations](docs/custom-presets.md)
 - [Compatibility: what was tested, and what was not](docs/compatibility.md)

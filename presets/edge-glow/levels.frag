@@ -3,18 +3,12 @@
 // treble in the top ones, the sides in between), and the channel follows
 // the side: left edge = left speaker, right edge = right, top and bottom
 // blend across. Only 256 texels, so the full-screen pass stays cheap.
-#include "frame.glsl"
+#include "edge.glsl"
 
 void main() {
     float u = vUv.x;
     vec2 q = framePoint(u);
-    float centre = 1.0 - abs(2.0 * q.x - 1.0);   // 0 at the sides, 1 mid-edge
-    // Log frequency: 0..0.12 along the bottom, 0..0.9 up the sides, 0.9..0.75
-    // along the top (the last bins are often empty).
-    float f = mix(0.12 * centre, 0.9 - 0.15 * centre, q.y);
-    float lo = f - 0.04;
-    float hi = f + 0.04;
-    float level = p_stereo ? mix(bandL(lo, hi), bandR(lo, hi), q.x) : band(lo, hi);
+    float level = frameLevel(q, p_stereo);
     float loud = p_stereo ? mix(uEnergyL, uEnergyR, q.x) : uEnergy;
     // Quiet bands still show (most music has far less treble than bass), and
     // the whole frame swells with the loudness of its side.

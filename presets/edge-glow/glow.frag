@@ -4,7 +4,7 @@
 // combined like overlapping lights (1 - product of what each lets through),
 // so corners do not burn. Pixels beyond the longest reach are transparent
 // and cost one comparison.
-#include "frame.glsl"
+#include "edge.glsl"
 
 void main() {
     vec2 res = uOutputResolution;

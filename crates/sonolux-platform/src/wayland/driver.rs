@@ -376,7 +376,7 @@ where
     };
     if compositor_kind.is_kwin_6() {
         tracing::info!(
-            "KWin 6: desktop surfaces use the layer namespace \"dock\", so Show Desktop leaves them alone"
+            "KWin 6: desktop surfaces are typed (\"desktop\" under windows, \"dock\" above), so Show Desktop leaves them alone"
         );
     }
 

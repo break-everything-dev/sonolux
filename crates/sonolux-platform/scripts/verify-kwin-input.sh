@@ -15,9 +15,11 @@
 # A full-screen window must cover the `top` layer (it steps aside) but not
 # the `overlay` layer.
 #
-# Last, KWin's "Show Desktop" (Meta+D) is toggled with a stand-in desktop
+# Then KWin's "Show Desktop" (Meta+D) is toggled with a stand-in desktop
 # behind the window: the window must go and Sonolux must stay visible, on
-# the top layer and on the desktop layer.
+# the top layer and on the desktop layer. Last, a switch between virtual
+# desktops is filmed: Sonolux on the desktop layer must stay under the window
+# sliding in (KWin's Slide effect draws docks above everything).
 #
 # Usage: [KWIN=/path/to/kwin_wayland] scripts/verify-kwin-input.sh
 # KWIN may be a wrapper script, to test another KWin build.
@@ -68,6 +70,22 @@ if ! "$KWIN" --help >/dev/null 2>&1; then
     mkdir -p "$OUT/bin" && cp "$KWIN" "$OUT/bin/kwin_wayland" && KWIN="$OUT/bin/kwin_wayland"
 fi
 KWIN_MAJOR=$("$KWIN" --version 2>/dev/null | sed -n 's/^kwin \([0-9]*\)\..*/\1/p' | head -n 1)
+# A private KWin configuration that matches a common desktop: two virtual
+# desktops, the Slide effect (KWin's default) and Dim Inactive. KWin turns
+# animations off on a software renderer, which would hide the Slide effect,
+# so they are forced on.
+export XDG_CONFIG_HOME="$OUT/config"
+mkdir -p "$XDG_CONFIG_HOME"
+cat >"$XDG_CONFIG_HOME/kwinrc" <<'EOF'
+[Desktops]
+Number=2
+Rows=1
+
+[Plugins]
+slideEnabled=true
+diminactiveEnabled=true
+EOF
+export KWIN_EFFECTS_FORCE_ANIMATIONS=1
 # KWin's session bus is kept in $OUT/bus, for scripting Show Desktop below.
 DISPLAY=$XDISP dbus-run-session -- sh -c 'echo "$DBUS_SESSION_BUS_ADDRESS" >"$0"; exec "$@"' "$OUT/bus" \
     "$KWIN" --x11-display "$XDISP" --width 1280 --height 720 --socket "$SOCK" >"$OUT/kwin.log" 2>&1 &
@@ -184,14 +202,12 @@ fullscreen_check top
 fullscreen_check overlay
 
 # ------------------------------------------------------------- Show Desktop
-# toggle_show_desktop: what Meta+D runs (workspace.slotToggleShowDesktop), as
-# a KWin script. KWin's D-Bus showDesktop(true) is undone as soon as the
-# calling client leaves the bus, so a one-shot dbus-send cannot hold it.
-toggle_show_desktop() {
-    local js="$OUT/show-desktop.js" name id bus
+# kwin_script JS: run JS as a KWin script (its print() lines go to kwin.log).
+kwin_script() {
+    local js="$OUT/kwin-script-$RANDOM.js" name id bus
     bus=$(cat "$OUT/bus" 2>/dev/null) && [ -n "$bus" ] || return 1
-    name="snlx-show-desktop-$RANDOM"
-    echo 'workspace.slotToggleShowDesktop();' >"$js"
+    name="snlx-script-$RANDOM"
+    echo "$1" >"$js"
     id=$(DBUS_SESSION_BUS_ADDRESS=$bus dbus-send --session --print-reply --dest=org.kde.KWin \
         /Scripting org.kde.kwin.Scripting.loadScript string:"$js" string:"$name" 2>/dev/null | awk '/int32/ {print $2}')
     [ -n "$id" ] || return 1
@@ -205,6 +221,10 @@ toggle_show_desktop() {
         /Scripting org.kde.kwin.Scripting.unloadScript string:"$name" >/dev/null 2>&1
     return 0
 }
+# toggle_show_desktop: what Meta+D runs (workspace.slotToggleShowDesktop).
+# KWin's D-Bus showDesktop(true) is undone as soon as the calling client
+# leaves the bus, so a one-shot dbus-send cannot hold it.
+toggle_show_desktop() { kwin_script 'workspace.slotToggleShowDesktop();'; }
 
 # A stand-in desktop behind the window: a background-layer surface that KWin
 # types as the desktop (namespace "desktop") and that takes focus on demand,
@@ -227,6 +247,11 @@ show_desktop_check() {
     sleep 1.5
     shot "sd-$1-on"
     expect "Show Desktop ($1): the window is out of the way" "$(pixel "sd-$1-on" 640 150)" $DESK
+    # KWin focuses the topmost desktop window for Show Desktop; Sonolux takes
+    # no focus, and Show Desktop must hold all the same.
+    sleep 4
+    shot "sd-$1-later"
+    expect "Show Desktop ($1): still in effect 5 s later" "$(pixel "sd-$1-later" 640 150)" $DESK
     d=$(drawn "sd-$1-on" $DESK)
     if [ "${KWIN_MAJOR:-6}" -lt 6 ] && [ "$1" = bottom ]; then
         # KWin 5 raises the desktop over windows (and the bottom layer)
@@ -244,6 +269,71 @@ show_desktop_check() {
 }
 show_desktop_check top
 show_desktop_check bottom
+
+# -------------------------------------------------------- switching desktops
+# KWin's Slide effect (on by default) animates a desktop switch and draws
+# docks above every window while it plays: Sonolux on the desktop layer must
+# not be one, or it flashes over the windows of the desktop sliding in. Film
+# the switch back to the window's desktop and look for Sonolux over it.
+if [ "${KWIN_MAJOR:-6}" -ge 6 ]; then
+    JS_TWO='if (workspace.desktops.length < 2) workspace.createDesktop(1, "Two");'
+    js_go() { echo "workspace.currentDesktop = workspace.desktops[$1];"; }
+else
+    JS_TWO='if (workspace.desktops < 2) workspace.desktops = 2;'
+    js_go() { echo "workspace.currentDesktop = $(($1 + 1));"; }
+fi
+# over_window GLOB: frames with the window in view, and the most of Sonolux
+# (per mille) seen inside the window's columns, below its title.
+over_window() {
+    python3 - "$1" <<'EOF'
+import glob, sys
+import numpy as np
+from PIL import Image
+win = np.array([0x99, 0x66, 0x33])
+frames, worst = 0, 0.0
+for f in sorted(glob.glob(sys.argv[1])):
+    a = np.asarray(Image.open(f).convert("RGB")).astype(int)
+    cols = (np.abs(a[60:320] - win).max(axis=2) <= 12).mean(axis=0) > 0.95
+    if cols.sum() < 40:
+        continue
+    frames += 1
+    worst = max(worst, (np.abs(a[380:700][:, cols] - win).max(axis=2) > 12).mean())
+print(frames, round(worst * 1000))
+EOF
+}
+desktop_switch_check() { # layer
+    config "ds-$1" "$1" true
+    run_sonolux "ds-$1"
+    kwin_script "$(js_go 1)"
+    # The pointer is left at the top edge, out of the area measured.
+    DISPLAY=$XDISP xdotool mousemove --window "$WID" 640 2
+    sleep 2
+    ffmpeg -loglevel error -f x11grab -framerate 30 -video_size 1280x720 -i "$XDISP" -t 1.5 "$OUT/ds-$1-%03d.png" &
+    local F=$!
+    sleep 0.3
+    kwin_script "$(js_go 0)"
+    wait $F
+    read -r n worst <<<"$(over_window "$OUT/ds-$1-*.png")"
+    if [ "${n:-0}" -lt 3 ]; then
+        ko "desktop switch ($1): the window sliding in was filmed (${n:-0} frames)"
+    elif [ "$1" = bottom ]; then
+        [ "${worst:-999}" -le 1 ] && ok "desktop switch ($1): sonolux stays under the window sliding in ($n frames, ${worst} per mille over it)" ||
+            ko "desktop switch ($1): sonolux stays under the window sliding in ($n frames, ${worst} per mille over it)"
+    else
+        [ "${worst:-0}" -ge 5 ] && ok "desktop switch ($1): sonolux stays above the window ($n frames)" ||
+            ko "desktop switch ($1): sonolux stays above the window ($n frames, ${worst:-0} per mille over it)"
+    fi
+    stop $R
+}
+if command -v ffmpeg >/dev/null && kwin_script "$JS_TWO"; then
+    sleep 1
+    desktop_switch_check bottom
+    desktop_switch_check top
+    # The window types KWin gave the layer surfaces (from a script's print()).
+    kwin_script 'for (const w of workspace.stackingOrder) print("SNLX-WIN", w.resourceClass, w.caption, "dock=" + w.dock, "desktop=" + w.desktopWindow, "normal=" + w.normalWindow);' || true
+else
+    echo "SKIP  desktop switching (needs ffmpeg and KWin scripting)"
+fi
 
 echo "== KWin Wayland input: $PASS passed, $FAIL failed (artifacts in $OUT)"
 [ "$FAIL" -eq 0 ]

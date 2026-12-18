@@ -202,6 +202,26 @@ impl ConfigEditor {
         }
     }
 
+    /// Replace the instance with `instance`'s name by `instance`, in place
+    /// (its position in the file stays), or add it if there is none. Like
+    /// [`Self::add_instance`], the implicit default instance is written out
+    /// first.
+    pub fn put_instance(&mut self, instance: InstanceConfig) {
+        if self.edited.instances.is_empty() {
+            self.edited.instances = self.edited.effective_instances();
+        }
+        match self.edited.instances.iter_mut().find(|i| i.name == instance.name) {
+            Some(slot) => *slot = instance,
+            None => self.edited.instances.push(instance),
+        }
+    }
+
+    /// The instance called `name` as the file has it (the implicit default
+    /// instance counts), if any.
+    pub fn instance(&self, name: &str) -> Option<InstanceConfig> {
+        self.edited.effective_instances().into_iter().find(|i| i.name == name)
+    }
+
     /// Remove an instance from the config.
     pub fn remove_instance(&mut self, name: &str) {
         if self.edited.instances.is_empty() {
@@ -643,6 +663,39 @@ speed = 1.5
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("x11_window_type"), "defaults are not spelled out: {text}");
         assert!(text.contains("anchor = \"top\""), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn put_instance_replaces_in_place_and_keeps_the_rest_of_the_file() {
+        let dir = std::env::temp_dir().join(format!("sonolux-put-inst-{}", std::process::id()));
+        let path = dir.join("config.toml");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            &path,
+            "# my visualizers\n[[instance]]\nname = \"desktop\"\n\n[[instance]]\nname = \"side\"\nanchor = \"left\"\n",
+        )
+        .unwrap();
+        let mut editor = ConfigEditor::load(&path).unwrap();
+        let mut desktop = editor.instance("desktop").unwrap();
+        desktop.anchor = Anchor::Fill;
+        desktop.layer = crate::config::Layer::Overlay;
+        editor.put_instance(desktop);
+        editor.save().unwrap();
+        let cfg = Config::load(&path).unwrap();
+        let names: Vec<&str> = cfg.instances.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["desktop", "side"], "same place in the file");
+        assert_eq!(cfg.instances[0].anchor, Anchor::Fill);
+        assert_eq!(cfg.instances[1].anchor, Anchor::Left);
+        assert!(std::fs::read_to_string(&path).unwrap().contains("# my visualizers"));
+        // A new name is added; the implicit default counts as in the file.
+        let mut editor = ConfigEditor::load(&dir.join("none.toml")).unwrap();
+        assert!(editor.instance("desktop").is_some());
+        assert!(editor.instance("other").is_none());
+        editor.put_instance(InstanceConfig { name: "other".into(), ..Default::default() });
+        let names: Vec<String> = editor.edited.instances.iter().map(|i| i.name.clone()).collect();
+        assert_eq!(names, ["desktop", "other"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

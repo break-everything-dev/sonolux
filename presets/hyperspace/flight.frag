@@ -3,8 +3,14 @@
 #include "hyperspace.glsl"
 
 void main() {
-    vec4 st = hsFlight();
     float dt = min(uDelta, 0.1);
+    if (gl_FragCoord.x > 1.0) {
+        // Texel 1: heading. Slow, so the flight turns rather than jerks.
+        float steer = uFrame < 0.5 ? 0.0 : hsSteer();
+        fragColor = vec4(mix(steer, uBalance, 1.0 - exp(-dt / 0.6)), 0.0, 0.0, 1.0);
+        return;
+    }
+    vec4 st = hsFlight();
     if (uFrame < 0.5) {
         st = vec4(0.0, 0.3, 0.0, 0.0);
     }

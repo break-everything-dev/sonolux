@@ -23,11 +23,20 @@ float spectralCentroid() {
     return wsum > 1e-4 ? sum / wsum : 0.5;
 }
 
+// Pulls x (0..1 across the pool) towards the side of the stereo balance
+// `bal` (-1 left .. 1 right), by `p_follow`: at full strength a sound from
+// one speaker keeps to that half of the pool.
+float followSound(float x, float bal) {
+    float target = bal > 0.0 ? 0.5 + 0.5 * x : 0.5 * x;
+    return mix(x, target, clamp(abs(bal) * p_follow, 0.0, 1.0));
+}
+
 // Where the beat with index n drops its stone (grid uv): x follows the
-// pitch (bass to the left, treble to the right), y is random per beat.
+// pitch (bass to the left, treble to the right), pulled towards the speaker
+// the sound comes from; y is random per beat.
 vec2 dropPos(float n) {
     float x = 0.12 + 0.76 * clamp((spectralCentroid() - 0.15) / 0.5, 0.0, 1.0);
-    x = clamp(x + 0.1 * (hash11(n * 3.7 + uSeed) - 0.5), 0.08, 0.92);
+    x = clamp(followSound(x + 0.1 * (hash11(n * 3.7 + uSeed) - 0.5), uBalance), 0.08, 0.92);
     float y = 0.15 + 0.7 * hash11(n * 1.618 + 0.3 + uSeed);
     return vec2(x, y);
 }

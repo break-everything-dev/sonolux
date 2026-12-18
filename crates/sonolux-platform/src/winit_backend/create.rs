@@ -274,14 +274,17 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
 
 /// Pixel rectangle of a desktop surface on an X11 monitor.
 ///
-/// Above windows it keeps clear of panels and docks (the EWMH `work_area`,
-/// as layer-shell compositors do on Wayland), since window managers stack
-/// "above" windows over panels too. Below windows the panels cover it
-/// anyway, so it uses the whole monitor.
+/// On top of windows it keeps clear of panels and docks (the EWMH
+/// `work_area`, as layer-shell compositors do on Wayland), since window
+/// managers stack "above" windows over panels too. Below windows the panels
+/// cover it anyway, and `overlay` covers them on purpose
+/// ([`crate::spec::covers_panels`]), so those use the whole monitor.
 pub(super) fn desktop_px_rect(spec: &SurfaceSpec, monitor: &X11Monitor, work_area: Option<Rect>) -> Rect {
     let scale = if monitor.info.scale > 0.0 { monitor.info.scale } else { 1.0 };
     let area = match work_area {
-        Some(wa) if crate::x11::above(spec.layer) => clip_to(monitor.px, wa),
+        Some(wa) if crate::x11::above(spec.layer) && !crate::spec::covers_panels(spec.layer) => {
+            clip_to(monitor.px, wa)
+        }
         _ => monitor.px,
     };
     let logical = Rect::new(
@@ -331,7 +334,7 @@ mod tests {
         assert_eq!(clip_to(m, Rect::new(5000, 0, 100, 100)), m);
         assert_eq!(clip_to(m, Rect::new(0, 0, 300, 200)), m);
     }
-    use sonolux_core::config::{Anchor, Dimension, InstanceConfig};
+    use sonolux_core::config::{Anchor, Dimension, InstanceConfig, Layer};
     use sonolux_core::output::OutputInfo;
 
     fn monitor(x: i32, scale: f64) -> X11Monitor {
@@ -359,5 +362,18 @@ mod tests {
         assert_eq!(desktop_px_rect(&spec, &monitor(1920, 1.0), None), Rect::new(1920, 1340, 2560, 100));
         // 100 logical px at scale 2 = 200 physical.
         assert_eq!(desktop_px_rect(&spec, &monitor(0, 2.0), None), Rect::new(0, 1240, 2560, 200));
+    }
+
+    #[test]
+    fn on_top_keeps_clear_of_panels_but_overlay_covers_them() {
+        // A 48 px taskbar along the bottom.
+        let work_area = Some(Rect::new(0, 0, 2560, 1392));
+        let at = |layer| {
+            let inst = InstanceConfig { anchor: Anchor::Fill, layer, ..Default::default() };
+            desktop_px_rect(&SurfaceSpec::from_instance(&inst, None), &monitor(0, 1.0), work_area)
+        };
+        assert_eq!(at(Layer::Top), Rect::new(0, 0, 2560, 1392));
+        assert_eq!(at(Layer::Overlay), Rect::new(0, 0, 2560, 1440));
+        assert_eq!(at(Layer::Bottom), Rect::new(0, 0, 2560, 1440));
     }
 }

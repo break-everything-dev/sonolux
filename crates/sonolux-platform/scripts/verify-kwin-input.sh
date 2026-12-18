@@ -15,7 +15,8 @@
 # A full-screen window must cover the `top` layer (it steps aside) but not
 # the `overlay` layer.
 #
-# Then KWin's "Show Desktop" (Meta+D) is toggled with a stand-in desktop
+# A stand-in taskbar checks that `top` keeps clear of panels and `overlay`
+# covers them. Then KWin's "Show Desktop" (Meta+D) is toggled with a stand-in desktop
 # behind the window: the window must go and Sonolux must stay visible, on
 # the top layer and on the desktop layer. Last, a switch between virtual
 # desktops is filmed: Sonolux on the desktop layer must stay under the window
@@ -270,6 +271,35 @@ show_desktop_check() {
 show_desktop_check top
 show_desktop_check bottom
 
+# ------------------------------------------------------------------- panels
+# A stand-in taskbar reserves the bottom 48 px. On top, Sonolux keeps clear
+# of it, as windows do; above everything (overlay, for full-screen films) it
+# reaches the bottom edge and draws over it.
+env -u DISPLAY "$EX/wl_click_logger" 202020 1280x48 title=dock panel >"$OUT/panel.log" 2>&1 &
+P=$!
+PIDS+=($P)
+sleep 2
+# panel_drawn SHOT: per mille of the panel's rows that are not the panel.
+panel_drawn() {
+    convert "$OUT/$1.png" -crop 1280x48+0+672 +repage -fuzz 3% -fill black -opaque "#202020" \
+        -fill white +opaque black -format '%[fx:round(mean*1000)]' info: 2>/dev/null
+}
+for layer in top overlay; do
+    config "panel-$layer" "$layer" true
+    run_sonolux "panel-$layer"
+    shot "panel-$layer"
+    d=$(panel_drawn "panel-$layer")
+    if [ "$layer" = top ]; then
+        [ "${d:-999}" -le 2 ] && ok "panel: on top, sonolux keeps clear of the taskbar (${d} per mille over it)" ||
+            ko "panel: on top, sonolux keeps clear of the taskbar (${d:-?} per mille over it)"
+    else
+        [ "${d:-0}" -ge 20 ] && ok "panel: overlay reaches the bottom edge, over the taskbar (${d} per mille)" ||
+            ko "panel: overlay reaches the bottom edge, over the taskbar (${d:-0} per mille)"
+    fi
+    stop $R
+done
+stop $P
+
 # -------------------------------------------------------- switching desktops
 # KWin's Slide effect (on by default) animates a desktop switch and draws
 # docks above every window while it plays: Sonolux on the desktop layer must
@@ -297,7 +327,9 @@ for f in sorted(glob.glob(sys.argv[1])):
     if cols.sum() < 40:
         continue
     frames += 1
-    worst = max(worst, (np.abs(a[380:700][:, cols] - win).max(axis=2) > 12).mean())
+    # Rows above 660: KWin 5 keeps the window shrunk by the stand-in
+    # taskbar (above) even after it has gone.
+    worst = max(worst, (np.abs(a[380:660][:, cols] - win).max(axis=2) > 12).mean())
 print(frames, round(worst * 1000))
 EOF
 }

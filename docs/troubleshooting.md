@@ -34,7 +34,7 @@ Click-through is the thing Sonolux works hardest at, so this deserves a bug repo
 
 ## It is on top of my windows (or underneath them)
 
-`layer` decides. `top` (the default) puts it on top of your windows, click-through; `desktop` (same as `bottom`) puts it behind every window, above the wallpaper. `overlay` is above everything, even full-screen apps. To switch while it runs, use `sonolux layer desktop` or `sonolux layer top`, or the *Position* chips on the Instances page of the control panel. To keep the choice, set `layer` in the config. On X11 the window manager decides how to treat the window type; see `x11_window_type` in {doc}`desktop-mode`. "Show desktop" hides the layer on KDE X11 like any window; try `x11_window_type = "desktop"` if that bothers you.
+`layer` decides. `top` (the default) puts it on top of your windows, click-through; `desktop` (same as `bottom`) puts it behind every window, above the wallpaper. `overlay` is above everything, even full-screen apps, and covers the taskbar. To switch while it runs, use `sonolux layer desktop` or `sonolux layer top`, or the *Position* chips on the Instances page of the control panel. To keep the choice, set `layer` in the config. On X11 the window manager decides how to treat the window type; see `x11_window_type` in {doc}`desktop-mode`. "Show desktop" hides the layer on KDE X11 like any window; try `x11_window_type = "desktop"` if that bothers you.
 
 ## GNOME
 

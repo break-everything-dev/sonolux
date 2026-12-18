@@ -18,6 +18,7 @@
 mod driver;
 mod handlers;
 pub(crate) mod keyboard;
+pub(crate) mod namespace;
 pub(crate) mod outputs;
 mod surface;
 
@@ -128,6 +129,8 @@ pub(crate) struct WlState {
     shm: Shm,
     xdg: Option<XdgShell>,
     layer_shell: Option<LayerShell>,
+    /// Who the compositor is: decides the layer namespace (see `namespace`).
+    compositor_kind: namespace::Compositor,
     gl_display: Display,
     transparent_config: Option<Config>,
     opaque_config: Option<Config>,

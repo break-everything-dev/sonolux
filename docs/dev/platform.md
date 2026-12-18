@@ -340,7 +340,7 @@ dbus-run-session -- crates/sonolux-platform/scripts/verify-x11.sh kwin
 crates/sonolux-platform/scripts/verify-sway.sh
 crates/sonolux-platform/scripts/verify-gnome.sh            # Mutter headless + XWayland
 crates/sonolux-platform/scripts/verify-kwin-wayland.sh     # protocol level: layer surface, decorations, modes
-crates/sonolux-platform/scripts/verify-kwin-input.sh       # real clicks: KWin nested in Xvfb + xdotool (needs cargo build -p sonolux too)
+crates/sonolux-platform/scripts/verify-kwin-input.sh       # real clicks, full screen, Show Desktop: KWin nested in Xvfb + xdotool (needs cargo build -p sonolux too)
 tools/verify-layers.sh                                      # sway, real binary: on top, click-through, live switching (20 checks)
 ```
 
@@ -368,6 +368,21 @@ connection (`verify-gnome.sh` embeds a small Python/Gio helper). It also runs th
 * KWin X11 "Peek at desktop" / "Show desktop" hides normal+below windows like
   any other window; pick `x11_window_type = "desktop"` if that matters more
   than the plasmashell raise issue.
+* KWin Wayland types layer surfaces by namespace (`dock`, `desktop`,
+  `on-screen-display` ...; anything else is an ordinary window), and
+  Plasma 6's Show Desktop hides ordinary windows. On KWin 6 (layer-shell
+  version 4 or later) desktop surfaces therefore use the namespace `dock`;
+  KWin 6 still stacks them by layer. KWin 5.27 stacks typed surfaces by type,
+  so it keeps `sonolux-<instance>`; its Show Desktop raises the desktop over
+  the `bottom` layer instead (`doctor` notes it). See
+  `wayland/namespace.rs`; `scripts/verify-kwin-input.sh` toggles Show Desktop
+  through a KWin script (`workspace.slotToggleShowDesktop()`, what Meta+D runs)
+  with a background-layer stand-in desktop that takes focus on demand, as
+  plasmashell's does (KWin gives Show Desktop up when it cannot focus one).
+  KWin 6.6.4 was tested by unpacking Ubuntu 26.04's `kwin-wayland` and its
+  dependencies (`apt-get download` with a private index, no system change)
+  and running it with its own loader: `KWIN=/path/to/wrapper
+  scripts/verify-kwin-input.sh`.
 * `background` layer on KDE Wayland can be hidden behind Plasma's wallpaper
   (by design of KWin's layering); keep `bottom`.
 * X11 compositing detection trusts `_NET_WM_CM_S<n>` ownership; KWin keeps it

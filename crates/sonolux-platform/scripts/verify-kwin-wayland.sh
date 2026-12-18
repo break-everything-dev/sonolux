@@ -6,7 +6,8 @@
 # decorations. Click-through with real pointer input is verified separately
 # by scripts/verify-kwin-input.sh (KWin nested in Xvfb, clicks via xdotool).
 #
-# The layer namespace is `dock` on KWin 6 (so Show Desktop leaves Sonolux
+# The layer namespace is `desktop` under the windows and `dock` above them on
+# KWin 6 (so Show Desktop, Dim Inactive and the Slide effect leave Sonolux
 # alone) and `sonolux-<instance>` on KWin 5.27; see wayland/namespace.rs.
 #
 # Usage: [KWIN=/path/to/kwin_wayland] scripts/verify-kwin-wayland.sh
@@ -44,7 +45,7 @@ if ! "$KWIN" --help >/dev/null 2>&1; then
     mkdir -p "$OUT/bin" && cp "$KWIN" "$OUT/bin/kwin_wayland" && KWIN="$OUT/bin/kwin_wayland"
 fi
 KWIN_MAJOR=$("$KWIN" --version 2>/dev/null | sed -n 's/^kwin \([0-9]*\)\..*/\1/p' | head -n 1)
-[ "${KWIN_MAJOR:-6}" -ge 6 ] && NS=dock || NS=sonolux-demo
+if [ "${KWIN_MAJOR:-6}" -ge 6 ]; then NS=desktop NS_TOP=dock; else NS=sonolux-demo NS_TOP=sonolux-demo; fi
 dbus-run-session -- "$KWIN" --virtual --width 1280 --height 720 --socket wayland-snlx-kwin >"$OUT/kwin.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 150); do [ -e "$XDG_RUNTIME_DIR/wayland-snlx-kwin" ] && break; sleep 0.1; done
@@ -74,6 +75,9 @@ check "configure received (1280x252) and acked" bash -c \
 check "frames paced by frame callbacks (>= 30 in 5 s)" bash -c \
     "[ \$(grep -c 'wl_surface@[0-9]*\.frame(' '$OUT/desktop.err') -ge 30 ]"
 check "clean exit" grep -q 'EVENT exit' "$OUT/desktop.log"
+run_ring top --mode desktop --layer top --anchor bottom --height 35% --seconds 2
+check "layer top (2), namespace $NS_TOP" \
+    grep -qE 'get_layer_surface\(.*wl_output@[0-9]+, 2, "'"$NS_TOP"'"\)' "$OUT/top.err"
 
 run_ring window --mode window
 check "window: toplevel ready, server-side decorations granted" bash -c \

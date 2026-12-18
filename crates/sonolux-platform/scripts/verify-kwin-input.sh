@@ -12,7 +12,15 @@
 # Both the platform's `ring` example and the real `sonolux` binary are tested,
 # and the default `bottom` layer must stay hidden under the window.
 #
-# Usage: scripts/verify-kwin-input.sh
+# A full-screen window must cover the `top` layer (it steps aside) but not
+# the `overlay` layer.
+#
+# Last, KWin's "Show Desktop" (Meta+D) is toggled with a stand-in desktop
+# behind the window: the window must go and Sonolux must stay visible, on
+# the top layer and on the desktop layer.
+#
+# Usage: [KWIN=/path/to/kwin_wayland] scripts/verify-kwin-input.sh
+# KWIN may be a wrapper script, to test another KWin build.
 # Needs: kwin_wayland (Plasma 5.27+), Xvfb, xdotool, xwininfo, ImageMagick
 #        (`import`, `convert`), dbus-run-session.
 # Build first: cargo build -p sonolux-platform --examples && cargo build -p sonolux
@@ -33,7 +41,7 @@ SOCK=wayland-snlx-kwin-input-$$
 cleanup() { # newest first, so dbus-run-session sees its child exit and stops its bus
     local i
     for ((i = ${#PIDS[@]} - 1; i >= 0; i--)); do kill "${PIDS[i]}" 2>/dev/null; sleep 0.3; done
-    [ -n "${KWIN:-}" ] && pkill -f "$KWIN --x11-display $XDISP" 2>/dev/null
+    pkill -f -- "--x11-display $XDISP" 2>/dev/null
     sleep 1
     for p in "${PIDS[@]}"; do kill -9 "$p" 2>/dev/null; done
 }
@@ -55,12 +63,14 @@ for _ in $(seq 1 50); do DISPLAY=$XDISP xdpyinfo >/dev/null 2>&1 && break; sleep
 
 # Some distributions give kwin_wayland a file capability (cap_sys_resource)
 # that a container may refuse to honour; a plain copy runs without it.
-KWIN=$(command -v kwin_wayland)
+KWIN=${KWIN:-$(command -v kwin_wayland)}
 if ! "$KWIN" --help >/dev/null 2>&1; then
     mkdir -p "$OUT/bin" && cp "$KWIN" "$OUT/bin/kwin_wayland" && KWIN="$OUT/bin/kwin_wayland"
 fi
-DISPLAY=$XDISP dbus-run-session -- "$KWIN" --x11-display "$XDISP" --width 1280 --height 720 \
-    --socket "$SOCK" >"$OUT/kwin.log" 2>&1 &
+KWIN_MAJOR=$("$KWIN" --version 2>/dev/null | sed -n 's/^kwin \([0-9]*\)\..*/\1/p' | head -n 1)
+# KWin's session bus is kept in $OUT/bus, for scripting Show Desktop below.
+DISPLAY=$XDISP dbus-run-session -- sh -c 'echo "$DBUS_SESSION_BUS_ADDRESS" >"$0"; exec "$@"' "$OUT/bus" \
+    "$KWIN" --x11-display "$XDISP" --width 1280 --height 720 --socket "$SOCK" >"$OUT/kwin.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 200); do [ -e "$XDG_RUNTIME_DIR/$SOCK" ] && break; sleep 0.1; done
 [ -e "$XDG_RUNTIME_DIR/$SOCK" ] || { echo "KWin did not start; see $OUT/kwin.log"; exit 1; }
@@ -68,7 +78,7 @@ sleep 2
 WID=$(DISPLAY=$XDISP xwininfo -root -tree | grep -i '"KDE Wayland Compositor' | awk '{print $1}' | head -1)
 [ -n "$WID" ] || { echo "KWin's X11 window not found"; exit 1; }
 export WAYLAND_DISPLAY=$SOCK
-echo "== KWin Wayland input verification: KWin nested on $XDISP (window $WID), out=$OUT"
+echo "== KWin Wayland input verification: KWin ${KWIN_MAJOR:-?} nested on $XDISP (window $WID), out=$OUT"
 
 # Wayland clients are started with `env -u DISPLAY` (no X fallback) directly,
 # not through a shell function, so $! is the client's own PID.
@@ -83,7 +93,7 @@ click() { # move away first so every click comes with fresh pointer motion
     sleep 0.8
 }
 shot() { DISPLAY=$XDISP import -window root "$OUT/$1.png" 2>/dev/null; }
-pixel() { convert "$OUT/$1.png" -format "%[hex:p{$2,$3}]" info: 2>/dev/null | cut -c1-6; }
+pixel() { convert "$OUT/$1.png" -format "%[hex:p{$2,$3}]" info: 2>/dev/null | cut -c1-6 | tr 'A-F' 'a-f'; }
 stop() { kill "$1" 2>/dev/null; wait "$1" 2>/dev/null; sleep 1; }
 
 b=$(clicks); click 640 300; click 300 600
@@ -140,12 +150,100 @@ config bottom bottom true
 run_sonolux bottom
 shot bottom
 expect "sonolux bottom layer (on the desktop) stays hidden under the window" "$(pixel bottom 640 600)" 996633
-# share of the overlay area (bottom half) that is not the window's own colour
-drawn=$(convert "$OUT/top-ct.png" -crop 1280x360+0+360 +repage -fuzz 3% -fill black -opaque '#996633' \
-    -fill white +opaque black -format '%[fx:round(mean*1000)]' info: 2>/dev/null)
-[ "${drawn:-0}" -ge 5 ] && ok "sonolux top layer is drawn above the window (${drawn} per mille of the area)" ||
-    ko "sonolux top layer is drawn above the window (${drawn:-0} per mille of the area)"
+# drawn SHOT COLOUR: per mille of the overlay area (bottom half) that is not COLOUR.
+drawn() {
+    convert "$OUT/$1.png" -crop 1280x360+0+360 +repage -fuzz 3% -fill black -opaque "#$2" \
+        -fill white +opaque black -format '%[fx:round(mean*1000)]' info: 2>/dev/null
+}
+d=$(drawn top-ct 996633)
+[ "${d:-0}" -ge 5 ] && ok "sonolux top layer is drawn above the window (${d} per mille of the area)" ||
+    ko "sonolux top layer is drawn above the window (${d:-0} per mille of the area)"
 stop $R
+
+# fullscreen_check LAYER: Sonolux on LAYER, then a full-screen window.
+fullscreen_check() {
+    config "fs-$1" "$1" true
+    run_sonolux "fs-$1"
+    env -u DISPLAY "$EX/wl_click_logger" 336699 title=fullscreen fullscreen >"$OUT/fs-$1-window.log" 2>&1 &
+    local W=$!
+    PIDS+=($W)
+    sleep 3
+    shot "fs-$1"
+    d=$(drawn "fs-$1" 336699)
+    if [ "$1" = top ]; then
+        [ "${d:-0}" -lt 5 ] && ok "full screen: the top layer steps aside (${d} per mille of sonolux shows)" ||
+            ko "full screen: the top layer steps aside (${d:-0} per mille of sonolux shows)"
+    else
+        [ "${d:-0}" -ge 5 ] && ok "full screen: the overlay layer stays above it (${d} per mille of the area)" ||
+            ko "full screen: the overlay layer stays above it (${d:-0} per mille of the area)"
+    fi
+    stop $W
+    stop $R
+}
+fullscreen_check top
+fullscreen_check overlay
+
+# ------------------------------------------------------------- Show Desktop
+# toggle_show_desktop: what Meta+D runs (workspace.slotToggleShowDesktop), as
+# a KWin script. KWin's D-Bus showDesktop(true) is undone as soon as the
+# calling client leaves the bus, so a one-shot dbus-send cannot hold it.
+toggle_show_desktop() {
+    local js="$OUT/show-desktop.js" name id bus
+    bus=$(cat "$OUT/bus" 2>/dev/null) && [ -n "$bus" ] || return 1
+    name="snlx-show-desktop-$RANDOM"
+    echo 'workspace.slotToggleShowDesktop();' >"$js"
+    id=$(DBUS_SESSION_BUS_ADDRESS=$bus dbus-send --session --print-reply --dest=org.kde.KWin \
+        /Scripting org.kde.kwin.Scripting.loadScript string:"$js" string:"$name" 2>/dev/null | awk '/int32/ {print $2}')
+    [ -n "$id" ] || return 1
+    # The script's object is /Scripting/Script<id> on KWin 6 and /<id> on KWin 5.
+    DBUS_SESSION_BUS_ADDRESS=$bus dbus-send --session --print-reply --dest=org.kde.KWin \
+        "/Scripting/Script$id" org.kde.kwin.Script.run >/dev/null 2>&1 ||
+        DBUS_SESSION_BUS_ADDRESS=$bus dbus-send --session --print-reply --dest=org.kde.KWin \
+            "/$id" org.kde.kwin.Script.run >/dev/null 2>&1 || return 1
+    sleep 0.3
+    DBUS_SESSION_BUS_ADDRESS=$bus dbus-send --session --dest=org.kde.KWin \
+        /Scripting org.kde.kwin.Scripting.unloadScript string:"$name" >/dev/null 2>&1
+    return 0
+}
+
+# A stand-in desktop behind the window: a background-layer surface that KWin
+# types as the desktop (namespace "desktop") and that takes focus on demand,
+# as plasmashell's does. KWin gives Show Desktop up when it cannot focus one.
+DESK=2e4057
+env -u DISPLAY "$EX/wl_click_logger" $DESK title=desktop background >"$OUT/desktop.log" 2>&1 &
+PIDS+=($!)
+for _ in $(seq 1 50); do grep -q CONFIGURED "$OUT/desktop.log" 2>/dev/null && break; sleep 0.1; done
+sleep 1
+
+# show_desktop_check LAYER: Sonolux on LAYER; Show Desktop on, then off.
+show_desktop_check() {
+    config "sd-$1" "$1" true
+    run_sonolux "sd-$1"
+    if ! toggle_show_desktop; then
+        echo "SKIP  $1: KWin's Show Desktop could not be scripted"
+        stop $R
+        return
+    fi
+    sleep 1.5
+    shot "sd-$1-on"
+    expect "Show Desktop ($1): the window is out of the way" "$(pixel "sd-$1-on" 640 150)" $DESK
+    d=$(drawn "sd-$1-on" $DESK)
+    if [ "${KWIN_MAJOR:-6}" -lt 6 ] && [ "$1" = bottom ]; then
+        # KWin 5 raises the desktop over windows (and the bottom layer)
+        # instead of hiding them, as Plasma on X11 does.
+        echo "SKIP  Show Desktop ($1): KWin 5 raises the desktop over the desktop layer (known; ${d:-0} per mille drawn)"
+    else
+        [ "${d:-0}" -ge 5 ] && ok "Show Desktop ($1): sonolux stays visible (${d} per mille of the area)" ||
+            ko "Show Desktop ($1): sonolux stays visible (${d:-0} per mille of the area)"
+    fi
+    toggle_show_desktop
+    sleep 1.5
+    shot "sd-$1-off"
+    expect "Show Desktop off ($1): the window is back" "$(pixel "sd-$1-off" 640 150)" 996633
+    stop $R
+}
+show_desktop_check top
+show_desktop_check bottom
 
 echo "== KWin Wayland input: $PASS passed, $FAIL failed (artifacts in $OUT)"
 [ "$FAIL" -eq 0 ]

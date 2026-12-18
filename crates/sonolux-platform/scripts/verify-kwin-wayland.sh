@@ -6,7 +6,11 @@
 # decorations. Click-through with real pointer input is verified separately
 # by scripts/verify-kwin-input.sh (KWin nested in Xvfb, clicks via xdotool).
 #
-# Usage: scripts/verify-kwin-wayland.sh
+# The layer namespace is `dock` on KWin 6 (so Show Desktop leaves Sonolux
+# alone) and `sonolux-<instance>` on KWin 5.27; see wayland/namespace.rs.
+#
+# Usage: [KWIN=/path/to/kwin_wayland] scripts/verify-kwin-wayland.sh
+# KWIN may be a wrapper script, to test another KWin build.
 # Needs: kwin_wayland (Plasma 5.27+), dbus-run-session.
 # Build first: cargo build -p sonolux-platform --examples
 set -u
@@ -35,17 +39,19 @@ mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 unset DISPLAY WAYLAND_DISPLAY
 # Some distributions give kwin_wayland a file capability (cap_sys_resource)
 # that containers refuse to exec; a copy without it runs fine.
-KWIN=$(command -v kwin_wayland)
+KWIN=${KWIN:-$(command -v kwin_wayland)}
 if ! "$KWIN" --help >/dev/null 2>&1; then
     mkdir -p "$OUT/bin" && cp "$KWIN" "$OUT/bin/kwin_wayland" && KWIN="$OUT/bin/kwin_wayland"
 fi
+KWIN_MAJOR=$("$KWIN" --version 2>/dev/null | sed -n 's/^kwin \([0-9]*\)\..*/\1/p' | head -n 1)
+[ "${KWIN_MAJOR:-6}" -ge 6 ] && NS=dock || NS=sonolux-demo
 dbus-run-session -- "$KWIN" --virtual --width 1280 --height 720 --socket wayland-snlx-kwin >"$OUT/kwin.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 150); do [ -e "$XDG_RUNTIME_DIR/wayland-snlx-kwin" ] && break; sleep 0.1; done
 sleep 2
-PIDS+=($(pgrep -n -f "$KWIN --virtual"))
+PIDS+=($(pgrep -n -f -- "--virtual --width 1280 --height 720 --socket wayland-snlx-kwin"))
 export WAYLAND_DISPLAY=wayland-snlx-kwin
-echo "== KWin Wayland verification: WAYLAND_DISPLAY=$WAYLAND_DISPLAY out=$OUT"
+echo "== KWin ${KWIN_MAJOR:-?} Wayland verification: WAYLAND_DISPLAY=$WAYLAND_DISPLAY out=$OUT"
 "$EX/platform_info" >"$OUT/info.txt" 2>&1
 sed 's/^/   /' "$OUT/info.txt"
 check "detect: compositor kwin_wayland with layer-shell and xdg-decoration" bash -c \
@@ -57,8 +63,8 @@ run_ring() { # log args...
 }
 run_ring desktop --mode desktop --layer bottom --anchor bottom --height 35%
 check "desktop surface ready (1280x252 on Virtual-0)" grep -q 'ready id=.* size=1280x252 .*output=Virtual-0' "$OUT/desktop.log"
-check "layer bottom (1) bound to the output, anchor 14" bash -c \
-    "grep -qE 'get_layer_surface\(.*wl_output@[0-9]+, 1, \"sonolux-demo\"\)' '$OUT/desktop.err' && grep -q 'set_anchor(14)' '$OUT/desktop.err'"
+check "layer bottom (1) bound to the output, anchor 14, namespace $NS" bash -c \
+    "grep -qE 'get_layer_surface\(.*wl_output@[0-9]+, 1, \"$NS\"\)' '$OUT/desktop.err' && grep -q 'set_anchor(14)' '$OUT/desktop.err'"
 check "keyboard interactivity none, exclusive zone 0" bash -c \
     "grep -q 'set_keyboard_interactivity(0)' '$OUT/desktop.err' && grep -q 'set_exclusive_zone(0)' '$OUT/desktop.err'"
 check "empty input region" bash -c \

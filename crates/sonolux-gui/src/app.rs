@@ -283,6 +283,46 @@ impl SonoluxApp {
     }
 
     /// Save settings now and ask the daemon to apply them.
+    /// Keep the visualization the target shows (`kept_now`: it is kept
+    /// already, so let the playlist change it again). The config file
+    /// follows on the next status (see [`Self::save_kept_presets`]).
+    pub(crate) fn toggle_keep(&mut self, kept_now: bool) {
+        let instance = self.state.target();
+        if kept_now {
+            self.send(
+                Request::Keep { instance, keep: false },
+                "let the playlist change it",
+                Some("The playlist changes visualizations again.".into()),
+            );
+        } else {
+            self.send(
+                Request::Keep { instance, keep: true },
+                "keep this visualization",
+                Some("Kept: the playlist leaves this one on.".into()),
+            );
+        }
+    }
+
+    /// Kept visualizers from the config file remember what they show, as
+    /// `sonolux keep` does: save it whenever it differs from the file,
+    /// whether it was switched here, with a key or from the command line.
+    fn save_kept_presets(&mut self) {
+        let Ok(editor) = &mut self.config else { return };
+        let configured = editor.edited.effective_instances();
+        let mut changed = false;
+        for inst in self.state.instances() {
+            let Some(cfg) = configured.iter().find(|c| c.name == inst.name) else { continue };
+            let want = inst.kept.then(|| inst.preset.clone()).filter(|p| !p.is_empty());
+            if cfg.preset != want {
+                changed |= editor.set_kept_preset(&inst.name, want);
+            }
+        }
+        if changed {
+            // The daemon shows it already: nothing to reload.
+            self.save_config(false);
+        }
+    }
+
     pub(crate) fn save_config(&mut self, reload_daemon: bool) {
         self.config_dirty_at = None;
         let Ok(editor) = &mut self.config else { return };
@@ -313,7 +353,11 @@ impl SonoluxApp {
                 WorkerMsg::Connected { .. } => self.autostart = system::autostart_enabled(),
                 _ => {}
             }
+            let status = matches!(msg, WorkerMsg::Status(_));
             let reaction = self.state.apply(msg, now);
+            if status {
+                self.save_kept_presets();
+            }
             if reaction.refresh_status {
                 self.worker.send(Command::RefreshStatus);
             }
@@ -390,6 +434,7 @@ impl SonoluxApp {
                 plain(i, Key::R),
                 plain(i, Key::F),
                 nothing_focused && plain(i, Key::Space),
+                plain(i, Key::K),
             ];
             (page, find, keys)
         });
@@ -403,7 +448,11 @@ impl SonoluxApp {
         if !self.state.connected() {
             return;
         }
-        let [next, prev, random, full, pause] = keys;
+        let [next, prev, random, full, pause, keep] = keys;
+        if keep {
+            let kept = self.state.focus().is_some_and(|i| i.kept);
+            self.toggle_keep(kept);
+        }
         let instance = self.state.target();
         if next {
             self.send(Request::Next { instance: instance.clone() }, "switch to the next preset", None);

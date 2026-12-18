@@ -497,7 +497,7 @@ fn playlist_card(ui: &mut Ui, tokens: &Tokens, cfg: &mut Config) -> bool {
             ui,
             tokens,
             "Change preset every",
-            "Never keeps the current one until you switch.",
+            "Never keeps the current one until you switch. To leave one visualizer on its visualization, use Keep (the pin) on Now playing.",
             |ui| {
                 widgets::slider_row(ui, tokens, &mut p.duration_secs, 0.0..=600.0, 5.0, format_duration)
                     .changed()

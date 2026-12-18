@@ -130,6 +130,105 @@ pub fn simple(global: &GlobalArgs, req: Request, instance: Option<&str>, report:
     Ok(())
 }
 
+/// `next`, `prev`, `random` and `set`: switch (and with `keep`, keep the
+/// new one), then save what is kept for instances from the config file.
+pub fn switch(global: &GlobalArgs, req: Request, instance: Option<&str>, keep: bool) -> Result<()> {
+    let mut client = connect(global)?;
+    request(&mut client, req)?;
+    if keep {
+        request(&mut client, Request::Keep { instance: instance.map(str::to_owned), keep: true })?;
+    }
+    let Response::Instances(all) = request(&mut client, Request::ListInstances)? else {
+        return Err(anyhow!("unexpected reply from the daemon"));
+    };
+    let affected: Vec<&InstanceStatus> =
+        all.iter().filter(|i| instance.is_none_or(|name| i.name == name)).collect();
+    save_kept(global, &affected)?;
+    if global.quiet {
+        return Ok(());
+    }
+    if global.json {
+        return print_json(&affected);
+    }
+    let presets = preset_names(&mut client);
+    for inst in &affected {
+        let kept = if inst.kept { ", kept" } else { "" };
+        println!("{}: {}{kept}", inst.name, preset_label(inst, &presets));
+    }
+    if let Some(note) = targeting_note(instance, &affected) {
+        eprintln!("{note}");
+    }
+    Ok(())
+}
+
+/// `sonolux keep`: keep what each instance shows (or with `off`, let the
+/// playlist rotate again), and remember it for instances from the config file.
+pub fn keep(global: &GlobalArgs, off: bool, instance: Option<&str>) -> Result<()> {
+    let mut client = connect(global)?;
+    request(&mut client, Request::Keep { instance: instance.map(str::to_owned), keep: !off })?;
+    let Response::Instances(all) = request(&mut client, Request::ListInstances)? else {
+        return Err(anyhow!("unexpected reply from the daemon"));
+    };
+    let affected: Vec<&InstanceStatus> =
+        all.iter().filter(|i| instance.is_none_or(|name| i.name == name)).collect();
+    let saved = save_kept(global, &affected)?;
+    if global.quiet {
+        return Ok(());
+    }
+    if global.json {
+        return print_json(&affected);
+    }
+    let presets = preset_names(&mut client);
+    for inst in &affected {
+        if inst.kept {
+            println!("{}: keeping {}", inst.name, preset_label(inst, &presets));
+        } else {
+            println!("{}: {}, the playlist changes it again", inst.name, preset_label(inst, &presets));
+        }
+    }
+    if !saved.is_empty() {
+        println!("Saved in {}.", super::pretty_path(&config_path(global)));
+    }
+    if let Some(note) = targeting_note(instance, &affected) {
+        eprintln!("{note}");
+    }
+    Ok(())
+}
+
+/// "Aurora (aurora)", or "(no preset)".
+fn preset_label(inst: &InstanceStatus, presets: &[(String, String)]) -> String {
+    if inst.preset.is_empty() {
+        return "(no preset)".to_owned();
+    }
+    match presets.iter().find(|(id, _)| *id == inst.preset) {
+        Some((_, name)) => format!("{name} ({})", inst.preset),
+        None => inst.preset.clone(),
+    }
+}
+
+/// Write each instance's kept preset (or its absence) into the config file,
+/// for the instances defined there; returns their names. Others (started on
+/// demand, wallpaper streams) keep it only while they run.
+fn save_kept(global: &GlobalArgs, instances: &[&InstanceStatus]) -> Result<Vec<String>> {
+    let path = config_path(global);
+    let Ok(mut editor) = ConfigEditor::load(&path) else {
+        return Ok(Vec::new()); // an unreadable file is reported by the daemon
+    };
+    let configured = editor.edited.effective_instances();
+    let mut saved = Vec::new();
+    for inst in instances {
+        let Some(cfg) = configured.iter().find(|c| c.name == inst.name) else { continue };
+        let want = inst.kept.then(|| inst.preset.clone()).filter(|p| !p.is_empty());
+        if cfg.preset != want && editor.set_kept_preset(&inst.name, want) {
+            saved.push(inst.name.clone());
+        }
+    }
+    if !saved.is_empty() {
+        editor.save().map_err(|e| anyhow!("cannot save {}: {e}", super::pretty_path(&path)))?;
+    }
+    Ok(saved)
+}
+
 /// `sonolux layer` without a value: where each desktop visualizer sits.
 pub fn layer_show(global: &GlobalArgs, instance: Option<&str>) -> Result<()> {
     let mut client = connect(global)?;
@@ -555,7 +654,11 @@ fn instances_table(instances: &[InstanceStatus]) -> Table {
             i.name.clone(),
             mode_cell(i).to_owned(),
             outputs,
-            if i.preset.is_empty() { "(none)".to_owned() } else { i.preset.clone() },
+            match (i.preset.is_empty(), i.kept) {
+                (true, _) => "(none)".to_owned(),
+                (false, true) => format!("{} (kept)", i.preset),
+                (false, false) => i.preset.clone(),
+            },
             i.palette.clone(),
             state.to_owned(),
             format!("{:.0}", i.fps),
@@ -995,6 +1098,7 @@ mod tests {
                 layer: None,
                 background: None,
                 background_error: None,
+                kept: false,
             }],
         };
         let text = format_status(&st);
@@ -1057,6 +1161,7 @@ mod tests {
             layer: None,
             background: None,
             background_error: None,
+            kept: false,
         };
         let clean = sanitize(Response::Instances(vec![st]));
         let Response::Instances(clean_list) = &clean else { unreachable!() };
@@ -1085,6 +1190,7 @@ mod tests {
             layer: None,
             background: None,
             background_error: None,
+            kept: false,
         }
     }
 

@@ -251,6 +251,7 @@ impl Mock {
             layer: (mode == Mode::Desktop).then_some(Layer::Top),
             background: None,
             background_error: None,
+            kept: false,
         }
     }
 
@@ -320,6 +321,14 @@ impl Mock {
                     }
                     if !desktop || info.transparent {
                         self.set_preset(&name, &preset);
+                    }
+                }
+                Response::Ok
+            }
+            Request::Keep { instance, keep } => {
+                for name in self.targets(&instance)? {
+                    if let Some(i) = self.instances.iter_mut().find(|i| i.name == name) {
+                        i.kept = keep;
                     }
                 }
                 Response::Ok

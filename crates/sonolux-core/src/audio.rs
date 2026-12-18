@@ -30,6 +30,7 @@ pub mod bands {
 
 /// Scalar features of the current audio, all smoothed and normalised.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AudioFeatures {
     /// Bass energy, 0..1.
     pub bass: f32,
@@ -59,6 +60,16 @@ pub struct AudioFeatures {
     pub music_time: f64,
     /// 0 while music plays, ramping to 1 after sustained silence.
     pub silence: f32,
+    /// Loudness of the left channel alone, on the same scale as `energy`.
+    pub energy_left: f32,
+    /// Loudness of the right channel alone, on the same scale as `energy`.
+    pub energy_right: f32,
+    /// Where the sound sits between the speakers: -1 all left, 0 centred (or
+    /// silent), 1 all right. Follows a sound bouncing between the ears.
+    pub balance: f32,
+    /// Stereo width: 0 when both channels carry the same signal (mono or a
+    /// centred sound), towards 1 when they differ (wide pads, room sound).
+    pub width: f32,
 }
 
 /// One analysed snapshot of the audio, ready for rendering.
@@ -116,7 +127,10 @@ impl AudioFrame {
         ]
         .iter()
         .all(|v| v.iter().all(|x| x.is_finite()));
-        lens_ok && finite && self.features.music_time.is_finite()
+        let f = &self.features;
+        let features_finite =
+            [f.energy_left, f.energy_right, f.balance, f.width].iter().all(|x| x.is_finite());
+        lens_ok && finite && features_finite && f.music_time.is_finite()
     }
 }
 

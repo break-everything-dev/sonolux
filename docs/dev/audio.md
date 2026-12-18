@@ -63,6 +63,13 @@ All constants live next to the code they tune (`src/analyzer/*.rs`).
    (`sonolux_core::audio::bands`) × 1.5 with a soft knee; `energy` = weighted
    band mean (bass 0.30, low-mid 0.20, mid 0.20, high-mid 0.15, treble 0.15)
    × 2.3, soft knee. Dense loud mixes sit around 0.8–0.9, calm passages low.
+   **Stereo** (`analyzer/stereo.rs`): `energy_left` and `energy_right` are
+   `energy` computed from each channel's display bins alone. `balance` =
+   `(R - L) / (R + L)` of the RMS amplitudes of the newest block (the same
+   block as the gate), times the gate, smoothed with 40 ms: −1 hard left, a
+   linear 60 % right pan 0.6, 0 for centred sound and silence. `width` =
+   `1 − correlation` of that block, clamped to 0..1 and smoothed with 200 ms;
+   a block whose quieter channel is 40 dB down counts as one-sided (width 0).
 5. **Onsets and beats** (`analyzer/onset.rs`, fixed 100 Hz hop, independent
    of the render rate). 21 ms Hann frames; log-compressed magnitudes
    `ln(1 + 10·|X|/ref)` with `ref` = recent loudest bin (falls 3 dB/s); flux

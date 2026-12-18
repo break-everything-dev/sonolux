@@ -40,6 +40,10 @@ pub(crate) struct FrameUniforms {
     pub transparent: f32,
     pub aspect: f32,
     pub music_rate: f32,
+    pub energy_left: f32,
+    pub energy_right: f32,
+    pub balance: f32,
+    pub width: f32,
     /// std140 rounds the block up to a multiple of 16 bytes.
     pub _pad: [f32; 3],
 }
@@ -73,6 +77,10 @@ pub(crate) const FRAME_FIELDS: &[(&str, usize)] = {
         ("uTransparent", offset_of!(F, transparent)),
         ("uAspect", offset_of!(F, aspect)),
         ("uMusicRate", offset_of!(F, music_rate)),
+        ("uEnergyL", offset_of!(F, energy_left)),
+        ("uEnergyR", offset_of!(F, energy_right)),
+        ("uBalance", offset_of!(F, balance)),
+        ("uWidth", offset_of!(F, width)),
     ]
 };
 
@@ -162,7 +170,7 @@ mod tests {
 
     #[test]
     fn layout_is_std140_compatible() {
-        assert_eq!(std::mem::size_of::<FrameUniforms>(), 112);
+        assert_eq!(std::mem::size_of::<FrameUniforms>(), 128);
         // vec2 members are 8-byte aligned, floats are packed after them.
         let offsets: Vec<usize> = FRAME_FIELDS.iter().map(|f| f.1).collect();
         assert_eq!(offsets[0], 0);

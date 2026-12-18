@@ -52,6 +52,16 @@ max = 1.5
 step = 0.05
 description = "Brightness of the moon's reflection"
 
+[[param]]
+id = "follow"
+label = "Follow the sound"
+kind = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+step = 0.05
+description = "Stones and raindrops fall nearer the speaker the sound comes from (0 = by pitch only)"
+
 # Water surface: r = height, g = previous height, b/a = slope of the
 # previous height (so the composite gets smooth normals from one filtered
 # read). 32-bit floats keep the wave equation clean over long runs.

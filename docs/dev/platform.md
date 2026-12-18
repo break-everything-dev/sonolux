@@ -370,15 +370,24 @@ connection (`verify-gnome.sh` embeds a small Python/Gio helper). It also runs th
   than the plasmashell raise issue.
 * KWin Wayland types layer surfaces by namespace (`dock`, `desktop`,
   `on-screen-display` ...; anything else is an ordinary window), and
-  Plasma 6's Show Desktop hides ordinary windows. On KWin 6 (layer-shell
-  version 4 or later) desktop surfaces therefore use the namespace `dock`;
-  KWin 6 still stacks them by layer. KWin 5.27 stacks typed surfaces by type,
+  Plasma 6's Show Desktop hides ordinary windows (Dim Inactive dims them
+  too). On KWin 6 (layer-shell version 4 or later) desktop surfaces are
+  therefore typed: `desktop` on the `bottom` and `background` layers, `dock`
+  on `top` and `overlay`. Not `dock` under the windows: the Slide effect
+  draws docks above every window while it switches virtual desktops, while a
+  `desktop` slides with the wallpaper. Nor `desktop` above them, which would
+  slide away with the wallpaper. KWin 6 still stacks both by layer, and since
+  Sonolux takes no focus, Alt+Tab skips it and Show Desktop's attempt to
+  focus it changes nothing. KWin 5.27 stacks typed surfaces by type,
   so it keeps `sonolux-<instance>`; its Show Desktop raises the desktop over
   the `bottom` layer instead (`doctor` notes it). See
   `wayland/namespace.rs`; `scripts/verify-kwin-input.sh` toggles Show Desktop
   through a KWin script (`workspace.slotToggleShowDesktop()`, what Meta+D runs)
   with a background-layer stand-in desktop that takes focus on demand, as
-  plasmashell's does (KWin gives Show Desktop up when it cannot focus one).
+  plasmashell's does (KWin gives Show Desktop up when it cannot focus one),
+  and films a switch between two virtual desktops with Slide and Dim Inactive
+  on. KWin turns animations off on a software renderer, so the script sets
+  `KWIN_EFFECTS_FORCE_ANIMATIONS=1` and a private `kwinrc`.
   KWin 6.6.4 was tested by unpacking Ubuntu 26.04's `kwin-wayland` and its
   dependencies (`apt-get download` with a private index, no system change)
   and running it with its own loader: `KWIN=/path/to/wrapper

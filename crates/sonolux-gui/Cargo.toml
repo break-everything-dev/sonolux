@@ -7,7 +7,6 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 # Released as binaries and distribution packages, not on crates.io (the
 # library crates are internal and depend on each other by path).
 publish = false

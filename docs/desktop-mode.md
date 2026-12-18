@@ -86,7 +86,7 @@ preset = "pulse-ring"      # pin one visualization instead of following the play
 |---|---|
 | `top` (default) | **On top.** Above normal windows, below full-screen windows. A glowing overlay on everything you do; still click-through, on every workspace, never takes focus. It stops drawing while a full-screen app covers it. |
 | `bottom` | **On the desktop.** Above the wallpaper, behind every window, like a desktop widget. `desktop` means the same. |
-| `overlay` | Above everything, even full-screen video and games (on Wayland; X11 window managers have no layer above full-screen windows and treat it like `top`). It does not pause for full-screen apps. |
+| `overlay` | Above everything, even full-screen video and games (on Wayland; X11 window managers have no layer above full-screen windows and treat it like `top`). It does not pause for full-screen apps, and it ignores the space panels reserve, so it reaches the screen edges and covers the taskbar: a full-screen film hides the taskbar anyway. |
 | `background` | With the wallpaper. On KDE Plasma it can end up *hidden behind* the wallpaper, because Plasma draws its desktop in the same layer; use `desktop` instead. |
 
 Plain-word names are accepted in the config and on the command line: `desktop`, `below` and `behind` mean `bottom`; `above` and `on-top` mean `top`; `wallpaper` means `background`.
@@ -221,7 +221,7 @@ You only need to change it if the layer appears on the wrong level or gets tiled
 
 ## Playing nice with games and videos
 
-* On top of your windows, it keeps clear of panels and docks: layer-shell compositors place it beside them, and on X11 it stays inside the work area the window manager publishes (`_NET_WORKAREA`). With several monitors, X11 has only one work area for all of them, so a panel on one monitor can leave a gap of the same size on the others.
+* On top of your windows, it keeps clear of panels and docks (`overlay` covers them on purpose): layer-shell compositors place it beside them, and on X11 it stays inside the work area the window manager publishes (`_NET_WORKAREA`). With several monitors, X11 has only one work area for all of them, so a panel on one monitor can leave a gap of the same size on the others.
 * With a tiling window manager or none (an override-redirect window, which nothing stacks), Sonolux raises it again whenever another window appears or is restacked.
 * On GNOME with Ubuntu Dock (Dash to Dock) set to hide automatically, the dock may stay hidden while the visualizer overlaps it, since GNOME counts it as a window in the way. Move it with `anchor`, make it smaller, or put it on the desktop.
 * "On top" steps aside for full-screen apps: they cover it. On X11, desktop layers pause while a full-screen application is focused (`render.pause_on_fullscreen_app`). On Wayland they are simply not drawn (0 fps). Use `layer = "overlay"` if you want it above full-screen apps too.
@@ -241,4 +241,4 @@ layer = "overlay"      # above full-screen video and games
 preset = "edge-glow"   # keep it: no playlist rotation
 ```
 
-In the control panel, add an instance on the whole screen with the position **Above everything**, pick Edge Glow and pin it. Its **Calm** setting decides how slowly the light follows the sound, and **Depth** how far it reaches in. Mind that `overlay` needs Wayland: X11 window managers keep full-screen windows above everything, so there it works with a maximised (not full-screen) player. A full-screen surface on top also keeps the compositor from handing the video straight to the display, which costs a little power; lower `fps` if that matters.
+In the control panel, on the Instances page, place the instance on the *Whole screen* and set its **Position** to **Above everything**; then pick Edge Glow and pin it. Above everything, it reaches the very edges of the screen, over the taskbar. Its **Calm** setting decides how slowly the light follows the sound, and **Depth** how far it reaches in. Mind that `overlay` needs Wayland: X11 window managers keep full-screen windows above everything, so there it works with a maximised (not full-screen) player. A full-screen surface on top also keeps the compositor from handing the video straight to the display, which costs a little power; lower `fps` if that matters.

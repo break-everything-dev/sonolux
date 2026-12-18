@@ -35,6 +35,7 @@ All notable changes to Sonolux are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+* The KDE Plasma wallpaper showed its frame shifted sideways, wrapping round at the edge, on Plasma 6 with a recent PipeWire. KDE's PipeWire module reads a shared-memory frame from the start of its file and ignores where PipeWire put it inside. Sonolux now allocates the stream's buffers itself, one file each with the frame at the start. It also no longer offers in-process (MemPtr) buffers, which crash KPipeWire before 6.7.
 * On KDE Plasma 6 Wayland, "Show Desktop" (Meta+D) hid desktop visualizers until another window was opened. On KWin 6 they now name their layer surfaces `dock`, as Plasma's panels do, so Show Desktop leaves them on screen; stacking still follows `layer`. On Plasma 5, `sonolux doctor` notes that Show Desktop covers the desktop layer.
 * Building with clang 22 or newer failed in the `libspa` crate ("no field `data` on type `spa_pod_builder`"). Sonolux now uses pipewire-rs 0.10, whose bindings are generated with a bindgen that handles the newer clang.
 * `tools/install.sh` checks for Rust and the development libraries before it starts building, and names the packages to install for Debian/Ubuntu, Fedora, Arch and openSUSE; `--check` runs only this check. Before, a missing package showed up after every crate had been downloaded.

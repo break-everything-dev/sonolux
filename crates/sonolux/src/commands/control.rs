@@ -1099,6 +1099,7 @@ mod tests {
                 background: None,
                 background_error: None,
                 kept: false,
+                config: None,
             }],
         };
         let text = format_status(&st);
@@ -1162,6 +1163,7 @@ mod tests {
             background: None,
             background_error: None,
             kept: false,
+            config: None,
         };
         let clean = sanitize(Response::Instances(vec![st]));
         let Response::Instances(clean_list) = &clean else { unreachable!() };
@@ -1191,6 +1193,7 @@ mod tests {
             background: None,
             background_error: None,
             kept: false,
+            config: None,
         }
     }
 

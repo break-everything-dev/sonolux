@@ -248,6 +248,8 @@ pub enum Icon {
     Window,
     /// A four-point sparkle.
     Sparkle,
+    /// A pencil: edit.
+    Edit,
     /// A pin: keep this one.
     Pin,
 }
@@ -363,6 +365,11 @@ pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Close => {
             line(vec![p(6.5, 6.5), p(17.5, 17.5)]);
             line(vec![p(17.5, 6.5), p(6.5, 17.5)]);
+        }
+        Icon::Edit => {
+            // A pencil leaning right: body, tip, and the line it draws.
+            line(vec![p(15.5, 5.0), p(19.0, 8.5), p(9.0, 18.5), p(5.0, 19.0), p(5.5, 15.0), p(15.5, 5.0)]);
+            line(vec![p(13.0, 7.5), p(16.5, 11.0)]);
         }
         Icon::Reset => {
             let c = p(12.0, 12.0);

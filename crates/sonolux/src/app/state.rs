@@ -21,6 +21,8 @@ use sonolux_core::output::OutputInfo;
 use sonolux_core::palette::{PaletteChoice, Rgb};
 use sonolux_core::preset::{ParamValue, PresetLibrary};
 
+mod update;
+
 use super::events::EventBus;
 use super::instance::{Instance, InstanceSnapshot, TransitionKind, OSD_SECS};
 use super::ipc_server::error;
@@ -822,28 +824,10 @@ impl AppState {
                     let mut new_cfg = new_cfg.clone();
                     new_cfg.layer = self.instances[idx].0.layer_after_reload(new_cfg.layer);
                     new_cfg.preset = self.instances[idx].0.preset_after_reload(new_cfg.preset.take());
-                    let new_cfg = &new_cfg;
-                    if needs_new_surfaces(&old, new_cfg) {
-                        host.close(&name);
-                        match host.open(new_cfg) {
-                            Ok(outputs) => self.instances[idx].0.outputs = outputs,
-                            Err(e) => tracing::error!("instance {name:?}: {}", e.message),
-                        }
+                    if let Err(e) = self.reopen_if_needed(idx, &old, &new_cfg, host) {
+                        tracing::error!("instance {name:?}: {}", e.message);
                     }
-                    if old.opacity != new_cfg.opacity {
-                        self.set_opacity(idx, new_cfg.opacity);
-                    }
-                    let inst = &mut self.instances[idx].0;
-                    let fixed_changed = old.preset != new_cfg.preset;
-                    if old.background_image != new_cfg.background_image {
-                        inst.background_error = None;
-                    }
-                    inst.cfg = new_cfg.clone();
-                    if fixed_changed {
-                        if let Some(p) = new_cfg.preset.clone().filter(|p| self.library.get(p).is_some()) {
-                            self.switch(idx, &p, TransitionKind::Cut);
-                        }
-                    }
+                    self.apply_settings(idx, &old, &new_cfg);
                 }
             }
         }
@@ -1051,6 +1035,7 @@ impl AppState {
                 Ok(()) => Response::Ok,
                 Err(e) => error(e.kind, e.message),
             },
+            Request::UpdateInstance { instance, saved } => self.update_instance(instance, saved, host),
             Request::StopInstance { name } => {
                 if self.stop_instance(&name, host) {
                     self.stopped_by_user.insert(name);
@@ -1377,7 +1362,7 @@ pub(crate) mod tests {
         Arc::new(lib)
     }
 
-    fn state_with(config: Config, daemon: bool) -> AppState {
+    pub(crate) fn state_with(config: Config, daemon: bool) -> AppState {
         let opts = StateOptions {
             config_path: PathBuf::from("/nonexistent/sonolux-test.toml"),
             user_preset_dirs: vec![],
@@ -1389,7 +1374,7 @@ pub(crate) mod tests {
         AppState::new(config, library(), opts, EventBus::new())
     }
 
-    fn config() -> Config {
+    pub(crate) fn config() -> Config {
         Config {
             playlist: PlaylistConfig {
                 shuffle: false,

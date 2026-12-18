@@ -222,6 +222,22 @@ pub enum Request {
         /// Its configuration (name must be unique).
         instance: InstanceConfig,
     },
+    /// Change a running desktop instance in place: placement, size, layer,
+    /// opacity, halo, click-through and the rest of `instance` (found by its
+    /// `name`). Surfaces are recreated only when the placement changed; if
+    /// the new ones cannot be shown, the previous settings are restored and
+    /// an error is returned. Answered with an `unknown variant` error by
+    /// daemons older than this request.
+    UpdateInstance {
+        /// The new configuration; `name` picks the instance, `mode` must
+        /// stay the same.
+        instance: InstanceConfig,
+        /// The config file now holds the instance with these settings (the
+        /// client saved it there), or no longer holds it. Keeps the daemon's
+        /// idea of which instances come from the file right, so a later
+        /// reload neither undoes the edit nor stops the instance.
+        saved: bool,
+    },
     /// Stop (close) an instance.
     StopInstance {
         /// Instance name.
@@ -388,6 +404,10 @@ pub struct InstanceStatus {
     /// [`Request::Keep`]). Absent from older daemons.
     #[serde(default)]
     pub kept: bool,
+    /// Desktop mode: the instance's settings in effect (what
+    /// [`Request::UpdateInstance`] changes). Absent from older daemons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<Box<InstanceConfig>>,
 }
 
 /// Audio capture state.

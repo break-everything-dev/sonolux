@@ -305,6 +305,7 @@ mod tests {
             layer: None,
             background: None,
             background_error: None,
+            kept: false,
         }
     }
 

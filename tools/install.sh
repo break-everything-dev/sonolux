@@ -444,6 +444,22 @@ else
     fi
 fi
 
+# A unit that `sonolux service enable` wrote for this very binary is
+# refreshed, so an upgrade also brings the unit's fixes (older units could
+# skip Sonolux at login). Not for packaging (DESTDIR) or root, not a unit
+# that runs another sonolux, and only with the user manager reachable
+# (without it `service install` would switch to an autostart entry).
+user_unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/sonolux.service
+if [ -z "$destdir" ] && [ "$(id -u)" -ne 0 ] && [ -f "$user_unit" ] &&
+    grep -q "^ExecStart=$prefix/bin/sonolux daemon" "$user_unit" &&
+    systemctl --user show-environment >/dev/null 2>&1; then
+    if [ "$dry" -eq 1 ]; then
+        say "would refresh $user_unit"
+    else
+        "$prefix/bin/sonolux" service install || say "could not refresh $user_unit; run \`sonolux service install\`"
+    fi
+fi
+
 say ""
 say "Installed."
 if [ -z "$destdir" ]; then

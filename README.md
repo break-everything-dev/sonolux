@@ -22,7 +22,7 @@ Sonolux is a clean-room, MIT-licensed successor to [GLava](https://github.com/ja
 - **39 visualizations**: 7 classics (bars, waveform, radial, ...), 5 retro psychedelics, and 27 brand-new scenes (auroras, galaxies, wax lamps, neon cities, cymatics, ferrofluid, ...), among them four that live only round the edges of the screen, for films and games. 21 of them are desktop-ready.
 - **20 colour palettes**, or follow your desktop's accent colour, or let them drift.
 - **A small GUI, a friendly CLI and a background service.** Click, type, or bind `sonolux next` to a key.
-- **Built to be light.** It idles when the music stops, pausing draws nothing, and `fps`, `render_scale` and a cost label per visualization let you tune the rest (real-GPU numbers are still to come, see below).
+- **Built to be light.** It idles when the music stops, pausing draws nothing, and `fps`, `render_scale` and a cost label per visualization let you tune the rest (real-GPU numbers are still to come, see below). A **usage history**, like a laptop's battery history, shows how much of your processor it used, hour by hour and by visualization (`sonolux usage`, or the control panel's Usage page).
 - **Your choice of GPU or CPU.** Draws on the graphics card your desktop uses, falls back to the CPU by itself if the card fails, and can be told to stay off the GPU (`render.gpu = "software"`).
 - **Hear everything.** Follows your default output via PipeWire or PulseAudio, or reads an MPD FIFO. Left and right are kept apart, so visualizations can follow a sound from one speaker to the other.
 - **Write your own.** A visualization is a folder with a TOML file and a GLSL shader. Hot reload included.
@@ -56,7 +56,7 @@ To remove everything again: `tools/install.sh --uninstall`.
 
 | | How | Try |
 |---|---|---|
-| **The control panel** | A small window with a gallery, colours, instances and settings | `sonolux-gui` |
+| **The control panel** | A small window with a gallery, colours, instances, usage history and settings | `sonolux-gui` |
 | **The command line** | Every action is one command, great for keyboard shortcuts and scripts | `sonolux next`, `sonolux set aurora`, `sonolux palette ocean`, `sonolux pause` |
 | **The background service** | Starts with your session and sits there looking pretty | `sonolux service enable` |
 
@@ -90,7 +90,7 @@ We would rather you hear it from us. Everything so far was tested in a **headles
 - **No real GPU has run Sonolux yet.** We have no frame-time, power or memory numbers from real graphics hardware. Software rendering works but is slow.
 - **Verified** (with injected clicks and keys): the transparent, click-through desktop layer, both "on top" and "on the desktop", on X11 with Openbox, Xfwm4, Mutter, KWin and i3, on sway, on KDE's KWin Wayland (run nested in a virtual X display so real pointer clicks could be sent), and on GNOME's Mutter through XWayland ("on top" and "on the desktop" were checked on sway, KWin Wayland, GNOME (Mutter) and Openbox, and switching while running on sway and GNOME); window and full-screen modes with keys and double-click; PipeWire, PulseAudio and MPD FIFO capture.
 - **Partly verified:** KWin on X11 (transparency could not be observed).
-- **Not verified:** real KDE Plasma and GNOME Shell sessions (including GNOME's desktop-icons extension), Hyprland, Cinnamon, MATE, HiDPI and fractional scaling (not implemented yet), multi-monitor on X11, real input devices and sound cards.
+- **Not verified:** real KDE Plasma and GNOME Shell sessions (including GNOME's desktop-icons extension), Hyprland, Cinnamon, MATE, HiDPI (drawing at the logical size with software rendering was checked on sway at scale 2) and fractional scaling (not implemented yet), multi-monitor on X11, real input devices and sound cards.
 - **GNOME has no layer-shell**, so desktop mode there runs through XWayland.
 - On X11 you need a **compositing manager** for transparency (KWin, Mutter, Xfwm4 and picom all do it).
 - The Arch and openSUSE package names on the installation page were translated from the Debian ones and not tried on those systems. The Debian/Ubuntu and Fedora lists are built in CI.

@@ -77,7 +77,7 @@ You need a daemon, or a `sonolux run` in a terminal, for control commands. Start
 
 ## It uses too much CPU or GPU
 
-See {doc}`performance`. The short version: `fps = 30`, `render_scale = 0.75`, and a lighter playlist. If `sonolux doctor` reports `llvmpipe`, rendering is happening on the CPU: either you chose `gpu = "software"` or your GPU's OpenGL driver is missing (see {ref}`gpu-fallback`). To keep the load off the GPU on purpose, set `render.gpu = "software"` and lower `desktop_fps`; see {ref}`keep-it-off-the-gpu`.
+First see how much and on what: the control panel's *Usage* page, or `sonolux usage`, shows the processor time hour by hour and by visualization ({ref}`see-what-it-uses`). Then see {doc}`performance`. The short version: `fps = 30`, `render_scale = 0.75`, and a lighter playlist. If `sonolux doctor` reports `llvmpipe`, rendering is happening on the CPU: either you chose `gpu = "software"` or your GPU's OpenGL driver is missing (see {ref}`gpu-fallback`). To keep the load off the GPU on purpose, set `render.gpu = "software"` and lower `desktop_fps`; see {ref}`keep-it-off-the-gpu`.
 
 ## It says "no output", or `sonolux run` exits with status 7
 

@@ -9,6 +9,7 @@ mod background;
 mod cli;
 mod commands;
 mod graphics;
+mod session_wait;
 mod stream;
 mod table;
 
@@ -47,6 +48,16 @@ fn main() -> ExitCode {
         restore_sigpipe();
     }
     init_tracing(&cli, long_running);
+    // Started from the systemd unit before the session published its
+    // display: wait for it, then start again with it (does not return then).
+    if let Command::Daemon(args) = &cli.command {
+        if args.wait_for_display {
+            if let Err(e) = session_wait::wait_then_reexec() {
+                eprintln!("sonolux: {e:#}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     // Still single-threaded: the graphics environment can be set here.
     let boot = graphics::boot(&cli);
     match dispatch(&cli, boot) {

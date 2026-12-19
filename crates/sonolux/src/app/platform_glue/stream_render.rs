@@ -136,7 +136,11 @@ fn run(jobs: &Receiver<Job>, sink: &FrameSink, report: &dyn Fn(Done) -> bool) {
                 renderers.remove(&key);
                 let result =
                     OfflineRenderer::new(size.0, size.1, library, settings).map_err(|e| e.to_string());
-                let result = result.map(|r| {
+                let result = result.map(|mut r| {
+                    // Cheaper effects when this context draws on the CPU.
+                    if let Ok((renderer, _)) = r.renderer_info() {
+                        r.renderer().set_software(sonolux_core::graphics::is_software_renderer(&renderer));
+                    }
                     renderers.insert(key.clone(), r);
                 });
                 report(Done::Created { key, result });

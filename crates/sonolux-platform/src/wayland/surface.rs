@@ -107,6 +107,7 @@ impl WlState {
             logical: initial,
             spec,
             scale,
+            buffer_scale: scale,
             size: Size::default(),
             configured: false,
             ready: false,

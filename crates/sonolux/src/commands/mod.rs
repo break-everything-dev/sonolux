@@ -3,6 +3,7 @@
 pub mod config_cmd;
 pub mod control;
 pub mod doctor;
+pub mod login;
 pub mod misc;
 pub mod render;
 pub mod run;

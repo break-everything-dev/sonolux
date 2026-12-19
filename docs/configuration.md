@@ -19,7 +19,7 @@ $ sonolux reload            # apply the file to the running daemon
 
 `config check` reports unknown keys and unknown visualization parameters as **warnings** (they are ignored) and bad values as **errors**, all of them at once. Numbers must be finite (`nan` and `inf` are refused) and within the ranges below. The daemon, `sonolux run` and `sonolux reload` apply the same checks: a file with errors is refused with the same messages (the daemon does not start, exit status 5) instead of being replaced by the defaults. The control panel's Settings page edits this same file and preserves your comments.
 
-`sonolux reload` applies everything at once, except `fps`, `desktop_fps`, `vsync`, `idle_poll_hz` and switching `pause_on_fullscreen_app` on: the running visualizer sets up its frame pacing and full-screen watcher once, so `reload` names those keys and they apply at the next start (`systemctl --user restart sonolux`, or `sonolux quit` and start it again). `gpu` is not one of them: when you change it, the visualizer restarts itself in place, keeps its instances and applies it at once. A file with errors is refused by `reload`, and the running configuration is kept.
+`sonolux reload` applies everything at once, except `fps`, `desktop_fps`, `vsync`, `hidpi`, `idle_poll_hz` and switching `pause_on_fullscreen_app` on: the running visualizer sets up its frame pacing and full-screen watcher once, so `reload` names those keys and they apply at the next start (`systemctl --user restart sonolux`, or `sonolux quit` and start it again). `gpu` is not one of them: when you change it, the visualizer restarts itself in place, keeps its instances and applies it at once. A file with errors is refused by `reload`, and the running configuration is kept.
 
 The file has these parts: `[audio]`, `[analysis]`, `[render]` (with `[render.post]`), `[playlist]`, any number of `[[instance]]` tables, and `[presets.<id>]` tables. A complete annotated example is at the {ref}`end of this page <full-example>`.
 
@@ -61,6 +61,7 @@ Details and troubleshooting are in {doc}`audio`.
 | `desktop_fps` | integer | `30` | Frame-rate cap for desktop-mode instances (the transparent layer), 1 to 360. 30 halves the cost of an always-on layer. |
 | `vsync` | boolean | `true` | Wait for the display's vertical sync. |
 | `render_scale` | float | `1.0` | Render resolution relative to the surface, 0.1 to 2.0. Lower is cheaper; the result is scaled up. |
+| `hidpi` | string | `"auto"` | How many pixels to draw on a high-DPI screen (desktop scale 200% or more): `"full"` draws every pixel, `"logical"` the desktop's size, scaled up by the compositor (a quarter of the work at 200%). `"auto"` is `full` on the GPU and `logical` with software rendering. Wayland with layer-shell (KDE Plasma, sway, Hyprland...) only; applies after a restart. See {ref}`high-dpi`. |
 | `silence_timeout` | float | `10.0` | Seconds of silence before fading out and idling, up to 86400. `0` disables idling. |
 | `idle_poll_hz` | float | `4.0` | How often to check for sound while idle, 0.1 to 60 per second. |
 | `pause_on_fullscreen_app` | boolean | `true` | Pause desktop layers while a full-screen application is focused (X11). |

@@ -27,7 +27,8 @@ and Wayland (KDE Plasma, GNOME, wlroots compositors).
 crates/
   sonolux-core/      Pure-Rust shared contracts. No GL, no audio I/O, no windowing.
                      AudioFrame, config schema, preset manifest + library loader,
-                     palettes, IPC protocol, XDG paths, playlist logic.
+                     palettes, IPC protocol, XDG paths, playlist logic, usage
+                     history (format, local-time grouping).
   sonolux-audio/     Audio capture backends (PulseAudio, PipeWire, FIFO, file,
                      synthetic) and the DSP analyzer that turns samples into
                      AudioFrame (FFT, log bands, smoothing, AGC, beat/tempo).
@@ -118,6 +119,26 @@ instances from the config and the well-known IPC socket.
   contexts (EGL or GLX) on the main thread are never disturbed. It reads each
   frame back and hands it to the PipeWire thread, which copies it into the
   stream's shared-memory buffers. One draw per stream is in flight at a time.
+* **Usage history** (`crates/sonolux/src/app/usage.rs`, format in
+  `sonolux_core::usage`): `UsageMeter` lives in `AppState`. The frame loop
+  calls `frame()` for each frame drawn (preset, size, software or not) and
+  `tick()` from `housekeeping`, so it rides on wake-ups the loop has anyway.
+  At most every 10 s it reads `CLOCK_PROCESS_CPUTIME_ID` (all threads,
+  llvmpipe's included) and records a sample into 15-minute UTC slots, sharing
+  the CPU time among presets by pixels (software rendering) or frames (GPU).
+  When a sample opens a new slot, and on drop (quit, restart in place), it
+  merges its pending slots into `$XDG_STATE_HOME/sonolux/usage.json` under a
+  non-blocking `flock` on `usage.lock` and an atomic rename, so concurrent
+  visualizers add up. The `usage` request, `sonolux usage` and the GUI's
+  Usage page read it; `sonolux_core::usage::view` groups slots into local
+  hours and days (15 minutes divides every time-zone offset).
+* **High-DPI with software rendering**: the native Wayland driver picks each
+  surface's buffer scale through `PlatformOptions::buffer_scale`
+  (`render.hidpi`). With `auto` it reads `GL_RENDERER` from the first
+  context and, if it is a CPU renderer, uses buffer scale 1: the compositor
+  scales the picture up and the renderer draws a quarter of the pixels at
+  scale 2. `Renderer::set_software` also starts the bloom pyramid at 270
+  lines instead of 540 (one level fewer, so the glow reaches as far).
 
 ## Contracts
 
@@ -218,8 +239,10 @@ presets are embedded into the binary; users can add or override presets in
 | Desktop overlay, typical preset, 60 fps | < 4 % (CPU side; GPU work excluded) | < 80 MB |
 
 Levers: FPS cap (default 60), `render_scale` (render at lower resolution and
-upscale), bloom at reduced resolution, persistent GL objects (no per-frame
-allocation), analysis only once per tick, idle when silent.
+upscale), `render.hidpi` (logical-size buffers on high-DPI screens), bloom at
+reduced resolution (at most 540 lines, 270 with software rendering),
+persistent GL objects (no per-frame allocation), analysis only once per tick,
+idle when silent. `sonolux usage` reports what a real session costs.
 
 ## Engineering rules
 

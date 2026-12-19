@@ -46,6 +46,19 @@ Audio capture threads cost about 0.4 % while music plays (PipeWire data loop plu
 | Startup to first mapped frame (window mode, warm cache) | bars 140-150 ms (first cold run 320 ms), aurora about 200 ms; GUI about 75 ms |
 | Headless daemon (no GL): RSS / PSS | 17 / 12 MB, 5 threads |
 
+### Software rendering on a high-DPI screen (December 2026)
+
+Software rendering (`render.gpu = "software"`) on high-DPI screens was far too expensive: every physical pixel of every frame, plus bloom from half that resolution. Measured on headless sway (pixman) with a 3840x2160 output at scale 2, the real daemon, synthetic audio, a release build, on a 2-core machine, with one desktop instance filling the screen. CPU per frame is the process's CPU time (all threads) divided by frames drawn; the frame rate is CPU-bound here, so per-frame cost is the stable figure. Runs vary by about 10 %.
+
+| Instance, 3840x2160 at scale 2 | Before | `hidpi = "full"` (bloom capped at 540 lines, texelFetch) | Default now (logical-size buffers, software bloom) |
+|---|---|---|---|
+| `bars`, desktop layer | 864-870 ms | 494 ms | 142-156 ms |
+| `edge-glow`, overlay | 1025-1134 ms | 718 ms | 185 ms |
+
+Stage times at a logical size of about 1.5 Mpx, with `glFinish` between stages: preset passes 22 ms wall (2 threads), bloom 45 ms before the software pyramid and about 18 ms after, composite 23 ms before texelFetch and about 16 ms after. Float-texture sampling dominates llvmpipe's cost: the composite's single `texture()` read of the RGBA16F scene cost as much as the rest of the shader, so at `render_scale = 1` it reads with `texelFetch`. Generating both dither values from one hash saved nothing measurable and was not kept. At 1920x1080 (scale 1) `bars` went from 200 to 166 ms per frame: only the software bloom applies there.
+
+Reproduce with `tools/measure-cpu.sh bars` (or `LAYER=overlay tools/measure-cpu.sh edge-glow`); extra arguments are `[render]` lines, such as `'hidpi = "full"'`, and `SONOLUX=path/to/sonolux` measures another build.
+
 ### Memory: what dominates
 
 Of about 125 MB idle RSS, the daemon's own Rust allocations are about 4 MB anonymous plus about 8 MB of binary pages (a headless daemon with PipeWire capture has 17 MB RSS). The rest is the software GL driver: `libLLVM` (54 MB resident, the shader JIT), Mesa `[heap]` (34-43 MB: render targets, JIT state) and `libgallium` (11 MB). Cycling through all 14 desktop-ready presets grows RSS from 138 MB to 176 MB (llvmpipe compiles and keeps each preset's shaders, about 3 MB each) and then stays flat on later cycles, so there is no leak. `malloc_trim` returned only 2 MB. The 60 MB / 80 MB budget in `ARCHITECTURE.md` cannot be checked here; with a hardware driver the JIT (about 55 MB) disappears and textures live in video memory, so about 30-50 MB is expected, but this is not measured.

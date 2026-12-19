@@ -126,6 +126,8 @@ pub struct StateOptions {
     pub platform: String,
     /// Compositor / window manager for `status`.
     pub compositor: String,
+    /// Where to keep the usage history (`None`: in memory only).
+    pub usage_file: Option<PathBuf>,
 }
 
 /// Where an instance came from (decides what `reload` may change).
@@ -186,6 +188,8 @@ pub struct AppState {
     pub audio: AudioReport,
     /// How the visualizer draws (updated by the platform glue; `None` headless).
     pub graphics: Option<GraphicsStatus>,
+    /// CPU time and frames, for the usage history (fed by the platform glue).
+    pub usage: super::usage::UsageMeter,
     sensitivity: f32,
     sensitivity_serial: u64,
     last_levels: Option<Instant>,
@@ -201,9 +205,11 @@ impl AppState {
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0x5eed, |d| d.as_nanos() as u64);
+        let usage = super::usage::UsageMeter::new(opts.usage_file.clone());
         Self {
             sensitivity: config.analysis.sensitivity,
             config,
+            usage,
             opts,
             library,
             library_serial: 0,
@@ -931,6 +937,10 @@ impl AppState {
         match request {
             Request::Ping => Response::Pong { version: sonolux_core::VERSION.into() },
             Request::Status => Response::Status(self.status()),
+            Request::Usage => {
+                let software = self.graphics.as_ref().is_some_and(|g| g.software);
+                Response::Usage(Box::new(self.usage.report(software)))
+            }
             Request::ListPresets => {
                 Response::Presets(self.library.iter().map(|p| PresetInfo::from_preset(p)).collect())
             }
@@ -1370,6 +1380,7 @@ pub(crate) mod tests {
             overrides: ConfigOverrides::default(),
             platform: "test".into(),
             compositor: "none".into(),
+            usage_file: None,
         };
         AppState::new(config, library(), opts, EventBus::new())
     }

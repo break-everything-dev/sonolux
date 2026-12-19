@@ -9,7 +9,7 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use sonolux_core::config::{BackgroundFit, InstanceConfig, Mode};
+use sonolux_core::config::{BackgroundFit, GpuMode, InstanceConfig, Mode};
 use sonolux_core::ipc::{ErrorKind, Request, Response, StreamInfo};
 use sonolux_core::preset::{ParamValue, PresetLibrary};
 use sonolux_render::{ErrorThrottle, FrameInfo, PaletteSelector, RenderSettings, Transition};
@@ -509,6 +509,7 @@ impl Glue {
         let mut moving = false;
         let audio = self.audio.frame();
         let mut finished = Vec::new();
+        let mut drawn = Vec::new();
         for (name, s) in &mut self.streams.surfaces {
             let Some(inst) = self.state.instance(name) else { continue };
             let paused = inst.paused || inst.occluded;
@@ -552,6 +553,7 @@ impl Glue {
             if draw.is_some() {
                 s.drawing = true;
                 s.dirty = false;
+                drawn.push((inst.preset().to_owned(), s.size));
             }
             moving |= watched && active && !paused;
             renderer.work(name, ops, draw);
@@ -563,6 +565,10 @@ impl Glue {
         hub.set_divider(if moving { 1 } else { (fps / idle_hz).round().max(1.0) as u32 });
         for (name, out) in finished {
             self.reconciled(&name, out);
+        }
+        let software = self.gfx.state.active == GpuMode::Software;
+        for (preset, (w, h)) in drawn {
+            self.state.usage.frame(&preset, w, h, software);
         }
     }
 

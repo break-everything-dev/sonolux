@@ -8,6 +8,7 @@ pub mod misc;
 pub mod render;
 pub mod run;
 pub mod service;
+pub mod usage;
 pub mod wallpaper;
 
 use std::path::PathBuf;

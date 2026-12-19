@@ -295,6 +295,10 @@ The Plasma wallpaper runs `open` and `close` itself; `open` starts Sonolux
     },
     /// Show what the daemon is doing.
     Status(Target),
+    /// Show how much CPU time the visualizer used over the last day and
+    /// week, and on which visualizations.
+    #[command(after_help = "Examples:\n  sonolux usage\n  sonolux usage --hours\n  sonolux usage --json")]
+    Usage(UsageArgs),
     /// List presets, palettes, monitors or running instances.
     List {
         /// What to list.
@@ -515,6 +519,14 @@ pub struct StartArgs {
     pub layer: Option<Layer>,
     #[command(flatten)]
     pub target: Target,
+}
+
+/// `sonolux usage`.
+#[derive(Debug, Clone, Default, Args)]
+pub struct UsageArgs {
+    /// Also list the last 24 hours hour by hour.
+    #[arg(long)]
+    pub hours: bool,
 }
 
 /// `sonolux subscribe`.

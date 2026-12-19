@@ -60,6 +60,7 @@ impl Sandbox {
             .env("XDG_CONFIG_HOME", self.root.join("config"))
             .env("XDG_DATA_HOME", self.root.join("data"))
             .env("XDG_CACHE_HOME", self.root.join("cache"))
+            .env("XDG_STATE_HOME", self.root.join("state"))
             .env("XDG_RUNTIME_DIR", self.root.join("runtime"))
             .env("SONOLUX_SOCKET", &self.socket)
             .env("RUST_LOG", "sonolux=debug");
@@ -368,4 +369,50 @@ fn errors_listings_and_bad_configs_without_a_daemon() {
     assert_eq!(out.status.code(), Some(5));
     assert!(String::from_utf8_lossy(&out.stderr).contains("render.fps"));
     assert!(!sb.socket.exists());
+}
+
+#[test]
+fn usage_with_and_without_a_daemon() {
+    use sonolux_core::usage::{PresetShare, Sample, UsageHistory};
+    let sb = Sandbox::new("usage");
+    // A saved history, as a visualizer leaves it.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+    let mut history = UsageHistory::default();
+    let presets = [PresetShare { preset: "bars".into(), weight: 1.0, frames: 300 }];
+    history.record(&Sample {
+        end: now - 60.0,
+        secs: 600.0,
+        cpu_secs: 90.0,
+        frames: 300,
+        software: true,
+        presets: &presets,
+    });
+    let file = sb.root.join("state/sonolux/usage.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, history.to_json()).unwrap();
+
+    // No daemon: the saved history.
+    let text = sb.ok(&["usage", "--hours"]);
+    assert!(text.starts_with("Sonolux is not running"), "{text}");
+    assert!(
+        text.contains("Last 24 hours: 1 min of CPU time")
+            || text.contains("Last 24 hours: 2 min of CPU time"),
+        "{text}"
+    );
+    assert!(text.contains("  bars "), "{text}");
+    assert!(text.contains("By hour") && text.contains("Last 7 days"), "{text}");
+    let json = sb.json(&["usage"]);
+    assert_eq!(json["slots"].as_array().unwrap().len(), history.slots.len(), "{json}");
+
+    // A daemon answers with its own figures too (a headless one keeps them
+    // in memory only).
+    let mut daemon = sb.start_daemon();
+    let json = sb.json(&["usage"]);
+    assert!(json["cpus"].as_u64().unwrap() >= 1, "{json}");
+    assert_eq!(json["saved"], false);
+    assert!(sb.ok(&["usage"]).contains("covers this run only"));
+    sb.ok(&["quit"]);
+    assert!(wait_exit(&mut daemon).success());
+    // The saved file is untouched by a headless daemon.
+    assert_eq!(UsageHistory::load(&file).unwrap().0, history);
 }

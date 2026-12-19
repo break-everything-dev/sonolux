@@ -81,7 +81,7 @@ export -f field saved # for the checks that run in `bash -c`
 
 export XDG_RUNTIME_DIR="$OUT/run"
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
-export SONOLUX_CONFIG="$OUT/config.toml" HOME="$OUT/home" XDG_CONFIG_HOME="$OUT/home/.config"
+export SONOLUX_CONFIG="$OUT/config.toml" HOME="$OUT/home" XDG_CONFIG_HOME="$OUT/home/.config" XDG_STATE_HOME="$OUT/home/.local/state"
 mkdir -p "$HOME"
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK SONOLUX_GPU SONOLUX_SOCKET
 cat >"$SONOLUX_CONFIG" <<EOF

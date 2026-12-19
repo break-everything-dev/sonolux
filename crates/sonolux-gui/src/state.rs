@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use sonolux_core::ipc::{Event, InstanceStatus, PaletteInfo, PresetInfo, StatusInfo};
 use sonolux_core::output::OutputInfo;
+use sonolux_core::usage::UsageReport;
 
 use crate::worker::{Levels, WorkerMsg};
 
@@ -14,6 +15,9 @@ use crate::worker::{Levels, WorkerMsg};
 pub const TOAST_TTL: Duration = Duration::from_secs(5);
 /// How long "Start Sonolux" waits before giving up on the daemon appearing.
 pub const START_TIMEOUT: Duration = Duration::from_secs(12);
+/// Label of the usage request: its failures show on the Usage page, not as
+/// toasts (it repeats every few seconds while the page is open).
+pub const USAGE_LABEL: &str = "load the usage history";
 
 /// Connection to the daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +88,10 @@ pub struct AppState {
     pub starting: Option<Instant>,
     /// Toasts, oldest first.
     pub toasts: Vec<Toast>,
+    /// The last usage report.
+    pub usage: Option<UsageReport>,
+    /// Why the usage report could not be had (an older visualizer).
+    pub usage_problem: Option<String>,
 }
 
 impl Default for AppState {
@@ -98,6 +106,8 @@ impl Default for AppState {
             levels: Levels::default(),
             starting: None,
             toasts: Vec::new(),
+            usage: None,
+            usage_problem: None,
         }
     }
 }
@@ -142,6 +152,17 @@ impl AppState {
             WorkerMsg::Outputs(outputs) => self.outputs = outputs,
             WorkerMsg::Levels(levels) => self.levels = levels,
             WorkerMsg::Event(event) => self.apply_event(event, &mut reaction),
+            WorkerMsg::Usage(report) => {
+                self.usage = Some(*report);
+                self.usage_problem = None;
+            }
+            // Only an older visualizer is worth a word on the page; other
+            // failures (a dropped connection) leave the last report up.
+            WorkerMsg::Failed { label, message } if label == USAGE_LABEL => {
+                if message.contains("unknown variant") {
+                    self.usage_problem = Some(message);
+                }
+            }
             WorkerMsg::Failed { label, message } => {
                 self.toast(format!("Couldn't {label}. {message}"), ToastKind::Error, now);
             }
@@ -323,6 +344,24 @@ mod tests {
             graphics: None,
             instances,
         }
+    }
+
+    #[test]
+    fn usage_reports_and_their_failures_never_toast() {
+        let now = Instant::now();
+        let mut s = AppState::default();
+        let failed = |message: &str| WorkerMsg::Failed { label: USAGE_LABEL.into(), message: message.into() };
+        s.apply(failed("connection reset"), now);
+        assert!(s.usage_problem.is_none() && s.toasts.is_empty());
+        s.apply(failed("invalid request: unknown variant `usage`, expected one of ..."), now);
+        assert!(s.usage_problem.is_some() && s.toasts.is_empty());
+        let report = UsageReport { cpus: 4, ..UsageReport::default() };
+        s.apply(WorkerMsg::Usage(Box::new(report.clone())), now);
+        assert_eq!(s.usage, Some(report));
+        assert!(s.usage_problem.is_none());
+        // Other requests still toast.
+        s.apply(WorkerMsg::Failed { label: "switch preset".into(), message: "no".into() }, now);
+        assert_eq!(s.toasts.len(), 1);
     }
 
     #[test]

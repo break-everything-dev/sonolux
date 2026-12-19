@@ -255,6 +255,7 @@ fn dispatch(cli: &Cli, boot: graphics::Boot) -> Result<()> {
             Ok(())
         }
         Command::Status(t) => control::status(g, t.instance.as_deref()),
+        Command::Usage(args) => commands::usage::usage(g, args),
         Command::List { what, target } => control::list(g, *what, target.instance.as_deref()),
         Command::Subscribe(args) => control::subscribe(g, args),
         Command::Reload { presets_only } => control::reload(g, *presets_only),

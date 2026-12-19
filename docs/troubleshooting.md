@@ -12,6 +12,11 @@ Add `-vv` to any command (or run the daemon in a terminal with `sonolux daemon -
 
 * **Is it running?** `sonolux status`. If it says the daemon is not running, start it: `sonolux service enable` (or just try `sonolux daemon` in a terminal and watch for errors).
 * **Is the music playing and audible to Sonolux?** After 10 seconds of silence the layer fades out on purpose. See {doc}`audio`.
+* **It did not start at login.** Run `sonolux doctor`; its *Daemon* section says what happened at this login:
+  * *the service is waiting for your desktop session to tell systemd its display*: your session reached its systemd target before your desktop said which display it runs on. Sonolux starts by itself once it does. If it never does, your session does not tell systemd at all: run `systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE` (and see your desktop's or compositor's documentation for doing that at login).
+  * *skipped at this login* or *from an older Sonolux*: services from older versions gave up in that situation. Run `sonolux service install`, then `systemctl --user start sonolux`.
+
+  To see what started your session's target early, look at the order in `journalctl --user -b | grep -E 'graphical-session|Wayland Compositor|sonolux'` and at the services that want it: `systemctl --user show graphical-session.target -p WantedBy -p RequiredBy`. A service that wants `graphical-session.target` but is started at login by `default.target` brings the target in before the desktop is up, which can affect other services too.
 * **"no display found".** Sonolux needs a graphical session. From a systemd service the session variables must be known to the user manager: `systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE`, then `systemctl --user restart sonolux`.
 * **The visualization is not desktop-ready.** Pinned to an opaque one (such as `cymatics`)? Desktop layers only use desktop-ready visualizations unless `allow_opaque_presets = true`. Check the {doc}`gallery <visualizations/index>`.
 * **KDE Plasma and `layer = "background"`.** That layer can be hidden *behind* Plasma's wallpaper. Use `layer = "desktop"` (or the default, `"top"`).

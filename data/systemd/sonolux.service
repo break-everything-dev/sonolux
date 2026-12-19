@@ -9,17 +9,19 @@ Documentation=man:sonolux(1) https://github.com/break-everything-dev/sonolux
 # Needs a graphical session and stops with it.
 After=graphical-session.target
 PartOf=graphical-session.target
-# Only start when the user manager knows a display (most desktops import
-# WAYLAND_DISPLAY / DISPLAY at login; otherwise `sonolux doctor` explains how).
-ConditionEnvironment=|WAYLAND_DISPLAY
-ConditionEnvironment=|DISPLAY
 # Retry a crash a few times, then give up instead of looping all session long.
 StartLimitIntervalSec=120
 StartLimitBurst=5
 
 [Service]
 Type=simple
-ExecStart=@SONOLUX_BIN@ daemon
+# The session target can be reached before the desktop has told systemd its
+# display (WAYLAND_DISPLAY / DISPLAY), for instance when another unit wants
+# it early at login. A start condition would then skip Sonolux for the whole
+# session; --wait-for-display waits for the display instead (see
+# `sonolux doctor` if it never comes), showing why in `systemctl status`.
+ExecStart=@SONOLUX_BIN@ daemon --wait-for-display
+NotifyAccess=main
 ExecReload=@SONOLUX_BIN@ reload
 Restart=on-failure
 RestartSec=5

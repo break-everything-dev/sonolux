@@ -99,6 +99,14 @@ instances from the config and the well-known IPC socket.
 * **Background pictures** (`background_image`) are decoded on helper threads
   (`crates/sonolux/src/background.rs`), shared by every renderer that shows
   them, and composited under the visuals in the renderer's final pass.
+* **Waiting for the session** (`daemon --wait-for-display`, the systemd unit;
+  `crates/sonolux/src/session_wait.rs`): before anything else, a daemon with
+  no `WAYLAND_DISPLAY`/`DISPLAY` subscribes to the systemd user manager over
+  D-Bus and re-reads its `Environment` on every `JobRemoved` (systemd sends no
+  signal when its environment changes); once a display is there it
+  `exec`s itself with the missing variables, keeping its pid. It also follows
+  `NameOwnerChanged` of `org.freedesktop.systemd1`: the manager going away
+  is an error (systemd's restart logic takes over).
 * **Streams** (`mode = "stream"`, the KDE Plasma wallpaper) have no surface.
   A PipeWire thread (`crates/sonolux/src/stream.rs`) owns the driver video
   streams and sends `Tick` events while a consumer is connected. On each tick

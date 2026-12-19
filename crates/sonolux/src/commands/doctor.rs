@@ -488,6 +488,36 @@ fn daemon(report: &mut Report, global: &GlobalArgs) -> Option<StatusInfo> {
             format!("systemd unit installed (enabled: {}, active: {})", st.unit_enabled, st.unit_active),
             None,
         );
+        if st.unit_current == Some(false) {
+            report.add(
+                S,
+                Level::Warn,
+                "the systemd unit is from an older Sonolux (older units can skip Sonolux at login \
+                 when the desktop tells systemd its display late)",
+                Some("sonolux service install".into()),
+            );
+        }
+        if st.unit_skipped {
+            report.add(
+                S,
+                Level::Warn,
+                "skipped at this login: systemd did not know your display yet when the session started",
+                Some("sonolux service install && systemctl --user start sonolux".into()),
+            );
+        }
+        if st.unit_waiting {
+            report.add(
+                S,
+                Level::Info,
+                "the service is waiting for your desktop session to tell systemd its display \
+                 (WAYLAND_DISPLAY or DISPLAY); it starts as soon as it does",
+                Some(
+                    "if it never does, your session does not tell systemd: \
+                     systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE"
+                        .into(),
+                ),
+            );
+        }
     } else if st.autostart_installed {
         report.add(S, Level::Info, "starts at login via XDG autostart", None);
     }

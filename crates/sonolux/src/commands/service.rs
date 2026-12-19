@@ -199,7 +199,7 @@ fn check_session_environment() {
     if !has("WAYLAND_DISPLAY") && !has("DISPLAY") {
         eprintln!(
             "\u{26a0} The systemd user manager does not know your display (no WAYLAND_DISPLAY or DISPLAY).\n  \
-             Most desktops export it at login; otherwise run:\n  \
+             Sonolux waits until it does. Most desktops tell it at login; otherwise run:\n  \
              systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE"
         );
     }
@@ -287,6 +287,11 @@ pub fn run(global: &GlobalArgs, action: &ServiceAction) -> Result<()> {
                     println!("Sonolux will start at your next login.");
                 } else if let Some(pid) = wait_for_daemon(global, Duration::from_secs(5)) {
                     println!("Sonolux is running (pid {pid}) and will start at every login.");
+                } else if super::login::unit_state().is_some_and(|st| st.waiting()) {
+                    println!(
+                        "Enabled. Sonolux is waiting for your desktop session to tell systemd its display, \
+                         and starts as soon as it does."
+                    );
                 } else {
                     println!(
                         "Enabled, but the daemon is not answering yet. Check `sonolux service status` \
@@ -351,6 +356,13 @@ pub struct ServiceStatus {
     pub unit_path: PathBuf,
     /// Unit file exists.
     pub unit_installed: bool,
+    /// The installed unit is what this Sonolux writes (`None`: no unit, or
+    /// not one Sonolux wrote).
+    pub unit_current: Option<bool>,
+    /// The daemon started by the unit waits for the session's display.
+    pub unit_waiting: bool,
+    /// The unit was skipped at this login (an older unit found no display).
+    pub unit_skipped: bool,
     /// `systemctl --user is-enabled`.
     pub unit_enabled: String,
     /// `systemctl --user is-active`.
@@ -371,9 +383,13 @@ pub fn collect_status(global: &GlobalArgs) -> ServiceStatus {
     let unit_path = sonolux_core::paths::systemd_user_unit();
     let autostart_path = sonolux_core::paths::autostart_entry();
     let query = |verb: &str| if systemd { systemctl_query(&[verb, UNIT_NAME]) } else { String::new() };
+    let state = if systemd { super::login::unit_state() } else { None };
     ServiceStatus {
         systemd_available: systemd,
         unit_installed: unit_path.exists(),
+        unit_current: super::login::installed_unit_is_current(),
+        unit_waiting: state.as_ref().is_some_and(super::login::UnitState::waiting),
+        unit_skipped: state.as_ref().is_some_and(super::login::UnitState::skipped),
         unit_enabled: query("is-enabled"),
         unit_active: query("is-active"),
         unit_path,
@@ -417,6 +433,15 @@ fn status(global: &GlobalArgs) -> Result<()> {
         );
         if st.unit_installed {
             println!("  enabled: {}  active: {}", st.unit_enabled, st.unit_active);
+            if st.unit_current == Some(false) {
+                println!("  \u{26a0} from an older Sonolux: `sonolux service install` updates it");
+            }
+            if st.unit_waiting {
+                println!("  waiting for your desktop session to tell systemd its display");
+            }
+            if st.unit_skipped {
+                println!("  \u{26a0} skipped at this login: systemd did not know your display yet");
+            }
         }
     } else {
         println!("\u{b7} systemd user session not available (autostart entries are used instead)");
@@ -463,8 +488,12 @@ mod tests {
     fn unit_does_not_restart_forever() {
         let unit = render_unit(Path::new("/usr/bin/sonolux"));
         // No display in the user manager: the unit is skipped, not failed.
-        assert!(unit.contains("ConditionEnvironment=|WAYLAND_DISPLAY"));
-        assert!(unit.contains("ConditionEnvironment=|DISPLAY"));
+        // No start condition: checked once, it skipped Sonolux for a whole
+        // session when the session target came before the display. The
+        // daemon waits for the display instead, and says so.
+        assert!(!unit.contains("ConditionEnvironment="), "{unit}");
+        assert!(unit.contains("daemon --wait-for-display\n"), "{unit}");
+        assert!(unit.contains("NotifyAccess=main\n"), "{unit}");
         // A crash loop trips the start limit: 5 starts take at least
         // 4 x RestartSec, which must fit in the interval.
         let value = |key: &str| -> u32 {

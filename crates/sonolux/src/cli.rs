@@ -470,6 +470,11 @@ pub struct DaemonArgs {
     /// starts them later).
     #[arg(long)]
     pub no_instances: bool,
+    /// If no display is known yet (no WAYLAND_DISPLAY or DISPLAY), wait until
+    /// the desktop session tells the systemd user manager one, then start.
+    /// The systemd unit uses this.
+    #[arg(long, conflicts_with_all = ["headless", "detach"])]
+    pub wait_for_display: bool,
 }
 
 /// `sonolux fullscreen`.
@@ -914,6 +919,17 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(fails(&["run", "--mode", "sideways"]));
+    }
+
+    #[test]
+    fn the_systemd_unit_can_wait_for_the_display() {
+        let Command::Daemon(args) = parse(&["daemon", "--wait-for-display"]).command else {
+            panic!("not a daemon command")
+        };
+        assert!(args.wait_for_display && !args.headless && !args.detach);
+        // Nothing to wait for without windows; a detached start returns at once.
+        assert!(fails(&["daemon", "--wait-for-display", "--headless"]));
+        assert!(fails(&["daemon", "--wait-for-display", "--detach"]));
     }
 
     #[test]

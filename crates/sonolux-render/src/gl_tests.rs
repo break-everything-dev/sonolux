@@ -177,7 +177,7 @@ fn run(off: &mut OfflineRenderer, from: u32, to: u32, transparent: bool) -> Rgba
     img
 }
 
-fn save_debug(img: &RgbaImage, name: &str) {
+pub(crate) fn save_debug(img: &RgbaImage, name: &str) {
     if let Ok(dir) = std::env::var("SONOLUX_TEST_OUT") {
         let _ = std::fs::create_dir_all(&dir);
         img.save_png(&std::path::Path::new(&dir).join(format!("{name}.png"))).unwrap();

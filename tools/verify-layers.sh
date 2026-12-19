@@ -7,7 +7,11 @@
 # instances refuse to move; `run --layer` works; and on X11 without a window
 # manager, "on top" stays above windows mapped after it.
 #
-# Usage: tools/verify-layers.sh
+# With SCALE=2 the sway output is high-DPI (2560x1440 at scale 2, the same
+# 1280x720 layout), and the visualizer must draw at the logical size: this
+# machine renders in software, so `hidpi = "auto"` picks the logical size.
+#
+# Usage: tools/verify-layers.sh   (or SCALE=2 tools/verify-layers.sh)
 # Needs: sway, grim, python3 + PIL (and Xvfb, picom, ImageMagick for the X11 part). Build first:
 #   cargo build -p sonolux && cargo build -p sonolux-platform --examples
 set -u
@@ -21,6 +25,7 @@ PIDS=()
 PASS=0
 FAIL=0
 WIN=996633
+SCALE=${SCALE:-1}
 
 cleanup() {
     "$BIN" quit >/dev/null 2>&1
@@ -65,6 +70,8 @@ above() { local d; d=$(drawn "$1"); echo "      ($d per mille drawn over the win
 hidden() { local d; d=$(drawn "$1"); echo "      ($d per mille drawn over the window)"; [ "$d" -le 1 ]; }
 
 export XDG_RUNTIME_DIR="$OUT/run"
+# The usage history stays in the sandbox, not in your own.
+export XDG_STATE_HOME="$OUT/state"
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 export SONOLUX_CONFIG="$OUT/config.toml"
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK SONOLUX_GPU SONOLUX_SOCKET
@@ -78,7 +85,7 @@ height = "50%"
 preset = "bars"
 EOF
 cat >"$OUT/sway.conf" <<EOF
-output HEADLESS-1 resolution 1280x720 position 0,0 bg #204060 solid_color
+output HEADLESS-1 resolution $((1280 * SCALE))x$((720 * SCALE)) scale $SCALE position 0,0 bg #204060 solid_color
 default_border none
 focus_follows_mouse no
 EOF
@@ -103,6 +110,10 @@ sleep 1
 DAEMON=$!
 PIDS+=($DAEMON)
 check "default: on top" until_field layer top
+if [ "$SCALE" -gt 1 ]; then
+    check "high-DPI: software rendering draws at the logical size" \
+        wait_for "$OUT/daemon.log" "ready, 1280x360 at scale $SCALE, drawn at the logical size" 10
+fi
 check "default: drawn above the window" above top
 b=$(clicks); click 640 600; click 200 650; click 1000 500
 check "default: clicks pass through to the window (3/3)" test $(($(clicks) - b)) -eq 3

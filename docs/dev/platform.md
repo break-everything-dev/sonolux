@@ -150,6 +150,12 @@ commit → configure → ack_configure → EGL surface at the configured size
   scale; layer surfaces start at their output's scale. Fractional scaling
   (`wp_fractional_scale_v1` + viewporter) is not implemented yet: on a
   1.5× output we render at 2× and the compositor scales down.
+  `PlatformOptions::buffer_scale` (`render.hidpi`) can make it 1 instead:
+  the buffer has the logical size and the compositor scales it up. With
+  `LogicalIfSoftware` (`hidpi = "auto"`) the driver decides from
+  `GL_RENDERER` of its first context (`Surf::buffer_scale`), resizing that
+  first surface before its first frame. `SurfaceContext::scale` reports the
+  buffer scale, not the output's.
 * **Toplevels** ask for server-side decorations (`xdg-decoration`); KWin and
   sway grant them. Compositors without the protocol get an undecorated
   window (GNOME does not use this backend).

@@ -47,6 +47,7 @@ use sonolux_core::output::OutputInfo;
 
 use self::keyboard::Xkb;
 use crate::gl::GlTarget;
+use crate::options::BufferScale;
 use crate::pacing::{CursorAutoHide, DoubleClick, FrameTimer};
 use crate::spec::SurfaceSpec;
 use crate::types::{Key, Size, SurfaceId};
@@ -94,7 +95,11 @@ struct Surf {
     output_name: Option<String>,
     /// Logical size from the last configure.
     logical: (u32, u32),
+    /// The output's integer scale, as the compositor prefers it.
     scale: i32,
+    /// The scale the buffer is drawn at: `scale`, or 1 for a logical-size
+    /// buffer (see [`crate::BufferScale`]).
+    buffer_scale: i32,
     size: Size,
     configured: bool,
     ready: bool,
@@ -143,6 +148,10 @@ pub(crate) struct WlState {
     frame_interval: Duration,
     desktop_frame_interval: Duration,
     app_id: String,
+    /// Buffer size on high-DPI outputs.
+    buffer_scale: BufferScale,
+    /// Whether OpenGL draws on the CPU; `None` until the first context exists.
+    software: Option<bool>,
 }
 
 impl WlState {

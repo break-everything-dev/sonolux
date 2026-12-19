@@ -27,6 +27,7 @@ use sonolux_core::ipc::{
     Client, Event, IpcError, PaletteInfo, PresetInfo, Request, Response, ShutdownHandle, StatusInfo,
 };
 use sonolux_core::output::OutputInfo;
+use sonolux_core::usage::UsageReport;
 
 /// How often to retry while the daemon is not running.
 const RECONNECT_INTERVAL: Duration = Duration::from_millis(1000);
@@ -100,6 +101,8 @@ pub enum WorkerMsg {
     Palettes(Vec<PaletteInfo>),
     /// Monitors.
     Outputs(Vec<OutputInfo>),
+    /// Usage history.
+    Usage(Box<UsageReport>),
     /// A pushed event (other than levels).
     Event(Event),
     /// Audio levels.
@@ -366,6 +369,7 @@ impl ControlLoop {
             Response::Presets(p) => WorkerMsg::Presets(p),
             Response::Palettes(p) => WorkerMsg::Palettes(p),
             Response::Outputs(o) => WorkerMsg::Outputs(o),
+            Response::Usage(u) => WorkerMsg::Usage(u),
             Response::Reloaded { restart_needed } if !restart_needed.is_empty() => WorkerMsg::Notice(
                 format!("Saved. {} will change after Sonolux restarts.", restart_needed.join(", ")),
             ),
@@ -412,6 +416,7 @@ fn follow_up(request: &Request) -> FollowUp {
         | Request::ListPalettes
         | Request::ListInstances
         | Request::ListOutputs
+        | Request::Usage
         | Request::Subscribe { .. }
         | Request::Quit => FollowUp::None,
         Request::ReloadConfig | Request::ReloadPresets => FollowUp::All,

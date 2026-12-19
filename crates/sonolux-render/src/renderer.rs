@@ -213,6 +213,13 @@ impl Renderer {
         self.library = library;
     }
 
+    /// Tell the renderer whether its OpenGL context draws on the CPU (Mesa's
+    /// llvmpipe): if so it uses cheaper effects where the difference is hard
+    /// to see (a smaller bloom pyramid). Off by default.
+    pub fn set_software(&mut self, software: bool) {
+        self.post.set_software(software);
+    }
+
     /// Current settings.
     pub fn settings(&self) -> &RenderSettings {
         &self.settings

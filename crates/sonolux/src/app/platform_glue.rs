@@ -19,14 +19,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
-use sonolux_core::config::{BackgroundFit, Config, GpuMode, InstanceConfig, Mode, RenderConfig};
+use sonolux_core::config::{BackgroundFit, Config, GpuMode, HiDpi, InstanceConfig, Mode, RenderConfig};
 use sonolux_core::ipc::{ErrorKind, GraphicsStatus, Request, Response};
 use sonolux_core::output::OutputInfo;
 use sonolux_core::palette::Rgb;
 use sonolux_core::preset::{ParamValue, PresetLibrary};
 use sonolux_platform::{
-    detect_environment, list_outputs, AppHandler, BackendChoice, DrawResult, Key, PlatformOptions,
-    PlatformProxy, Size, SurfaceContext, SurfaceId, SurfaceSpec,
+    detect_environment, list_outputs, AppHandler, BackendChoice, BufferScale, DrawResult, Key,
+    PlatformOptions, PlatformProxy, Size, SurfaceContext, SurfaceId, SurfaceSpec,
 };
 use sonolux_render::{ErrorThrottle, FrameInfo, PaletteSelector, RenderSettings, Renderer, Transition};
 
@@ -164,6 +164,9 @@ impl Host for PlatformHost {
         if new.vsync != started.vsync {
             keys.push("render.vsync".to_owned());
         }
+        if new.hidpi != started.hidpi {
+            keys.push("render.hidpi".to_owned());
+        }
         if new.idle_poll_hz != started.idle_poll_hz {
             keys.push("render.idle_poll_hz".to_owned());
         }
@@ -179,6 +182,8 @@ impl Host for PlatformHost {
 struct Surface {
     instance: String,
     renderer: Renderer,
+    /// Its OpenGL context draws on the CPU.
+    software: bool,
     size: Size,
     transparent: bool,
     fullscreen: bool,
@@ -917,6 +922,7 @@ impl Glue {
     /// About once a second: forget failed returns once the GPU has kept
     /// drawing for a while, and look at the test hooks (`SONOLUX_DEBUG_GPU`).
     fn housekeeping(&mut self, now: Instant) {
+        self.state.usage.tick(now);
         if self.gfx.last_check.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(1)) {
             return;
         }
@@ -1133,7 +1139,8 @@ impl AppHandler<AppEvent> for Glue {
                 .map_err(|e| format!("cannot create a renderer: {e}")),
         };
         match created {
-            Ok(renderer) => {
+            Ok(mut renderer) => {
+                renderer.set_software(software);
                 tracing::debug!("{id} ready for {instance:?} ({}, {:?})", ctx.size(), ctx.mode());
                 self.note_renderer(&instance, renderer_name, software);
                 self.surfaces.insert(
@@ -1141,6 +1148,7 @@ impl AppHandler<AppEvent> for Glue {
                     Surface {
                         instance,
                         renderer,
+                        software,
                         size: ctx.size(),
                         transparent: ctx.transparent(),
                         fullscreen: ctx.mode() == Mode::Fullscreen,
@@ -1294,6 +1302,10 @@ impl AppHandler<AppEvent> for Glue {
             background_opacity,
         };
         let result = surface.renderer.render(self.audio.frame(), &info, None);
+        if result.is_ok() {
+            let preset = surface.renderer.current_preset();
+            self.state.usage.frame(preset, size.width, size.height, surface.software);
+        }
         log_render_result(&name, &mut surface.render_errors, result, now);
         // The last (fully faded) frame has been drawn: rest until sound
         // returns, unless a message is still fading out.
@@ -1434,6 +1446,16 @@ fn explain_platform_error(e: sonolux_platform::PlatformError) -> anyhow::Error {
     }
 }
 
+/// Where this visualizer keeps its usage history: `SONOLUX_USAGE_FILE`
+/// (empty: nowhere, in memory only), else `$XDG_STATE_HOME/sonolux/usage.json`.
+fn usage_file() -> Option<PathBuf> {
+    match std::env::var_os("SONOLUX_USAGE_FILE") {
+        Some(p) if p.is_empty() => None,
+        Some(p) => Some(PathBuf::from(p)),
+        None => Some(sonolux_core::paths::usage_file()),
+    }
+}
+
 /// Run the visualizer with real surfaces until it quits or must restart.
 pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) -> Result<Ended> {
     let user_dirs = user_preset_dirs();
@@ -1447,6 +1469,14 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) ->
         None => opts.daemon,
     };
     let mut platform_opts = PlatformOptions::from_render_config(&opts.config.render);
+    if opts.config.render.hidpi == HiDpi::Auto && crate::graphics::debug::enabled() {
+        // SONOLUX_DEBUG_GPU: the machine's renderer counts as a GPU unless
+        // software rendering was asked for (see graphics::renderer_is_software).
+        platform_opts.buffer_scale = match opts.graphics.state.active {
+            GpuMode::Software => BufferScale::Logical,
+            GpuMode::Auto => BufferScale::Full,
+        };
+    }
     platform_opts.expect_desktop = wants_desktop;
     platform_opts.exit_when_no_surfaces = false;
     if let Some(b) = std::env::var("SONOLUX_BACKEND").ok().filter(|b| !b.is_empty()) {
@@ -1473,6 +1503,7 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) ->
             overrides: opts.overrides.clone(),
             platform: backend.map_or_else(|| "none".to_owned(), |b| b.to_string()),
             compositor,
+            usage_file: usage_file(),
         },
         bus.clone(),
     );

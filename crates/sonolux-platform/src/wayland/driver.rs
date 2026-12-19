@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ptr::NonNull;
 use std::time::Instant;
 
+use glow::HasContext;
 use glutin::display::{Display, DisplayApiPreference};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle};
 use smithay_client_toolkit::compositor::CompositorState;
@@ -21,6 +22,7 @@ use smithay_client_toolkit::shell::xdg::XdgShell;
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shm::Shm;
 use sonolux_core::config::Mode;
+use sonolux_core::graphics::is_software_renderer;
 use sonolux_core::output::OutputInfo;
 
 use super::surface::layer_geometry;
@@ -174,8 +176,9 @@ impl<E: Send + 'static, H: AppHandler<E>> Driver<E, H> {
             return;
         }
         let scale = s.scale.max(1);
-        let phys = Size::new(s.logical.0.max(1) * scale as u32, s.logical.1.max(1) * scale as u32);
-        s.role.wl_surface().set_buffer_scale(scale);
+        s.buffer_scale = wl.buffer_scale.pick(scale, wl.software);
+        let mut phys = buffer_size(s.logical, s.buffer_scale);
+        s.role.wl_surface().set_buffer_scale(s.buffer_scale);
         s.force_draw = true;
         match &s.gl {
             None => {
@@ -196,6 +199,20 @@ impl<E: Send + 'static, H: AppHandler<E>> Driver<E, H> {
                     Ok(gl) => {
                         // Never block in eglSwapBuffers: frame callbacks pace us.
                         gl.set_vsync(false);
+                        if wl.software.is_none() {
+                            // The first context tells whether OpenGL runs on the
+                            // CPU; a logical-size buffer may follow from that.
+                            // SAFETY: the new context is current (GlTarget::new).
+                            let renderer = unsafe { gl.gl().get_parameter_string(glow::RENDERER) };
+                            wl.software = Some(is_software_renderer(&renderer));
+                            let picked = wl.buffer_scale.pick(scale, wl.software);
+                            if picked != s.buffer_scale {
+                                s.buffer_scale = picked;
+                                phys = buffer_size(s.logical, picked);
+                                s.role.wl_surface().set_buffer_scale(picked);
+                                gl.resize(phys);
+                            }
+                        }
                         s.size = phys;
                         let gl = s.gl.insert(gl);
                         let mut ctx = SurfaceContext {
@@ -203,7 +220,7 @@ impl<E: Send + 'static, H: AppHandler<E>> Driver<E, H> {
                             gl: gl.gl(),
                             gl_api: gl.api(),
                             size: phys,
-                            scale: f64::from(scale),
+                            scale: f64::from(s.buffer_scale),
                             mode: s.mode,
                             transparent: s.spec.transparent(),
                             output: s.output_name.as_deref(),
@@ -211,7 +228,13 @@ impl<E: Send + 'static, H: AppHandler<E>> Driver<E, H> {
                         };
                         handler.surface_ready(&mut ctx);
                         s.ready = true;
-                        tracing::info!("{id}: ready, {phys} at scale {scale}");
+                        if s.buffer_scale == scale {
+                            tracing::info!("{id}: ready, {phys} at scale {scale}");
+                        } else {
+                            tracing::info!(
+                                "{id}: ready, {phys} at scale {scale}, drawn at the logical size (render.hidpi)"
+                            );
+                        }
                     }
                     Err(e) => {
                         tracing::error!("{id}: cannot create GL surface: {e}");
@@ -247,7 +270,7 @@ impl<E: Send + 'static, H: AppHandler<E>> Driver<E, H> {
             gl: gl.gl(),
             gl_api: gl.api(),
             size: s.size,
-            scale: f64::from(s.scale),
+            scale: f64::from(s.buffer_scale),
             mode: s.mode,
             transparent: s.spec.transparent(),
             output: s.output_name.as_deref(),
@@ -419,6 +442,8 @@ where
         frame_interval: opts.frame_interval(),
         desktop_frame_interval: opts.frame_interval_for(Mode::Desktop),
         app_id: opts.app_id.clone(),
+        buffer_scale: opts.buffer_scale,
+        software: None,
     };
     // Learn the outputs (wl_output, then xdg-output) before placing surfaces.
     for _ in 0..2 {
@@ -469,4 +494,25 @@ where
     }
     d.shutdown();
     Ok(())
+}
+
+/// Buffer size in pixels for a `logical` size drawn at `buffer_scale`.
+fn buffer_size(logical: (u32, u32), buffer_scale: i32) -> Size {
+    let k = buffer_scale.max(1).unsigned_abs();
+    Size::new(logical.0.max(1).saturating_mul(k), logical.1.max(1).saturating_mul(k))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buffer_size_is_logical_times_scale() {
+        assert_eq!(buffer_size((1920, 1080), 2), Size::new(3840, 2160));
+        assert_eq!(buffer_size((1920, 1080), 1), Size::new(1920, 1080));
+        assert_eq!(buffer_size((0, 0), 2), Size::new(2, 2), "never an empty buffer");
+        assert_eq!(buffer_size((1920, 1080), 0), Size::new(1920, 1080));
+        assert_eq!(buffer_size((1920, 1080), -3), Size::new(1920, 1080));
+        assert_eq!(buffer_size((u32::MAX, 10), 2), Size::new(u32::MAX, 20), "saturates");
+    }
 }

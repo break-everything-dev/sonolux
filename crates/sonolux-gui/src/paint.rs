@@ -252,6 +252,8 @@ pub enum Icon {
     Edit,
     /// A pin: keep this one.
     Pin,
+    /// A line chart: usage history.
+    Usage,
 }
 
 /// Paint `icon` centred in `rect`, sized to the smaller side.
@@ -402,6 +404,11 @@ pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             let r = Rect::from_min_max(p(3.5, 5.0), p(20.5, 19.0));
             closed(rounded_rect_points(r, 2.5 * scale));
             line(vec![p(3.5, 9.0), p(20.5, 9.0)]);
+        }
+        Icon::Usage => {
+            // Axes and a line going up and down: a history.
+            line(vec![p(4.0, 4.0), p(4.0, 20.0), p(20.5, 20.0)]);
+            line(vec![p(7.5, 15.5), p(11.0, 10.5), p(14.5, 13.5), p(19.5, 6.5)]);
         }
         Icon::Pin => {
             // A push pin: head, body widening to a collar, and the needle.

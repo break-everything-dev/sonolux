@@ -1,4 +1,4 @@
-//! The five pages of the control panel, plus pieces they share.
+//! The six pages of the control panel, plus pieces they share.
 
 mod gallery;
 mod instance_form;
@@ -6,6 +6,8 @@ mod instances;
 mod now;
 mod settings;
 mod tune;
+mod usage;
+mod usage_model;
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -18,6 +20,7 @@ use sonolux_core::preset::Category;
 pub use gallery::GalleryUi;
 pub use instances::InstancesUi;
 pub use tune::TuneUi;
+pub use usage::UsageUi;
 
 use crate::app::SonoluxApp;
 use crate::theme::{font, Tokens};

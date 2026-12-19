@@ -41,7 +41,8 @@ struct Cli {
 }
 
 fn parse_page(s: &str) -> Result<Page, String> {
-    Page::parse(s).ok_or_else(|| format!("unknown page {s:?}: use now, gallery, instances, tune or settings"))
+    Page::parse(s)
+        .ok_or_else(|| format!("unknown page {s:?}: use now, gallery, instances, tune, usage or settings"))
 }
 
 fn parse_appearance(s: &str) -> Result<Appearance, String> {

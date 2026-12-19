@@ -475,6 +475,7 @@ impl Mock {
                 self.broadcast(Event::ConfigReloaded);
                 Response::Ok
             }
+            Request::Usage => Response::Usage(Box::new(fake_usage())),
             Request::ReloadPresets | Request::Subscribe { .. } | Request::Quit => Response::Ok,
         })
     }
@@ -539,6 +540,64 @@ enum Section {
 }
 
 /// Song structure, looping every 50 s (like tools/gen_test_song.py).
+/// A plausible week: music most evenings, a long Saturday, Bars on the
+/// desktop and Edge Glow on top, with software rendering since Thursday.
+fn fake_usage() -> sonolux_core::usage::UsageReport {
+    use sonolux_core::usage::{PresetShare, Sample, UsageHistory, UsageReport, SLOT_SECS};
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let offset = sonolux_core::usage::view::local_offset(now);
+    let mut h = UsageHistory::default();
+    let start = now - 7 * 86_400;
+    let mut t = start - start.rem_euclid(SLOT_SECS);
+    while t < now {
+        let local = t + offset;
+        let hour = local.rem_euclid(86_400) / 3600;
+        let days_ago = (now - t) / 86_400;
+        let weekend = matches!((local.div_euclid(86_400) + 3).rem_euclid(7), 5 | 6);
+        let playing = (18..23).contains(&hour)
+            || (weekend && (11..17).contains(&hour))
+            || ((9..11).contains(&hour) && days_ago % 2 == 0);
+        let software = days_ago < 3;
+        let wobble = 0.8 + 0.4 * ((t / SLOT_SECS) % 7) as f64 / 6.0;
+        let end = (t + SLOT_SECS).min(now);
+        let secs = (end - t) as f64;
+        if playing {
+            let cores = if software { 1.9 } else { 0.12 } * wobble;
+            let presets = [
+                PresetShare { preset: "bars".into(), weight: 3.0, frames: 13_500 },
+                PresetShare { preset: "edge-glow".into(), weight: 2.0, frames: 13_500 },
+                PresetShare {
+                    preset: if hour % 2 == 0 { "aurora" } else { "nebula" }.into(),
+                    weight: 0.6,
+                    frames: 4_000,
+                },
+            ];
+            h.record(&Sample {
+                end: end as f64,
+                secs,
+                cpu_secs: cores * secs,
+                frames: 31_000,
+                software,
+                presets: &presets,
+            });
+        } else if hour >= 8 {
+            h.record(&Sample { end: end as f64, secs, cpu_secs: 0.004 * secs, ..Sample::default() });
+        }
+        t += SLOT_SECS;
+    }
+    h.sort_presets();
+    UsageReport {
+        slots: h.slots,
+        now_cores: Some(1.62),
+        cpus: 12,
+        software: true,
+        drawing: true,
+        saved: true,
+        at: now,
+    }
+}
+
 fn section(t: f32) -> Section {
     match t % 50.0 {
         x if x < 6.0 => Section::Intro,

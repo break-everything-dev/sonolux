@@ -84,7 +84,7 @@ export XDG_RUNTIME_DIR="$OUT/run"
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 export SONOLUX_CONFIG="$OUT/config.toml"
 # A fake Plasma desktop whose wallpaper is the yellow picture.
-export XDG_CONFIG_HOME="$OUT/xdg-config"
+export XDG_CONFIG_HOME="$OUT/xdg-config" XDG_STATE_HOME="$OUT/xdg-state"
 export XDG_CURRENT_DESKTOP=KDE
 mkdir -p "$XDG_CONFIG_HOME"
 cat >"$XDG_CONFIG_HOME/plasma-org.kde.plasma.desktop-appletsrc" <<EOF

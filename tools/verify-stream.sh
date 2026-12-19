@@ -79,7 +79,7 @@ EOF
 export XDG_RUNTIME_DIR="$OUT/run"
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 export SONOLUX_CONFIG="$OUT/config.toml"
-export HOME="$OUT/home" XDG_DATA_HOME="$OUT/home/.local/share" XDG_CACHE_HOME="$OUT/home/.cache"
+export HOME="$OUT/home" XDG_DATA_HOME="$OUT/home/.local/share" XDG_CACHE_HOME="$OUT/home/.cache" XDG_STATE_HOME="$OUT/home/.local/state"
 mkdir -p "$HOME"
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK SONOLUX_GPU SONOLUX_SOCKET
 # A configured desktop visualizer, which `open` must not start.

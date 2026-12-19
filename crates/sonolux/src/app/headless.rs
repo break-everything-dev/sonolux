@@ -60,6 +60,8 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &signals::Relay) -> Resu
             overrides: opts.overrides.clone(),
             platform: "headless".into(),
             compositor: "none".into(),
+            // A test mode without graphics: nothing worth keeping.
+            usage_file: None,
         },
         bus.clone(),
     );

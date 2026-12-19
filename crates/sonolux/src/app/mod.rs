@@ -15,6 +15,7 @@ pub mod ipc_server;
 pub mod restart;
 pub mod scheduler;
 pub mod state;
+pub mod usage;
 
 mod audio;
 mod headless;

@@ -32,6 +32,8 @@ const RAIL_COMPACT: f32 = 68.0;
 const COMPACT_BELOW: f32 = 860.0;
 /// While a page shows live state, refresh it this often (only when focused).
 const STATUS_POLL: Duration = Duration::from_secs(2);
+/// How often the Usage page asks for a fresh report.
+const USAGE_POLL: Duration = Duration::from_secs(5);
 /// Settings are written this long after the last change.
 const SAVE_DELAY: Duration = Duration::from_millis(600);
 
@@ -46,13 +48,16 @@ pub enum Page {
     Instances,
     /// The current preset's parameters and palette.
     Tune,
+    /// How much CPU time the visualizer used.
+    Usage,
     /// Global settings.
     Settings,
 }
 
 impl Page {
     /// All pages in navigation order.
-    pub const ALL: [Page; 5] = [Page::Now, Page::Gallery, Page::Instances, Page::Tune, Page::Settings];
+    pub const ALL: [Page; 6] =
+        [Page::Now, Page::Gallery, Page::Instances, Page::Tune, Page::Usage, Page::Settings];
 
     fn label(self) -> &'static str {
         match self {
@@ -60,6 +65,7 @@ impl Page {
             Page::Gallery => "Gallery",
             Page::Instances => "Instances",
             Page::Tune => "Tune",
+            Page::Usage => "Usage",
             Page::Settings => "Settings",
         }
     }
@@ -70,6 +76,7 @@ impl Page {
             Page::Gallery => Icon::Gallery,
             Page::Instances => Icon::Screens,
             Page::Tune => Icon::Tune,
+            Page::Usage => Icon::Usage,
             Page::Settings => Icon::Settings,
         }
     }
@@ -81,6 +88,7 @@ impl Page {
             "gallery" | "presets" => Some(Page::Gallery),
             "instances" => Some(Page::Instances),
             "tune" | "preset" => Some(Page::Tune),
+            "usage" | "cpu" => Some(Page::Usage),
             "settings" => Some(Page::Settings),
             _ => None,
         }
@@ -128,6 +136,9 @@ pub struct SonoluxApp {
     pub(crate) instances_ui: InstancesUi,
     pub(crate) tune: TuneUi,
     last_status_poll: Instant,
+    /// When the Usage page last asked for a report (`None`: not on it).
+    last_usage_poll: Option<Instant>,
+    pub(crate) usage_ui: crate::pages::UsageUi,
     pub(crate) logo: TextureHandle,
 }
 
@@ -184,6 +195,8 @@ impl SonoluxApp {
             instances_ui: InstancesUi::default(),
             tune: TuneUi::default(),
             last_status_poll: Instant::now(),
+            last_usage_poll: None,
+            usage_ui: crate::pages::UsageUi::default(),
             logo,
         };
         app.detect_theme(&ctx);
@@ -421,7 +434,9 @@ impl SonoluxApp {
         let nothing_focused = ctx.memory(|m| m.focused().is_none());
         let (ctrl_page, find, keys) = ctx.input_mut(|i| {
             let mut page = None;
-            for (n, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5].into_iter().enumerate() {
+            for (n, key) in
+                [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6].into_iter().enumerate()
+            {
                 if i.consume_key(Modifiers::COMMAND, key) {
                     page = Some(Page::ALL[n]);
                 }
@@ -677,6 +692,20 @@ impl SonoluxApp {
             ctx.request_repaint_after(STATUS_POLL);
         }
 
+        // The Usage page refreshes while it is open and someone looks.
+        if self.page == Page::Usage && self.state.connected() && !minimized {
+            let due = self.last_usage_poll.is_none_or(|t| now.duration_since(t) >= USAGE_POLL);
+            if due && (focused || self.last_usage_poll.is_none()) {
+                self.last_usage_poll = Some(now);
+                self.worker.request(Request::Usage, crate::state::USAGE_LABEL.to_owned());
+            }
+            if focused {
+                ctx.request_repaint_after(USAGE_POLL);
+            }
+        } else if self.page != Page::Usage {
+            self.last_usage_poll = None;
+        }
+
         // Re-check the desktop theme and the config file when the window regains focus.
         if focused && !self.was_focused {
             self.detect_theme(ctx);
@@ -740,6 +769,7 @@ impl eframe::App for SonoluxApp {
                 Page::Gallery => self.page_gallery(ui, tokens),
                 Page::Instances => self.page_instances(ui, tokens),
                 Page::Tune => self.page_tune(ui, tokens),
+                Page::Usage => self.page_usage(ui, tokens),
                 Page::Settings => self.page_settings(ui, tokens),
             });
 

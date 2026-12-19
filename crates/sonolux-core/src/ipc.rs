@@ -262,6 +262,10 @@ pub enum Request {
         #[serde(default)]
         levels: bool,
     },
+    /// How much CPU time the visualizer used over the last days, by hour
+    /// and visualization (see [`crate::usage`]). Answered with an `unknown
+    /// variant` error by daemons older than this request.
+    Usage,
     /// Shut the daemon down.
     Quit,
 }
@@ -502,6 +506,8 @@ pub enum Response {
     /// Reply to [`Request::OpenStream`]: the stream is ready for a
     /// consumer to connect to.
     Stream(StreamInfo),
+    /// Reply to [`Request::Usage`].
+    Usage(Box<crate::usage::UsageReport>),
     /// The request failed.
     Error {
         /// Category.
@@ -983,6 +989,20 @@ mod tests {
             serde_json::from_str(r#"{"v":1,"id":2,"request":{"type":"set_layer","layer":"desktop"}}"#)
                 .unwrap();
         assert_eq!(layer.request, Request::SetLayer { instance: None, layer: crate::config::Layer::Bottom });
+    }
+
+    #[test]
+    fn usage_round_trips() {
+        let msg: ClientMessage =
+            serde_json::from_str(r#"{"v":1,"id":3,"request":{"type":"usage"}}"#).unwrap();
+        assert_eq!(msg.request, Request::Usage);
+        let report = crate::usage::UsageReport { cpus: 8, software: true, at: 5, ..Default::default() };
+        let text = serde_json::to_string(&Response::Usage(Box::new(report.clone()))).unwrap();
+        assert!(text.starts_with(r#"{"type":"usage","data":{"#), "{text}");
+        assert_eq!(serde_json::from_str::<Response>(&text).unwrap(), Response::Usage(Box::new(report)));
+        // Fields added later default.
+        let old: Response = serde_json::from_str(r#"{"type":"usage","data":{"cpus":4}}"#).unwrap();
+        assert!(matches!(old, Response::Usage(r) if r.cpus == 4 && r.slots.is_empty()));
     }
 
     #[test]

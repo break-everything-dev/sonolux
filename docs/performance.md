@@ -1,12 +1,31 @@
 # Performance tuning
 
-A visualizer should never make your computer feel slow. Sonolux is built to be thrifty, and when it is not thrifty enough there are four dials. This page also says plainly what has and has not been measured.
+A visualizer should never make your computer feel slow. Sonolux is built to be thrifty, and when it is not thrifty enough there are four dials. The control panel's *Usage* page and `sonolux usage` show what it actually uses. This page also says plainly what has and has not been measured.
 
 ## What it costs, honestly
 
 * **Silent or paused: close to nothing.** When the music stops, Sonolux fades out and stops drawing; it only wakes a few times a second to check whether sound is back. A paused instance draws nothing at all. On sway the idle daemon used about one CPU tick in ten seconds.
 * **Playing: it depends on your GPU, your screen and the visualization.** Every visualization is a set of GLSL shaders, and the `cost` label (low, medium, high) in the {doc}`gallery <visualizations/index>` says how demanding each one is.
+* **Software rendering costs CPU time, and a lot of it on a big screen.** Without the GPU, every pixel of every frame is computed on the processor (see {ref}`keep-it-off-the-gpu`).
 * **What was not measured.** All development testing ran on a machine **without a GPU**, using Mesa's software renderer (llvmpipe), which is far slower than any real graphics card. We therefore have no frame-time or power numbers from real hardware yet, and the memory figure we saw (about 125 MB) is dominated by the software renderer (about 105 MB of it); without OpenGL the daemon itself uses about 17 MB. It is not representative of GPU drivers. If you measure it on your system, we would love to know.
+
+(see-what-it-uses)=
+## See what it uses
+
+Sonolux keeps a history of the processor time it uses, like a laptop's battery history. The control panel's *Usage* page shows it as a chart, hour by hour over the last 24 hours or day by day over the last 7, split by visualization, with suggestions for using less. On the command line:
+
+```console
+$ sonolux usage            # now, the last 24 hours and the last 7 days
+$ sonolux usage --hours    # also hour by hour
+```
+
+How it is recorded:
+
+* Each visualizer measures its own CPU time, every thread included (with software rendering, Mesa's drawing threads too), from the kernel's per-process clock. It reads the clock at most every 10 seconds, and only when it is awake anyway, to draw a frame or to check for sound. It never wakes up just to measure.
+* The figures are kept in 15-minute steps for 8 days in `~/.local/state/sonolux/usage.json` (`$XDG_STATE_HOME`), written every 15 minutes and when Sonolux stops. Delete the file to start afresh. Several visualizers add up in the same file.
+* "Share of the processor" counts all cores together: 25% on a 4-core processor is one core kept busy.
+* The split by visualization is an estimate. Each moment's CPU time is shared among the visualizations drawn then: by the pixels drawn with software rendering, by the frames drawn on the GPU (where the processor's part is mostly per frame).
+* GPU time is not counted: on the graphics card the work happens outside the processor.
 
 (keep-it-off-the-gpu)=
 ## Keep it off the GPU
@@ -20,7 +39,19 @@ If you would rather keep the GPU free for a game or other programs, draw on the 
 gpu = "software"
 ```
 
-This uses Mesa's llvmpipe, so it costs CPU time. Pair it with `desktop_fps = 30` (or lower) and a smaller `render_scale`. Mesa must be installed (Debian and Ubuntu: `libegl-mesa0` and `libgl1-mesa-dri`; Fedora: `mesa-dri-drivers` and `mesa-libEGL`; Arch: `mesa`). If no CPU renderer is available, Sonolux refuses to draw rather than quietly use the GPU: the instance shows `no output`, and `sonolux status` says why.
+This uses Mesa's llvmpipe, so it costs CPU time. Sonolux then saves where it can:
+
+* **On a high-DPI screen it draws at the desktop's size**, and the compositor scales the picture up: at 200% that is a quarter of the pixels. This is `hidpi = "auto"`; see {ref}`high-dpi`.
+* **The glow (bloom) is drawn at a lower resolution**, a quarter of 1080 lines. It looks the same, a touch softer close to bright lines.
+
+Measured on a 4K screen (3840x2160) at 200%, one full-screen desktop visualizer at a time, in CPU time per frame on a 2-core test machine:
+
+| | Before | Now |
+|---|---|---|
+| Bars, on the desktop | about 870 ms | about 150 ms |
+| Edge Glow, on top of everything | about 1100 ms | about 185 ms |
+
+That is still far more than a graphics card needs. Pair software rendering with `desktop_fps = 30` (or lower), a smaller `render_scale` and the low-cost visualizations, and watch the result on the {ref}`Usage page <see-what-it-uses>`. Mesa must be installed (Debian and Ubuntu: `libegl-mesa0` and `libgl1-mesa-dri`; Fedora: `mesa-dri-drivers` and `mesa-libEGL`; Arch: `mesa`). If no CPU renderer is available, Sonolux refuses to draw rather than quietly use the GPU: the instance shows `no output`, and `sonolux status` says why.
 
 You can set it in three ways:
 
@@ -38,7 +69,7 @@ With `auto`, you do not have to do anything if the GPU fails: see {ref}`the fall
 
 ## The four dials
 
-All are in the `[render]` section of {doc}`your config <configuration>` and take effect after `sonolux reload` (`fps` and `vsync` need a restart; `sonolux reload` says so).
+All are in the `[render]` section of {doc}`your config <configuration>` and take effect after `sonolux reload` (`fps`, `desktop_fps`, `vsync` and `hidpi` need a restart; `sonolux reload` says so).
 
 ### 1. `fps`: how often it draws
 
@@ -62,6 +93,20 @@ render_scale = 0.5      # a quarter of the pixels
 ```
 
 Range 0.1 to 2.0. Try 0.75 first. Values above 1 render more pixels than the screen has, which only makes sense on a very fast GPU.
+
+(high-dpi)=
+#### High-DPI screens
+
+At a desktop scale of 200%, a screen has four times the pixels of its "logical" size. A graphics card draws them easily, but software rendering pays for every one. `hidpi` chooses:
+
+```toml
+[render]
+hidpi = "auto"      # every pixel on the GPU; the logical size with software rendering
+# hidpi = "full"    # always every pixel: sharpest
+# hidpi = "logical" # always the logical size, scaled up by the compositor
+```
+
+`logical` also saves GPU power on a laptop; soft, glowing visuals hide the difference well. It applies on Wayland compositors with layer-shell (KDE Plasma, sway, Hyprland and others); X11 windows and GNOME's always draw every pixel. Like `fps`, it applies after a restart.
 
 ### 3. Idle: how fast it falls asleep
 
@@ -98,10 +143,12 @@ Lower `silence_timeout` if you want the desktop to go quiet sooner. Raising `idl
 * **Post-processing.** Bloom, grain and chromatic aberration are extra work on every frame. `bloom = 0` in `[render.post]` removes the glow.
 * **Many monitors, many layers.** Each monitor with a layer is another surface to draw. Restrict an instance to one monitor with `output = "DP-1"`.
 * **Software rendering?** If `sonolux doctor` says `llvmpipe`, you have no GPU driver for OpenGL: install your GPU's Mesa or proprietary driver. If you want it on purpose, see {ref}`keep-it-off-the-gpu`. Until then use `fps = 20`, `render_scale = 0.4` and the low-cost visualizations.
+* **Very large screens.** The glow is drawn from at most 540 lines (a quarter of the screen at most), so on a 4K or high-DPI screen it costs about what it costs at 1080p.
 
 ## Check what it is doing
 
 ```console
+$ sonolux usage           # processor time now and over the last day and week
 $ sonolux status          # the FPS column is the measured frame rate
 $ top -p $(pgrep -x sonolux)
 ```

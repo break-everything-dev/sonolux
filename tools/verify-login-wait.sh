@@ -43,7 +43,7 @@ done
 
 export XDG_RUNTIME_DIR="$OUT/run"
 mkdir -p "$XDG_RUNTIME_DIR" "$OUT/home" && chmod 700 "$XDG_RUNTIME_DIR"
-export SONOLUX_CONFIG="$OUT/config.toml" HOME="$OUT/home" XDG_CONFIG_HOME="$OUT/home/.config"
+export SONOLUX_CONFIG="$OUT/config.toml" HOME="$OUT/home" XDG_CONFIG_HOME="$OUT/home/.config" XDG_STATE_HOME="$OUT/home/.local/state"
 export XDG_CACHE_HOME="$OUT/cache" SONOLUX_GPU=software
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK SONOLUX_SOCKET NOTIFY_SOCKET XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
 cat >"$SONOLUX_CONFIG" <<EOF

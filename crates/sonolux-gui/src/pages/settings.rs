@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
-use sonolux_core::config::{AudioBackendKind, Config, GpuMode};
+use sonolux_core::config::{AudioBackendKind, Config, GpuMode, HiDpi};
 use sonolux_core::ipc::GraphicsStatus;
 
 use crate::app::{page_header, SonoluxApp};
@@ -245,7 +245,7 @@ impl SonoluxApp {
                 self.set_appearance(ui.ctx(), appearance);
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let keys = "Shortcuts: N next, P previous, R random, Space pause, F full screen, Ctrl+1\u{2013}5 pages, Ctrl+F search.";
+                let keys = "Shortcuts: N next, P previous, R random, Space pause, F full screen, Ctrl+1\u{2013}6 pages, Ctrl+F search.";
                 ui.add(egui::Label::new(RichText::new(keys).font(font::caption()).color(tokens.text_faint)).wrap());
             });
         });
@@ -463,6 +463,23 @@ fn performance_card(
                     format!("{:.0}%", v * 100.0)
                 })
                 .changed()
+            },
+        );
+        changed |= widgets::setting_row(
+            ui,
+            tokens,
+            "High-DPI screens",
+            "Automatic draws every pixel on the graphics card. With software rendering it draws at \
+             the desktop's size and the compositor scales it up: a quarter of the work at 200%. \
+             Wayland (KDE, sway, Hyprland...). Applies after a restart.",
+            |ui| {
+                // Right to left: the first option ends up on the right.
+                widgets::segmented(
+                    ui,
+                    tokens,
+                    &[(HiDpi::Logical, "Desktop size"), (HiDpi::Full, "Every pixel"), (HiDpi::Auto, "Automatic")],
+                    &mut r.hidpi,
+                )
             },
         );
         changed |= widgets::setting_row(

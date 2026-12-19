@@ -15,9 +15,9 @@ When no service answers, the panel says so and offers two buttons:
 
 Settings still work while Sonolux is stopped; they are saved to your config file and picked up at the next start.
 
-## The five pages
+## The six pages
 
-Use the sidebar, or `Ctrl+1` to `Ctrl+5`.
+Use the sidebar, or `Ctrl+1` to `Ctrl+6`.
 
 ### Now playing
 
@@ -64,6 +64,19 @@ An *instance* is one visualizer on one or more screens. Here you can
 
 Pick a colour palette for the selected instance: *Preset's own*, *Auto* (a slow drift through all palettes), *Desktop accent*, or any of the {doc}`built-in palettes <visualizations/palettes>`. Below the palettes, every parameter of the current visualization appears as a slider or switch, with *Save as default* (writes it to your config) and *Reset all*.
 
+### Usage
+
+![The Usage page: the processor share now, CPU time over the last 24 hours, time spent drawing, and a bar chart hour by hour, split into Bars, Edge Glow, Aurora, other visualizations and time not drawing](_static/gui/usage.png)
+
+How much of your computer's processor Sonolux has used, like a laptop's battery history. Switch between the **last 24 hours** (one bar per hour) and the **last 7 days** (one bar per day).
+
+* At the top: what it uses **now**, the CPU time over the period with the average share of the processor, and how long it was **drawing**, with how much of that was software rendering.
+* The chart shows the share of the processor, coloured by visualization. Hover over a bar for its details. The current hour or day is paler: it is not over yet.
+* **By visualization** splits the time among the visualizations. *Not drawing* is the time spent waiting for sound or paused. The split is an estimate: each moment's processor time is shared among what was drawing then.
+* **Using less** suggests what to change, with a button to the Performance settings.
+
+The same figures are in `sonolux usage` ({doc}`cli`). The history keeps 8 days.
+
 ### Settings
 
 ![The Settings page](_static/gui/settings.png)
@@ -77,7 +90,7 @@ Settings are grouped in plain language, and each change is saved to your config 
 | This window | Light, dark or system appearance | (panel only) |
 | Audio | Where Sonolux listens | `audio.backend`, `audio.device` |
 | Response | Sensitivity, automatic levelling, beat sensitivity | `analysis.sensitivity`, `analysis.auto_gain`, `analysis.beat_sensitivity` |
-| Performance | Use the graphics card, frame-rate limit, render scale, rest after silence | `render.gpu`, `render.fps`, `render.render_scale`, `render.silence_timeout` |
+| Performance | Use the graphics card, frame-rate limits, render scale, high-DPI screens, rest after silence | `render.gpu`, `render.desktop_fps`, `render.fps`, `render.render_scale`, `render.hidpi`, `render.silence_timeout` |
 | Playlist | Change every N seconds, change on the beat | `playlist.duration_secs`, `playlist.switch_on_beat` |
 
 *Use the graphics card* is on by default (`gpu = "auto"`). Switch it off to draw on the processor and leave the GPU free for games and other programs; this costs CPU time. The change applies at once: the visualizer restarts itself in place and keeps your instances. Under the toggle the panel says what the visualizer draws on, for example "Drawing on the graphics card (AMD Radeon ...)." or "Drawing on the processor (llvmpipe ...).", and shows any problem. If the graphics card fails while the toggle is on, Sonolux moves to the processor by itself and says so here; see {doc}`troubleshooting`.
@@ -94,7 +107,7 @@ Settings are grouped in plain language, and each change is saved to your config 
 | `Space` | Pause or resume |
 | `F` | Open full screen |
 | `K` | Keep this visualization, or let the playlist change it again |
-| `Ctrl+1` to `Ctrl+5` | Switch page |
+| `Ctrl+1` to `Ctrl+6` | Switch page |
 | `Ctrl+F` | Search the gallery |
 
 The letter keys only act when you are not typing in a text box.

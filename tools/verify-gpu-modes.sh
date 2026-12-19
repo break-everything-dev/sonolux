@@ -88,6 +88,8 @@ log_has() { local i; for i in $(seq 1 $(( $3 * 5 ))); do grep -q "$2" "$1" && re
 set_gpu() { sed -i "s/^gpu = .*/gpu = \"$1\"/" "$SONOLUX_CONFIG"; "$BIN" reload >/dev/null; }
 
 export XDG_RUNTIME_DIR="$OUT/run"
+# The usage history stays in the sandbox, not in your own.
+export XDG_STATE_HOME="$OUT/state"
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 export SONOLUX_CONFIG="$OUT/config.toml"
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK SONOLUX_GPU SONOLUX_DEBUG_GPU

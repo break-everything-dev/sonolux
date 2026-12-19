@@ -192,6 +192,34 @@ $ sonolux subscribe --levels --json --count 5      # stream audio levels, ~15 pe
 
 `subscribe` also takes `--count N` (exit after N events) and `--timeout SECS` (exit after that long without one), which is what makes it useful in scripts.
 
+### How much it uses
+
+`sonolux usage` shows how much processor (CPU) time Sonolux used in the last 24 hours and the last 7 days, and on which visualizations, like a laptop's battery history:
+
+```console
+$ sonolux usage
+Sonolux CPU use (8 CPUs, software rendering)
+Now: 1.21 cores, 15% of the CPU, drawing.
+
+Last 24 hours: 2 h 41 min of CPU time, 1.4% of the CPU on average; drew for 3 h 05 min.
+  bars                      1 h 37 min    60%
+  edge-glow                    58 min    36%
+  (not drawing)                 6 min   3.7%
+
+Last 7 days: 9 h 12 min of CPU time, 0.7% of the CPU on average; drew for 11 h 40 min.
+  Sun 13 Dec  ███████▍                    1 h 10 min   0.6%
+  ...
+  Sat 19 Dec  ████████████████████        2 h 41 min   1.7%
+```
+
+* `--hours` also lists the last 24 hours hour by hour; `--json` prints the raw figures.
+* The times are your computer's local time.
+* "of the CPU" is a share of all its cores together; "cores" counts them one by one, so 1.21 cores is a little more than one core kept busy.
+* The split by visualization is an estimate: each moment's CPU time is shared among what was drawing then.
+* When Sonolux is not running, the command shows the saved history.
+
+The control panel shows the same figures as a chart on its *Usage* page. How it is recorded: {doc}`performance`.
+
 ### Reloading and quitting
 
 ```console

@@ -61,6 +61,9 @@ pub use glow;
 
 #[cfg(test)]
 #[cfg(feature = "headless")]
+mod gl_post_tests;
+#[cfg(test)]
+#[cfg(feature = "headless")]
 mod gl_stereo_tests;
 #[cfg(test)]
 #[cfg(feature = "headless")]

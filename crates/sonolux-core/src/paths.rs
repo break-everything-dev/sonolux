@@ -40,6 +40,18 @@ pub fn cache_dir() -> PathBuf {
     project_dirs().map_or_else(|| home().join(".cache").join(APP), |d| d.cache_dir().to_owned())
 }
 
+/// `$XDG_STATE_HOME/sonolux` (usage history).
+pub fn state_dir() -> PathBuf {
+    project_dirs()
+        .and_then(|d| d.state_dir().map(ToOwned::to_owned))
+        .unwrap_or_else(|| home().join(".local/state").join(APP))
+}
+
+/// The usage history: `$XDG_STATE_HOME/sonolux/usage.json`.
+pub fn usage_file() -> PathBuf {
+    state_dir().join("usage.json")
+}
+
 /// The effective user id of this process.
 pub fn current_uid() -> u32 {
     // SAFETY: geteuid has no preconditions and cannot fail.

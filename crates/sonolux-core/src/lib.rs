@@ -26,6 +26,7 @@ pub mod palette;
 pub mod paths;
 pub mod playlist;
 pub mod preset;
+pub mod usage;
 
 /// Crate version, reported over IPC and by `sonolux --version`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

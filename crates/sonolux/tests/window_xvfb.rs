@@ -98,6 +98,7 @@ fn window_renders_and_obeys_ipc() {
             .env("SONOLUX_CONFIG", root.join("config/config.toml"))
             .env("XDG_DATA_HOME", root.join("data"))
             .env("XDG_CACHE_HOME", root.join("cache"))
+            .env("XDG_STATE_HOME", root.join("state"))
             .env("RUST_LOG", "sonolux=debug")
             .stdin(Stdio::null())
             .stdout(Stdio::null())

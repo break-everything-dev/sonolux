@@ -445,6 +445,9 @@ pub struct RenderConfig {
     pub vsync: bool,
     /// Render resolution relative to the surface (lower = cheaper).
     pub render_scale: f32,
+    /// How many pixels to draw on a high-DPI screen (Wayland desktop scale 2
+    /// or more): every physical pixel, or the desktop's logical pixels.
+    pub hidpi: HiDpi,
     /// Seconds of silence before fading out and idling. 0 disables idling.
     pub silence_timeout: f32,
     /// Poll rate while idle (checks whether sound came back).
@@ -470,6 +473,7 @@ impl Default for RenderConfig {
             desktop_fps: 30,
             vsync: true,
             render_scale: 1.0,
+            hidpi: HiDpi::Auto,
             silence_timeout: 10.0,
             idle_poll_hz: 4.0,
             pause_on_fullscreen_app: true,
@@ -506,6 +510,43 @@ impl Default for PlaylistConfig {
             duration_secs: 60.0,
             switch_on_beat: true,
         }
+    }
+}
+
+/// How many pixels a surface draws on a high-DPI screen.
+///
+/// At desktop scale 2 a full-resolution surface has four times the pixels of
+/// its logical size. A GPU draws them easily; software rendering pays for
+/// every one, so by default it draws the logical size and lets the
+/// compositor scale the picture up. Applies to Wayland compositors with the
+/// layer-shell protocol (KDE Plasma, sway, Hyprland, ...). X11 windows, and
+/// GNOME's, always draw every physical pixel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HiDpi {
+    /// `Full` on the GPU, `Logical` with software rendering.
+    #[default]
+    Auto,
+    /// Every physical pixel: sharpest, four times the work at scale 2.
+    Full,
+    /// The desktop's logical pixels, scaled up by the compositor.
+    Logical,
+}
+
+impl HiDpi {
+    /// The config-file spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Full => "full",
+            Self::Logical => "logical",
+        }
+    }
+}
+
+impl fmt::Display for HiDpi {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -1129,6 +1170,19 @@ mod tests {
         assert_eq!(Config::from_toml("").unwrap().render.desktop_fps, 30);
         assert!(Config::from_toml("[analysis]\nfft_size = 1000").is_err());
         assert!(Config::from_toml("[[instance]]\nname='a'\n[[instance]]\nname='a'").is_err());
+    }
+
+    #[test]
+    fn hidpi_spellings() {
+        assert_eq!(Config::from_toml("").unwrap().render.hidpi, HiDpi::Auto);
+        for (text, want) in [("auto", HiDpi::Auto), ("full", HiDpi::Full), ("logical", HiDpi::Logical)] {
+            let cfg = Config::from_toml(&format!("[render]\nhidpi = \"{text}\"")).unwrap();
+            assert_eq!(cfg.render.hidpi, want);
+            assert_eq!(want.to_string(), text);
+        }
+        for bad in ["\"Logical!\"", "2", "\"\"", "\"full\\u0000\""] {
+            assert!(Config::from_toml(&format!("[render]\nhidpi = {bad}")).is_err(), "{bad}");
+        }
     }
 
     #[test]

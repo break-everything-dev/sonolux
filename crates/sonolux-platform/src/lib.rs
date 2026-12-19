@@ -63,7 +63,7 @@ use sonolux_core::config::Mode;
 pub use env::{detect_environment, list_outputs, EnvironmentInfo, SessionType};
 pub use error::PlatformError;
 pub use handler::{AppHandler, SurfaceContext};
-pub use options::{BackendChoice, PlatformOptions, X11GlApi};
+pub use options::{BackendChoice, BufferScale, PlatformOptions, X11GlApi};
 pub use probe::with_probe_context;
 pub use proxy::PlatformProxy;
 pub use spec::{desktop_rect, Rect, SurfaceSpec, DEFAULT_WINDOW_SIZE};

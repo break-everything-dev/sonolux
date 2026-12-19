@@ -29,8 +29,17 @@ use crate::RenderError;
 use sonolux_core::config::BackgroundFit;
 use sonolux_core::preset::Blend;
 
-/// Bloom pyramid depth. Level 0 is half the scene resolution.
+/// Bloom pyramid depth. Level 0 is half the scene resolution, at most
+/// [`BLOOM_BASE_HEIGHT`] tall (see [`bloom_plan`]).
 const BLOOM_LEVELS: usize = 5;
+/// Tallest first bloom level: half of a 1080-line scene. Taller scenes start
+/// the pyramid smaller, so the glow covers the same share of the picture as
+/// at 1080p and costs the same, instead of growing with the pixel count.
+const BLOOM_BASE_HEIGHT: u32 = 540;
+/// [`BLOOM_BASE_HEIGHT`] when drawing on the CPU: a quarter of 1080 lines.
+/// Every bloom texel costs float texture reads, which software rendering
+/// pays for on the CPU; the glow only loses a little of its tightest halo.
+const BLOOM_BASE_HEIGHT_SOFTWARE: u32 = 270;
 /// Brightness where bloom starts (soft knee below it).
 const BLOOM_THRESHOLD: f32 = 0.55;
 const BLOOM_KNEE: f32 = 0.35;
@@ -206,6 +215,7 @@ uniform sampler2D uBg;
 uniform float uBgOpacity; // 0 = no background image
 uniform vec4 uBgXform;    // output uv -> image uv: (uv - 0.5) * xy + 0.5
 uniform float uBgBars;    // 1: outside the image is black (contain, center)
+uniform float uFetch;     // 1: the scene matches the output pixel for pixel
 
 float max3(vec3 c) { return max(c.r, max(c.g, c.b)); }
 
@@ -240,6 +250,9 @@ void main() {
         vec4 g = texture(uScene, uv);
         vec4 b = texture(uScene, uv - d);
         s = vec4(r.r, g.g, b.b, max(g.a, max(r.a, b.a)));
+    } else if (uFetch > 0.5) {
+        // No filtering needed: far cheaper when drawing on the CPU.
+        s = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0);
     } else {
         s = texture(uScene, uv);
     }
@@ -312,6 +325,43 @@ struct Background {
     fit: BackgroundFit,
 }
 
+/// The bloom pyramid for a `scene` of that many pixels: the size of its
+/// first level and how many levels to sum.
+///
+/// With `software` the first level is smaller (see
+/// [`BLOOM_BASE_HEIGHT_SOFTWARE`]) and the pyramid one level shorter when
+/// that halves it, so the glow reaches as far across the picture as on the
+/// GPU and keeps its brightness (the composite divides by the level count).
+pub(crate) fn bloom_plan(scene: (u32, u32), software: bool) -> ((u32, u32), usize) {
+    let full = bloom_base(scene, BLOOM_BASE_HEIGHT);
+    if !software {
+        return (full, BLOOM_LEVELS);
+    }
+    let base = bloom_base(scene, BLOOM_BASE_HEIGHT_SOFTWARE);
+    // Halvings between the two first levels, to the nearest whole one.
+    let ratio = f64::from(full.1) / f64::from(base.1.max(1));
+    let fewer = ratio.max(1.0).log2().round() as usize;
+    (base, BLOOM_LEVELS.saturating_sub(fewer).max(2))
+}
+
+/// Size of the first bloom level for a `scene` of that many pixels.
+///
+/// Half the scene, but no taller than `cap` (same aspect ratio), and never
+/// less than a quarter of the scene: the prefilter's four bilinear taps, one
+/// source texel either side, cover a 4x4-texel footprint, so up to a quarter
+/// it skips no pixel (thin bright lines do not shimmer).
+fn bloom_base(scene: (u32, u32), cap: u32) -> (u32, u32) {
+    let (sw, sh) = (scene.0.max(1), scene.1.max(1));
+    let half = ((sw / 2).max(1), (sh / 2).max(1));
+    if half.1 <= cap {
+        return half;
+    }
+    let h = cap.max(sh.div_ceil(4)).min(half.1);
+    let w = (u64::from(sw) * u64::from(h) + u64::from(sh) / 2) / u64::from(sh);
+    let w = u32::try_from(w).unwrap_or(half.0).clamp(1, half.0);
+    (w, h)
+}
+
 /// Output uv to image uv scale for `fit`, and whether the area outside the
 /// image shows black bars.
 pub(crate) fn fit_transform(fit: BackgroundFit, out: (u32, u32), image: (u32, u32)) -> ([f32; 2], bool) {
@@ -362,6 +412,10 @@ pub(crate) struct Post {
     halo_blur: Program,
     levels: Vec<RenderTarget>,
     levels_for: (u32, u32),
+    /// Levels the pyramid was planned with (the composite divides by it).
+    levels_planned: usize,
+    /// Drawing on the CPU: a cheaper bloom pyramid (see [`bloom_plan`]).
+    software: bool,
     /// Backdrop ping-pong buffers (the blurred coverage ends in the first).
     halo: Vec<RenderTarget>,
     halo_for: (u32, u32),
@@ -420,6 +474,7 @@ impl Post {
                 "uBgOpacity",
                 "uBgXform",
                 "uBgBars",
+                "uFetch",
             ],
         )?;
         let halo_cover = Program::new(gl, "backdrop-cover", COVER_FS, &["uSrc", "uStep"])?;
@@ -445,12 +500,24 @@ impl Post {
             halo_blur,
             levels: Vec::new(),
             levels_for: (0, 0),
+            levels_planned: BLOOM_LEVELS,
+            software: false,
             halo: Vec::new(),
             halo_for: (0, 0),
             mix_target: None,
             background: None,
             frame: 0,
         })
+    }
+
+    /// Whether OpenGL draws on the CPU: if so, bloom uses a smaller pyramid
+    /// (see [`bloom_plan`]). Takes effect at the next frame.
+    pub fn set_software(&mut self, software: bool) {
+        if self.software != software {
+            self.software = software;
+            // Rebuilt at the next composite.
+            self.levels_for = (0, 0);
+        }
     }
 
     /// Upload (or with `None`, drop) the background image. `image` holds
@@ -612,7 +679,7 @@ impl Post {
             gl.use_program(Some(c.program));
             // The pyramid sums every level; normalise so `bloom = 1` is a
             // strong but not blown-out glow.
-            let bloom_scale = if bloom { pv.bloom * 1.6 / BLOOM_LEVELS as f32 } else { 0.0 };
+            let bloom_scale = if bloom { pv.bloom * 1.6 / self.levels_planned as f32 } else { 0.0 };
             gl.uniform_1_f32(c.loc(0), bloom_scale);
             gl.uniform_1_f32(c.loc(1), params.opacity.clamp(0.0, 1.0));
             gl.uniform_1_f32(c.loc(2), if params.transparent { 1.0 } else { 0.0 });
@@ -623,6 +690,8 @@ impl Post {
             gl.uniform_1_f32(c.loc(7), (self.frame % 65_536) as f32);
             gl.uniform_2_f32(c.loc(8), out_size.0 as f32, out_size.1 as f32);
             gl.uniform_1_f32(c.loc(9), if self.halo.is_empty() { 0.0 } else { backdrop });
+            let fetch = scene.size == out_size && pv.chromatic_aberration <= 0.0;
+            gl.uniform_1_f32(c.loc(13), if fetch { 1.0 } else { 0.0 });
             match &self.background {
                 Some(b) => {
                     let (scale, bars) = fit_transform(b.fit, out_size, b.size);
@@ -647,8 +716,8 @@ impl Post {
             return Ok(());
         }
         self.delete_levels(gl);
-        let (mut w, mut h) = ((scene.0 / 2).max(1), (scene.1 / 2).max(1));
-        for i in 0..BLOOM_LEVELS {
+        let ((mut w, mut h), planned) = bloom_plan(scene, self.software);
+        for i in 0..planned {
             if i > 0 && (w < 4 || h < 4) {
                 break;
             }
@@ -656,6 +725,7 @@ impl Post {
             w = (w / 2).max(1);
             h = (h / 2).max(1);
         }
+        self.levels_planned = planned;
         self.levels_for = scene;
         Ok(())
     }
@@ -777,6 +847,58 @@ impl Post {
 #[cfg(test)]
 mod fit_tests {
     use super::*;
+
+    fn bloom_base(scene: (u32, u32)) -> (u32, u32) {
+        bloom_plan(scene, false).0
+    }
+
+    #[test]
+    fn bloom_base_is_half_up_to_1080_lines() {
+        assert_eq!(bloom_base((1920, 1080)), (960, 540));
+        assert_eq!(bloom_base((960, 540)), (480, 270));
+        assert_eq!(bloom_base((1440, 900)), (720, 450));
+        assert_eq!(bloom_base((1, 1)), (1, 1));
+        assert_eq!(bloom_base((0, 0)), (1, 1));
+        assert_eq!(bloom_plan((1920, 1080), false).1, BLOOM_LEVELS);
+    }
+
+    #[test]
+    fn software_bloom_starts_smaller_and_reaches_as_far() {
+        // A quarter of 1080 lines, one level fewer: the last level is the
+        // same size as on the GPU, so the glow reaches as far.
+        assert_eq!(bloom_plan((1920, 1080), true), ((480, 270), 4));
+        assert_eq!(bloom_plan((1440, 900), true), ((432, 270), 4));
+        assert_eq!(bloom_plan((1920, 1080), false), ((960, 540), 5));
+        // Small scenes: nothing to save.
+        assert_eq!(bloom_plan((960, 540), true), ((480, 270), 5));
+        assert_eq!(bloom_plan((384, 216), true), ((192, 108), 5));
+        // Very tall scenes are already capped at a quarter.
+        assert_eq!(bloom_plan((2880, 1800), true), ((720, 450), 5));
+        for scene in [(0, 0), (1, 1), (u32::MAX, u32::MAX), (1, u32::MAX), (u32::MAX, 1), (5000, 4000)] {
+            let ((w, h), n) = bloom_plan(scene, true);
+            assert!(w >= 1 && h >= 1 && (2..=BLOOM_LEVELS).contains(&n), "{scene:?}");
+        }
+    }
+
+    #[test]
+    fn bloom_base_caps_taller_scenes_at_a_quarter_at_most() {
+        // The same 540 lines as 1080p, same aspect ratio.
+        assert_eq!(bloom_base((2560, 1440)), (960, 540));
+        assert_eq!(bloom_base((3840, 2160)), (960, 540));
+        assert_eq!(bloom_base((2880, 1800)), (864, 540));
+        assert_eq!(bloom_base((2880, 1736)), (896, 540));
+        // Never below a quarter, where the prefilter would skip pixels.
+        assert_eq!(bloom_base((7680, 4320)), (1920, 1080));
+        assert_eq!(bloom_base((100, 4000)), (25, 1000));
+        for scene in
+            [(1, 100_000), (100_000, 1), (u32::MAX, u32::MAX), (u32::MAX, 3), (3, u32::MAX), (4097, 2161)]
+        {
+            let (w, h) = bloom_base(scene);
+            assert!(w >= 1 && h >= 1, "{scene:?}");
+            assert!(w <= (scene.0 / 2).max(1) && h <= (scene.1 / 2).max(1), "{scene:?} -> {w}x{h}");
+            assert!(u64::from(h) * 4 >= u64::from(scene.1), "{scene:?} -> {w}x{h}");
+        }
+    }
 
     #[test]
     fn fits_map_the_output_onto_the_image() {

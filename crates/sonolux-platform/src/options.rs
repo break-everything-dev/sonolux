@@ -4,7 +4,7 @@ use std::fmt;
 use std::str::FromStr;
 use std::time::Duration;
 
-use sonolux_core::config::RenderConfig;
+use sonolux_core::config::{HiDpi, RenderConfig};
 
 /// Which windowing backend to use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -62,6 +62,37 @@ pub enum X11GlApi {
     Glx,
 }
 
+/// How many pixels a Wayland surface's buffer has on a high-DPI output.
+///
+/// Only the native Wayland backend (layer-shell compositors) can choose: X11
+/// windows and winit's Wayland windows always draw every physical pixel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BufferScale {
+    /// Every physical pixel: the buffer has the output's integer scale.
+    #[default]
+    Full,
+    /// The logical size, buffer scale 1: the compositor scales it up.
+    Logical,
+    /// [`BufferScale::Logical`] if OpenGL turns out to draw on the CPU,
+    /// otherwise [`BufferScale::Full`]. Decided once, from `GL_RENDERER` of
+    /// the first OpenGL context.
+    LogicalIfSoftware,
+}
+
+impl BufferScale {
+    /// The buffer scale for an output of integer `scale`, given whether the
+    /// renderer draws on the CPU (`None` before the first context exists).
+    pub fn pick(self, scale: i32, software: Option<bool>) -> i32 {
+        let scale = scale.max(1);
+        match self {
+            Self::Full => scale,
+            Self::Logical => 1,
+            Self::LogicalIfSoftware if software == Some(true) => 1,
+            Self::LogicalIfSoftware => scale,
+        }
+    }
+}
+
 /// Options for [`crate::run`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlatformOptions {
@@ -94,6 +125,8 @@ pub struct PlatformOptions {
     pub watch_fullscreen_apps: bool,
     /// X11 only: OpenGL platform API.
     pub x11_gl: X11GlApi,
+    /// Native Wayland only: buffer size on high-DPI outputs.
+    pub buffer_scale: BufferScale,
 }
 
 impl Default for PlatformOptions {
@@ -111,6 +144,7 @@ impl Default for PlatformOptions {
             double_click_time: Duration::from_millis(400),
             watch_fullscreen_apps: true,
             x11_gl: X11GlApi::Auto,
+            buffer_scale: BufferScale::Full,
         }
     }
 }
@@ -124,6 +158,11 @@ impl PlatformOptions {
             vsync: render.vsync,
             idle_poll_hz: render.idle_poll_hz,
             watch_fullscreen_apps: render.pause_on_fullscreen_app,
+            buffer_scale: match render.hidpi {
+                HiDpi::Auto => BufferScale::LogicalIfSoftware,
+                HiDpi::Full => BufferScale::Full,
+                HiDpi::Logical => BufferScale::Logical,
+            },
             ..Self::default()
         }
     }
@@ -150,6 +189,31 @@ impl PlatformOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn buffer_scale_follows_hidpi_and_renderer() {
+        let opts =
+            |hidpi| PlatformOptions::from_render_config(&RenderConfig { hidpi, ..RenderConfig::default() });
+        assert_eq!(opts(HiDpi::Auto).buffer_scale, BufferScale::LogicalIfSoftware);
+        assert_eq!(opts(HiDpi::Full).buffer_scale, BufferScale::Full);
+        assert_eq!(opts(HiDpi::Logical).buffer_scale, BufferScale::Logical);
+
+        let auto = BufferScale::LogicalIfSoftware;
+        assert_eq!(auto.pick(2, None), 2, "full until the renderer is known");
+        assert_eq!(auto.pick(2, Some(false)), 2);
+        assert_eq!(auto.pick(2, Some(true)), 1);
+        assert_eq!(auto.pick(3, Some(true)), 1);
+        assert_eq!(BufferScale::Full.pick(2, Some(true)), 2);
+        assert_eq!(BufferScale::Logical.pick(2, Some(false)), 1);
+        // Hostile scales from the compositor never give a zero or negative scale.
+        for scale in [0, -1, i32::MIN] {
+            for b in [BufferScale::Full, BufferScale::Logical, auto] {
+                assert_eq!(b.pick(scale, Some(true)), 1);
+                assert_eq!(b.pick(scale, None), 1);
+            }
+        }
+        assert_eq!(BufferScale::Full.pick(i32::MAX, None), i32::MAX);
+    }
 
     #[test]
     fn backend_parses() {

@@ -26,10 +26,13 @@ pub fn not_running_message(path: &Path) -> String {
     } else {
         format!("no socket at {}", path.display())
     };
-    format!(
-        "the Sonolux daemon is not running ({what}).\n\
-         Start it with `sonolux daemon` or `sonolux service enable`."
-    )
+    match super::login::not_running_hint() {
+        Some(hint) => format!("the Sonolux daemon is not running ({what}).\n{hint}"),
+        None => format!(
+            "the Sonolux daemon is not running ({what}).\n\
+             Start it with `sonolux daemon` or `sonolux service enable`."
+        ),
+    }
 }
 
 /// Connect to the daemon, turning "not running" into a friendly exit error.

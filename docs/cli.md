@@ -234,7 +234,10 @@ $ sonolux daemon                   # in this terminal
 $ sonolux daemon --detach          # return immediately, keep running
 $ sonolux daemon --headless        # no windows at all, for tests and CI
 $ sonolux daemon --no-instances    # without the visualizers of the config file
+$ sonolux daemon --wait-for-display  # no display yet? wait for the session's (the systemd service does)
 ```
+
+`--wait-for-display` is for the systemd service: with no `WAYLAND_DISPLAY` or `DISPLAY`, the daemon waits until the desktop session tells the systemd user manager its display, then starts with it. See {doc}`background`.
 
 Only one daemon runs per user (a second one exits with code 4). It keeps running even with no visible instance, so `sonolux fullscreen` and `sonolux start` work at any time. Normally you do not start it by hand; see {doc}`background`.
 

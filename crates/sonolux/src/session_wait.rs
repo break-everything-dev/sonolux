@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn a_display_is_known_only_with_a_non_empty_variable() {
-        assert!(has_display(lookup(&[("WAYLAND_DISPLAY", "wayland-1")])));
+        assert!(has_display(lookup(&[("WAYLAND_DISPLAY", "wayland-9")])));
         assert!(has_display(lookup(&[("DISPLAY", ":0")])));
         assert!(!has_display(lookup(&[("WAYLAND_DISPLAY", ""), ("DISPLAY", "")])));
         assert!(!has_display(lookup(&[("XDG_SESSION_TYPE", "wayland")])));
@@ -250,7 +250,7 @@ mod tests {
     #[test]
     fn the_manager_environment_is_parsed_defensively() {
         let entries: Vec<String> = [
-            "WAYLAND_DISPLAY=wayland-1",
+            "WAYLAND_DISPLAY=wayland-9",
             "EMPTY=",
             "WITH_EQUALS=a=b",
             "no_equals_sign",
@@ -283,7 +283,7 @@ mod tests {
         let manager: Vec<(String, String)> = [
             ("PATH", "/usr/bin"),
             ("SONOLUX_LOG", "info"),
-            ("WAYLAND_DISPLAY", "wayland-1"),
+            ("WAYLAND_DISPLAY", "wayland-9"),
             ("XDG_CURRENT_DESKTOP", "KDE"),
             ("XDG_SESSION_TYPE", "wayland"),
         ]
@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(
             added,
             vec![
-                ("WAYLAND_DISPLAY".into(), "wayland-1".into()),
+                ("WAYLAND_DISPLAY".into(), "wayland-9".into()),
                 ("XDG_CURRENT_DESKTOP".into(), "KDE".into()),
                 ("XDG_SESSION_TYPE".into(), "wayland".into()),
             ]

@@ -20,7 +20,13 @@ $ journalctl --user -u sonolux     # its log, if something went wrong
 $ systemctl --user restart sonolux # restart (for example after an update)
 ```
 
-The service is called `sonolux.service`, runs `sonolux daemon`, is tied to your graphical session (so it stops when you log out), and runs at a slightly lowered priority (`Nice=5`) so it never makes the desktop feel slower. It is restarted if it crashes, but not when you stop it on purpose, and not when another daemon is already running.
+The service is called `sonolux.service`, runs `sonolux daemon --wait-for-display`, is tied to your graphical session (so it stops when you log out), and runs at a slightly lowered priority (`Nice=5`) so it never makes the desktop feel slower. It is restarted if it crashes, but not when you stop it on purpose, and not when another daemon is already running.
+
+### How it starts at login
+
+systemd starts the service when your session reaches `graphical-session.target`. By then your desktop should have told systemd which display it runs on (`WAYLAND_DISPLAY` or `DISPLAY`), but the target can come first: another user service that wants it and starts at login, before the compositor, is enough. So when the service starts without a display, Sonolux waits for one instead of giving up. It asks systemd again each time a job finishes, which happens many times while a desktop starts up, and starts as soon as the display is known, as if systemd had started it then. Meanwhile it uses no CPU, and `systemctl --user status sonolux` says what it is waiting for.
+
+Services from Sonolux before this change were simply skipped in that case, for the whole session. Updating Sonolux with `tools/install.sh` also updates the service you enabled; otherwise, after an update, run `sonolux service install` once. `sonolux doctor` tells you when the service is from an older Sonolux.
 
 ### No systemd? Use autostart
 
@@ -32,7 +38,7 @@ $ sonolux service enable --autostart
 
 ### Is it seeing my screen?
 
-The daemon needs to know which display to draw on. Most desktops export `WAYLAND_DISPLAY` / `DISPLAY` to systemd at login, and `sonolux service enable` warns if they are missing. If it does, run this once and then restart the service:
+The daemon needs to know which display to draw on. Most desktops export `WAYLAND_DISPLAY` / `DISPLAY` to systemd at login, and `sonolux service enable` warns if they are missing (the service then waits for them; see above). If your desktop never tells systemd, run this once in your session:
 
 ```console
 $ systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE

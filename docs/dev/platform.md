@@ -342,6 +342,7 @@ crates/sonolux-platform/scripts/verify-gnome.sh            # Mutter headless + X
 crates/sonolux-platform/scripts/verify-kwin-wayland.sh     # protocol level: layer surface, decorations, modes
 crates/sonolux-platform/scripts/verify-kwin-input.sh       # real clicks, full screen, Show Desktop: KWin nested in Xvfb + xdotool (needs cargo build -p sonolux too)
 tools/verify-layers.sh                                      # sway, real binary: on top, click-through, live switching (20 checks)
+tools/verify-login-wait.sh                                  # daemon --wait-for-display: a login where the session target comes before the display (Wayland and X11; private D-Bus bus, examples/fake_systemd.rs for the user manager)
 ```
 
 Each script starts its own servers on a random display / private

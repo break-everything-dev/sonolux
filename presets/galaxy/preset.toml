@@ -1,11 +1,11 @@
 id = "galaxy"
 name = "Galaxy"
-description = "A tilted spiral galaxy of tens of thousands of stars: blue arms around a warm core; the arms wind with the music and the core flares on the beat."
+description = "A tilted spiral galaxy of tens of thousands of stars: the kick flares the core and sends a shock ring through the disk, the snare lights the arms, hi-hats glitter through the stars, and the spectrum lights the disk from bass at the core to treble at the rim."
 category = "modern"
 tags = ["space", "particles", "calm", "fullscreen"]
 transparent = false
 cost = "medium"
-thumbnail_time = 38.5
+thumbnail_time = 45.3
 
 [defaults]
 palette = "starlight"
@@ -50,10 +50,10 @@ default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "How strongly the core glows with the bass and flares on beats"
+description = "How strongly the core flares and the galaxy punches on each kick"
 
-# Beat tracker: r = seconds since the last beat, g = previous uBeat,
-# b = strength of the last beat.
+# Kick tracker: r = seconds since the last kick, g = previous uKick,
+# b = strength of the last kick.
 [[buffer]]
 id = "state"
 size = [1, 1]

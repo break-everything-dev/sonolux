@@ -283,7 +283,7 @@ burst = 1.0
 
 <img class="sx-thumb" src="../_static/thumbs/fractal-bloom.jpg" width="384" height="216" alt="Thumbnail of the Fractal Bloom visualization">
 
-A morphing Julia set that opens like a flower: the music steers its parameter along the Mandelbrot cardioid and beats make the petals burst.
+A slowly morphing Julia set that opens like a flower: each kick punches it outwards, each snare flashes its filaments, hi-hats sparkle along its edges, and the colour rings glow with the spectrum (bass outside, treble close in).
 
 - **Id:** `fractal-bloom`
 - **Category:** Modern
@@ -296,7 +296,7 @@ A morphing Julia set that opens like a flower: the music steers its parameter al
 |---|---|---|---|---|
 | `speed` | float | `1` | 0.2–3 | **Speed.** How fast the fractal morphs and turns |
 | `detail` | int | `96` | 32–256 | **Detail.** Iteration limit: higher shows finer filaments but costs more |
-| `burst` | float | `1` | 0–2 | **Beat burst.** How far beats push the set open into glittering dust |
+| `burst` | float | `1` | 0–2 | **Kick punch.** How hard each kick punches the set outwards |
 | `bands` | float | `1` | 0.3–3 | **Colour bands.** Density of the colour rings around the set |
 
 Change them live with `sonolux param <name> <value>`, or set defaults in your config:
@@ -314,7 +314,7 @@ bands = 1.0
 
 <img class="sx-thumb" src="../_static/thumbs/galaxy.jpg" width="384" height="216" alt="Thumbnail of the Galaxy visualization">
 
-A tilted spiral galaxy of tens of thousands of stars: blue arms around a warm core; the arms wind with the music and the core flares on the beat.
+A tilted spiral galaxy of tens of thousands of stars: the kick flares the core and sends a shock ring through the disk, the snare lights the arms, hi-hats glitter through the stars, and the spectrum lights the disk from bass at the core to treble at the rim.
 
 - **Id:** `galaxy`
 - **Category:** Modern
@@ -328,7 +328,7 @@ A tilted spiral galaxy of tens of thousands of stars: blue arms around a warm co
 | `stars` | int | `30000` | 5000–120000 | **Stars.** Number of stars |
 | `speed` | float | `1` | 0.2–3 | **Speed.** How fast the galaxy turns |
 | `tilt` | float | `62` | 0–80 | **Tilt.** Viewing angle in degrees (0 = face-on) |
-| `core` | float | `1` | 0–2 | **Core flare.** How strongly the core glows with the bass and flares on beats |
+| `core` | float | `1` | 0–2 | **Core flare.** How strongly the core flares and the galaxy punches on each kick |
 
 Change them live with `sonolux param <name> <value>`, or set defaults in your config:
 
@@ -688,7 +688,7 @@ width = 0.7
 
 <img class="sx-thumb" src="../_static/thumbs/ripples.jpg" width="384" height="216" alt="Thumbnail of the Ripples visualization">
 
-A moonlit pool: beats drop stones (placed by pitch), treble patters like rain, and the music's energy stirs a breeze; caustics dance on the floor below.
+A moonlit pool: each kick drops a stone on the left, each snare splashes a ring in the middle, hi-hats patter like rain on the right, and the snare flashes the caustics on the floor below.
 
 - **Id:** `ripples`
 - **Category:** Modern
@@ -699,9 +699,9 @@ A moonlit pool: beats drop stones (placed by pitch), treble patters like rain, a
 
 | Parameter | Type | Default | Range | What it does |
 |---|---|---|---|---|
-| `drops` | float | `1` | 0–2 | **Drops.** Size of the drops that fall on the beat |
-| `rain` | float | `1` | 0–2 | **Rain.** How much the treble patters on the surface |
-| `wind` | float | `1` | 0–2 | **Wind.** How much the music's energy ruffles the water |
+| `drops` | float | `1` | 0–2 | **Drops.** Size of the stones the kick drops and the rings the snare splashes |
+| `rain` | float | `1` | 0–2 | **Rain.** How many raindrops each hi-hat sends |
+| `wind` | float | `1` | 0–2 | **Wind.** How much a breeze ruffles the water while music plays |
 | `moon` | float | `1` | 0–1.5 | **Moon.** Brightness of the moon's reflection |
 | `follow` | float | `0.6` | 0–1 | **Follow the sound.** Stones and raindrops fall nearer the speaker the sound comes from (0 = by pitch only) |
 

@@ -3,7 +3,8 @@
 // refracted by the slopes and lit by caustics (light focused where the
 // surface curves), and on it the reflection of the sky with a moon whose
 // image breaks into glittering pieces as the ripples pass. Mids shift the
-// light's colour; energy brightens the caustics.
+// light's colour; energy brightens the caustics and each snare flashes them;
+// hi-hats make the glints on the rings sparkle.
 #include "ripples.glsl"
 
 // Cubic B-spline sample from 4 bilinear taps.
@@ -55,7 +56,7 @@ void main() {
     focus *= focus;
     // Caustic light from the palette's top 20 %, shifted by the mids.
     vec3 light = palette(clamp(0.8 + 0.2 * uMid, 0.0, 1.0));
-    float level = mix(0.25, 0.55 + 0.45 * uEnergy, alive);
+    float level = mix(0.25, 0.55 + 0.45 * uEnergy, alive) * (1.0 + 1.4 * uSnare);
     vec3 col = floorCol * (0.5 + 0.6 * focus * level) + light * max(focus - 1.0, 0.0) * 0.35 * level;
 
     // Sky reflection: brighter towards the moon, broken by the slopes.
@@ -78,7 +79,7 @@ void main() {
     vec3 toMoon = normalize(vec3(moon - p, 1.2));
     vec3 hv = normalize(toMoon + vec3(0.0, 0.0, 1.0));
     float glint = pow(max(dot(n, hv), 0.0), 160.0) * smoothstep(0.03, 0.08, length(slope));
-    col += mix(palette(0.95), vec3(1.0), 0.3) * glint * (0.6 + 0.8 * uTreble) * mix(1.0, 0.4, uSilence) * p_moon;
+    col += mix(palette(0.95), vec3(1.0), 0.3) * glint * (0.6 + 1.2 * uHat) * mix(1.0, 0.4, uSilence) * p_moon;
 
     fragColor = vec4(col, 1.0);
 }

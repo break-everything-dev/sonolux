@@ -1,6 +1,6 @@
 id = "fractal-bloom"
 name = "Fractal Bloom"
-description = "A morphing Julia set that opens like a flower: the music steers its parameter along the Mandelbrot cardioid and beats make the petals burst."
+description = "A slowly morphing Julia set that opens like a flower: each kick punches it outwards, each snare flashes its filaments, hi-hats sparkle along its edges, and the colour rings glow with the spectrum (bass outside, treble close in)."
 category = "modern"
 tags = ["fractal", "psychedelic", "fullscreen"]
 transparent = false
@@ -33,13 +33,13 @@ description = "Iteration limit: higher shows finer filaments but costs more"
 
 [[param]]
 id = "burst"
-label = "Beat burst"
+label = "Kick punch"
 kind = "float"
 default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "How far beats push the set open into glittering dust"
+description = "How hard each kick punches the set outwards"
 
 [[param]]
 id = "bands"

@@ -55,12 +55,20 @@ void main() {
     // Inner disk is dense; keep it from saturating into a flat white blob.
     b *= mix(0.55, 1.0, smoothstep(0.0, 0.35, a));
 
-    // Treble: bright stars twinkle (smooth, per-star rates).
-    float tw = sin(uTime * (3.0 + 7.0 * h5) + h2 * 40.0);
-    b *= 1.0 + uTreble * 0.9 * smoothstep(0.15, 0.6, b) * max(tw, -0.6);
+    // The spectrum lights the disk by radius: a note shows as a bright band
+    // of orbits, bass near the core and treble at the rim.
+    float level = bulge ? 0.5 : spectrum(galSpectrumX(a));
+    b *= 0.5 + 1.1 * level;
 
-    float alive = mix(1.0, 0.55, uSilence) * (1.0 + 1.2 * galRing(a));
-    b *= alive * 1.5 * (0.6 + 0.8 * uEnergy + 0.3 * easeOutCubic(uBeat) * arm);
+    // Snare: the arms (young stars) flash.
+    b *= 1.0 + 1.3 * uSnare * arm;
+
+    // Hi-hats: a different few stars glitter on every hit.
+    float pick = hash12(vec2(float(id), floor(uTime * 24.0)));
+    b += step(0.97, pick) * uHat * (0.35 + 0.9 * h4);
+
+    float alive = mix(1.0, 0.55, uSilence) * (1.0 + 2.2 * galRing(a));
+    b *= alive * 1.5 * (0.6 + 0.6 * uEnergy);
 
     // Colour: warm old stars in the bulge, palette mid-tones in the arms.
     float t;
@@ -75,7 +83,7 @@ void main() {
 
     float px = galPx();
     float sigma = (0.5 + 0.55 * sqrt(b)) * px;
-    float spike = smoothstep(0.55, 1.2, b) * (0.35 + 0.9 * uTreble);
+    float spike = smoothstep(0.55, 1.2, b) * (0.35 + 0.9 * uHat);
     float size = spike > 0.0 ? 16.0 * px : 2.0 * ceil(sigma * 2.4) + 1.0;
     size = max(size, 2.0);
     // Closer stars are a touch larger (perspective).

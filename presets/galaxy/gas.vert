@@ -34,7 +34,7 @@ void main() {
     if (kind == 0) {
         float t = 0.4 + 0.12 * h3 + 0.1 * uMid;
         float glow = arm * arm * (0.05 + 0.12 * pow(h4, 2.0)) * inner;
-        glow *= mix(1.0, 0.6, uSilence) * (0.75 + 0.6 * uLowMid) * (1.0 + 1.5 * galRing(a));
+        glow *= mix(1.0, 0.6, uSilence) * (0.75 + 0.6 * uLowMid) * (1.0 + 2.0 * galRing(a)) * (1.0 + 1.5 * uSnare);
         v = vec4(palette(clamp(t, 0.0, 1.0)) * glow, 0.0);
         size = (0.012 + 0.022 * h4) * px;
     } else if (kind == 1) {

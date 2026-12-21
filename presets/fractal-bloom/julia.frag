@@ -6,6 +6,11 @@
 // filling open areas. Where the hue changes faster than a pixel it fades to
 // a local average, so filaments never shimmer. Interior: dark, with faint
 // orbit-trap rings.
+//
+// The drums act here, unsmoothed, so they land on the hit: the kick zooms
+// the set outwards and lights its outer rings, the snare flashes the filaments
+// and the halo, hi-hats sparkle along the edges. The halo's rings glow with
+// the spectrum: bass in the far rings, treble close to the set.
 
 vec2 cmul(vec2 a, vec2 b) {
     return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
@@ -15,9 +20,10 @@ void main() {
     vec4 st = texelFetch(seed, ivec2(0, 0), 0);
     float a = st.r * TAU;
     vec2 e1 = vec2(cos(a), sin(a));
+    float punch = p_burst * uKick;
     vec2 c = st.g * (0.5 * e1 - 0.25 * cmul(e1, e1));
 
-    float scale = 1.5 / st.b;
+    float scale = 1.5 / (st.b * (1.0 + 0.16 * punch));
     vec2 z = rot(st.a) * centered() * scale;
     float ps = 2.0 / uResolution.y * scale;      // pixel size in the complex plane
 
@@ -75,7 +81,12 @@ void main() {
     float near = exp(-dist / (0.006 * view));
     float far = exp(-dist / (0.07 * view));
     vec3 haloCol = palette(clamp(0.3 + 0.25 * (0.5 + 0.5 * sin(drift * TAU * 0.7 + 1.0)), 0.0, 1.0));
-    vec3 ext = palette(0.0) * 0.5 + (hue * near * 0.65 + haloCol * far * 0.22) * (0.75 + 0.5 * uEnergy);
+    // The rings around the set follow the spectrum: far out the bass, close
+    // in the treble, so a note lights its own ring.
+    float level = spectrum(mix(0.06, 0.85, u));
+    float bands = 0.6 + 1.8 * level * level;
+    vec3 ext = palette(0.0) * 0.5
+             + (hue * near * 0.65 + haloCol * far * 0.35 * (1.0 + 2.0 * punch)) * bands * (1.0 + 2.5 * uSnare);
 
     // Edge light from the distance estimate (pixel-relative, so it is a
     // crisp line at any zoom), brighter with treble, warmer with the bass.
@@ -84,7 +95,10 @@ void main() {
     float dust = 1.0 - 0.4 * smoothstep(1.025, 1.06, st.g);
     float edge = exp(-dist / (ps * (1.6 + 1.2 * uTreble))) * dust;
     vec3 edgeCol = mix(palette(0.85), vec3(1.0), 0.3);
-    ext += edgeCol * edge * (0.35 + 0.5 * uTreble + 0.25 * uBass);
+    ext += edgeCol * edge * (0.35 + 0.3 * uTreble + 0.25 * uBass + 1.8 * uSnare);
+    // Hi-hats: a few edge pixels glint, a different few on each hit.
+    float glint = step(0.93, hash12(floor(gl_FragCoord.xy * 0.5) + floor(uTime * 24.0) * 7.31));
+    ext += vec3(1.0) * glint * smoothstep(0.1, 0.6, edge) * uHat * 1.6;
 
     // Interior: dark (palette start) with faint orbit-trap rings that pulse
     // gently with the energy.
@@ -95,7 +109,7 @@ void main() {
     // Coverage of the set within this pixel (distance estimate, ~1px ramp).
     float cover = escaped ? 1.0 - smoothstep(0.0, ps * 1.2, dist) : 1.0;
     // Pixels of the set's edge take the edge light instead of flat interior.
-    vec3 setCol = escaped ? edgeCol * (0.5 + 0.4 * uTreble) * dust : inner;
+    vec3 setCol = escaped ? edgeCol * (0.5 + 0.3 * uTreble + 0.8 * uSnare) * dust : inner;
     vec3 col = mix(ext, setCol, cover);
 
     col *= alive;

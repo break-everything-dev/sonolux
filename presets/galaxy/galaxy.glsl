@@ -5,13 +5,23 @@
 // one inside it, so orbits crowd together along two spiral arms. Stars flow
 // through the arms while the arm pattern itself turns slowly: no simulation,
 // every position is a closed-form function of music time.
+//
+// What the music does, so that it can be seen: the kick punches the core and
+// sends a shock ring out through the disk, the snare flashes the arms, the
+// hi-hats glitter through the stars, and the spectrum lights the disk by
+// radius (bass near the core, treble at the rim). The turning is kept slow,
+// so these stand out.
 
 const float GAL_TWIST = 2.5;   // radians the ellipses turn from core to rim
 const float GAL_CAM_DIST = 3.4;
 
+// How far music time turns the galaxy: slower than before, so the drums
+// and the spectrum, not the swirl, carry the music.
+const float GAL_SPIN = 0.6;
+
 // Turning angle of the whole arm pattern (clockwise, so the arms trail).
 float galPattern() {
-    return -0.045 * p_speed * uMusicTime + uSeed * TAU;
+    return -0.045 * GAL_SPIN * p_speed * uMusicTime + uSeed * TAU;
 }
 
 // Minor/major axis ratio of the orbit with semi-major axis a.
@@ -28,7 +38,7 @@ vec2 galEllipse(float a, float phi) {
 // Orbital phase: a flat rotation curve with a solid-body core.
 float galPhase(float a, float phi0) {
     float omega = 0.15 / max(a, 0.14);
-    return phi0 - omega * p_speed * uMusicTime;
+    return phi0 - omega * GAL_SPIN * p_speed * uMusicTime;
 }
 
 // How tightly neighbouring orbits crowd at this point (about 1 between the
@@ -48,14 +58,21 @@ float galTilt() {
     return radians(clamp(p_tilt, 0.0, 85.0)) + 0.035 * sin(uTime * 0.043);
 }
 
+// The whole galaxy punches outwards on each kick, at once.
 float galZoom() {
-    return 2.45 * (1.0 + 0.035 * uBass);
+    return 2.45 * (1.0 + 0.02 * uBass + 0.05 * p_core * uKick);
 }
 
-// Core flare: eased swell after each beat (~0.4 s), scaled by its strength.
+// Core flare: at full strength on the kick itself, fading in ~0.2 s.
 float galFlare() {
     vec4 st = texelFetch(state, ivec2(0, 0), 0);
-    return st.b * smoothstep(0.0, 0.12, st.r) * exp(-st.r / 0.4);
+    return st.b * exp(-st.r / 0.16);
+}
+
+// Where orbit radius a sits on the spectrum: bass near the core, treble at
+// the rim (spectrum position, 0..1 on the log axis).
+float galSpectrumX(float a) {
+    return mix(0.1, 0.82, clamp((a - 0.05) / 1.0, 0.0, 1.0));
 }
 
 // Galaxy space -> (screen x, screen y, depth). Screen units: y in -1..1.
@@ -103,13 +120,14 @@ float galPx() {
     return uResolution.y / 540.0;
 }
 
-// Density-wave pulse: each beat sends a soft ring of light out through the
-// disk. `r` is the orbit radius; reads the beat tracker buffer.
+// Shock ring: each kick sends a bright ring out from the core through the
+// disk in about half a second. `r` is the orbit radius; reads the kick
+// tracker buffer.
 float galRing(float r) {
     vec4 st = texelFetch(state, ivec2(0, 0), 0);
     float t = st.r;
-    float R = 0.1 + 1.1 * t;
-    float w = 0.05 + 0.08 * t;
+    float R = 0.05 + 2.1 * t;
+    float w = 0.03 + 0.07 * t;
     float x = (r - R) / w;
-    return st.b * exp(-x * x) * exp(-2.4 * t) * smoothstep(0.0, 0.04, t) * smoothstep(0.03, 0.15, r);
+    return st.b * exp(-x * x) * exp(-3.5 * t) * smoothstep(0.02, 0.1, r);
 }

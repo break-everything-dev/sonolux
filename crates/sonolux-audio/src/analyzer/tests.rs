@@ -434,3 +434,171 @@ fn low_latency_window_shape() {
         assert!(w.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)), "{n} {fall}: {w:?}");
     }
 }
+
+/// Rising edges of the kick, snare and hi-hat pulses (seconds), from
+/// interleaved stereo fed at 100 updates a second.
+fn drum_hits(stereo: &[f32]) -> [Vec<f32>; 3] {
+    let per = RATE as usize / 100;
+    let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+    let mut found: [Vec<f32>; 3] = Default::default();
+    let mut prev = [0.0f32; 3];
+    for (n, chunk) in stereo.chunks_exact(per * 2).enumerate() {
+        a.push_interleaved(chunk, 2);
+        let f = a.update(0.01).features;
+        let now = [f.kick, f.snare, f.hat];
+        for k in 0..3 {
+            if now[k] > prev[k] + 0.2 {
+                found[k].push((n + 1) as f32 * 0.01);
+            }
+        }
+        prev = now;
+    }
+    found
+}
+
+/// Share of `truth` found in `got`, and share of `got` that is in `truth`
+/// or `also` (from 10 ms before to 50 ms after), counting from `from` s.
+fn recall_precision(got: &[f32], truth: &[f32], also: &[f32], from: f32) -> (f32, f32) {
+    let near = |g: f32, t: f32| g - t >= -0.01 && g - t <= 0.05;
+    let truth: Vec<f32> = truth.iter().copied().filter(|&t| t >= from).collect();
+    let got: Vec<f32> = got.iter().copied().filter(|&t| t >= from).collect();
+    let recalled = truth.iter().filter(|&&t| got.iter().any(|&g| near(g, t))).count();
+    let real = got.iter().filter(|&&g| truth.iter().chain(also).any(|&t| near(g, t))).count();
+    (recalled as f32 / truth.len().max(1) as f32, real as f32 / got.len().max(1) as f32)
+}
+
+/// Deterministic white noise, roughly unit variance.
+fn white(i: usize, salt: u32) -> f32 {
+    let mut h = (i as u32).wrapping_mul(0x9e37_79b9) ^ salt;
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7feb_352d);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846c_a68b);
+    h ^= h >> 16;
+    ((h >> 8) as f32 / (1u32 << 24) as f32 - 0.5) * 3.46
+}
+
+/// High-passed noise: the noise minus a one-pole low-pass at `cutoff` Hz.
+fn high_passed_noise(len: usize, cutoff: f32, salt: u32) -> Vec<f32> {
+    let a = (-TAU * cutoff / RATE as f32).exp();
+    let mut lp = 0.0;
+    (0..len)
+        .map(|i| {
+            let x = white(i, salt);
+            lp = (1.0 - a) * x + a * lp;
+            x - lp
+        })
+        .collect()
+}
+
+/// A drum loop like `tools/gen_test_song.py`'s groove: 120 BPM, a kick with
+/// a click on every beat, a snare (noise and a 185 Hz tone) on beats 2 and
+/// 4, closed hi-hats on the eighths, a bass note on each off-beat and a
+/// quiet chord, all at known times, are told apart.
+#[test]
+fn drums_are_told_apart_in_a_drum_loop() {
+    let secs = 12.0f32;
+    let len = (secs * RATE as f32) as usize;
+    let mut mono = vec![0.0f32; len];
+    let mut add = |start: f32, sig: &[f32], gain: f32| {
+        let i0 = (start * RATE as f32) as usize;
+        for (k, &v) in sig.iter().enumerate() {
+            if let Some(m) = mono.get_mut(i0 + k) {
+                *m += gain * v;
+            }
+        }
+    };
+    let t_of = |k: usize| k as f32 / RATE as f32;
+    let kick: Vec<f32> = {
+        let click = high_passed_noise(RATE as usize * 45 / 100, 20.0, 1);
+        let mut phase = 0.0f32;
+        (0..RATE as usize * 45 / 100)
+            .map(|k| {
+                let t = t_of(k);
+                phase += TAU * (45.0 + 95.0 * (-t * 28.0).exp()) / RATE as f32;
+                phase.sin() * (-t * 9.0).exp() + click[k] * (-t * 300.0).exp() * 0.3
+            })
+            .collect()
+    };
+    let snare: Vec<f32> = high_passed_noise(RATE as usize * 3 / 10, 1500.0, 2)
+        .iter()
+        .enumerate()
+        .map(|(k, &n)| {
+            let t = t_of(k);
+            (n * 0.7 + (TAU * 185.0 * t).sin() * (-t * 30.0).exp() * 0.6) * (-t * 16.0).exp()
+        })
+        .collect();
+    let hat: Vec<f32> = high_passed_noise(RATE as usize * 6 / 100, 7000.0, 3)
+        .iter()
+        .enumerate()
+        .map(|(k, &n)| n * (-t_of(k) * 70.0).exp())
+        .collect();
+    let bass: Vec<f32> = (0..RATE as usize / 4)
+        .map(|k| {
+            let t = t_of(k);
+            (TAU * 55.0 * t).sin() * (t / 0.005).min(1.0) * (-t * 5.0).exp()
+        })
+        .collect();
+    let beats: Vec<f32> = (0..24).map(|k| k as f32 * 0.5).collect();
+    for (k, &b) in beats.iter().enumerate() {
+        add(b, &kick, 0.85);
+        if k % 2 == 1 {
+            add(b, &snare, 0.38);
+        }
+        add(b, &hat, 0.15);
+        add(b + 0.25, &hat, 0.22);
+        add(b + 0.25, &bass, 0.5);
+    }
+    for (i, m) in mono.iter_mut().enumerate() {
+        let t = t_of(i);
+        *m += 0.03 * [220.0, 277.2, 329.6].iter().map(|f| (TAU * f * t).sin()).sum::<f32>();
+    }
+    let found = drum_hits(&interleave(&mono, &mono));
+    let snares: Vec<f32> = beats.iter().copied().skip(1).step_by(2).collect();
+    let hats: Vec<f32> = beats.iter().flat_map(|&b| [b, b + 0.25]).collect();
+    let bass_notes: Vec<f32> = beats.iter().map(|&b| b + 0.25).collect();
+    for (k, (name, truth, also)) in
+        [("kick", &beats, &bass_notes), ("snare", &snares, &Vec::new()), ("hat", &hats, &Vec::new())]
+            .iter()
+            .enumerate()
+    {
+        let (recall, precision) = recall_precision(&found[k], truth, also, 1.0);
+        assert!(recall >= 0.9 && precision >= 0.9, "{name}: recall {recall:.2}, precision {precision:.2}");
+    }
+}
+
+/// In the built-in song's groove and drop, kicks, claps and hi-hats are
+/// found within 10 ms before to 50 ms after the real ones, and kicks find
+/// nothing but kicks and the off-beat bass notes (down to 33 Hz, which the
+/// module allows). The drumless breakdown gives (almost) no kicks or claps.
+/// Hats are scored in the groove and drop only: the breakdown's bright
+/// arpeggio plucks count as hats, and the build-up's noise riser hides
+/// them.
+#[test]
+fn drums_are_found_in_the_synthetic_song() {
+    let mut song = SyntheticSong::new(RATE);
+    // The intro (0-8 s), groove (8-24 s), breakdown (24-32 s), build-up
+    // (32-40 s, hats only) and the start of the drop (from 40 s).
+    let mut stereo = vec![0.0f32; RATE as usize * 46 * 2];
+    song.fill(&mut stereo);
+    let found = drum_hits(&stereo);
+    let beat = 0.5f32;
+    let kick_on = |t: f32| (8.0..24.0).contains(&t) || t >= 40.0;
+    let in_groove_or_drop = |t: f32| (9.0..24.0).contains(&t) || t >= 40.0;
+    let kicks: Vec<f32> = (0..92).map(|k| k as f32 * beat).filter(|&t| kick_on(t)).collect();
+    let claps: Vec<f32> = kicks.iter().copied().filter(|&t| (t / beat).round() as i32 % 2 == 1).collect();
+    let hats: Vec<f32> = (0..184).map(|k| k as f32 * beat / 2.0).filter(|&t| kick_on(t)).collect();
+    let bass: Vec<f32> = kicks.iter().map(|&t| t + beat / 2.0).collect();
+    // Scored from 9 s, once the detectors have heard a bar of drums.
+    let (recall, precision) = recall_precision(&found[0], &kicks, &bass, 9.0);
+    assert!(recall >= 0.9 && precision >= 0.9, "kick: recall {recall:.2}, precision {precision:.2}");
+    let (recall, precision) = recall_precision(&found[1], &claps, &[], 9.0);
+    assert!(recall >= 0.9 && precision >= 0.9, "snare: recall {recall:.2}, precision {precision:.2}");
+    let hats_found: Vec<f32> = found[2].iter().copied().filter(|&t| in_groove_or_drop(t)).collect();
+    let (recall, precision) = recall_precision(&hats_found, &hats, &[], 9.0);
+    assert!(recall >= 0.9 && precision >= 0.9, "hat: recall {recall:.2}, precision {precision:.2}");
+    for (k, name) in ["kick", "snare"].iter().enumerate() {
+        let n = found[k].iter().filter(|&&g| (24.3..32.0).contains(&g)).count();
+        assert!(n <= 2, "{name}: {n} hits in the drumless breakdown");
+    }
+}

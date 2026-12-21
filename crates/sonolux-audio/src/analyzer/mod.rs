@@ -20,6 +20,7 @@
 //! allocate.
 
 mod agc;
+mod drums;
 mod history;
 pub mod onset;
 pub mod smooth;
@@ -396,6 +397,10 @@ impl Analyzer {
         let onset = self.onset.take_onset() * self.gate;
         self.onset_env = onset.max(self.onset_env * (-dt / ONSET_DECAY_SECS).exp());
         feat.onset = self.onset_env;
+        let [kick, snare, hat] = self.onset.drum_pulses();
+        feat.kick = kick * self.gate;
+        feat.snare = snare * self.gate;
+        feat.hat = hat * self.gate;
 
         // 6. Silence.
         if gated {

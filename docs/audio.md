@@ -136,4 +136,4 @@ Developers can measure this with `cargo run --release -p sonolux-audio --example
 
 ## How audio is analysed
 
-If you are curious: the audio thread fills a lock-free ring buffer; the main thread takes an FFT with a low-latency window, groups it on a logarithmic frequency axis (30 Hz to 16 kHz by default), applies automatic gain and smoothing, and derives band energies, onsets, beats, a tempo estimate, and where the sound sits between your speakers (left, right, or spread wide). Visualizations read all of this. The details are in the developer docs: {doc}`dev/audio`.
+If you are curious: the audio thread fills a lock-free ring buffer; the main thread takes an FFT with a low-latency window, groups it on a logarithmic frequency axis (30 Hz to 16 kHz by default), applies automatic gain and smoothing, and derives band energies, onsets, beats, kick, snare and hi-hat hits, a tempo estimate, and where the sound sits between your speakers (left, right, or spread wide). Visualizations read all of this. The details are in the developer docs: {doc}`dev/audio`.

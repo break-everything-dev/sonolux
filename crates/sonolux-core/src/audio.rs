@@ -52,6 +52,15 @@ pub struct AudioFeatures {
     pub beat_count: u32,
     /// Onset strength (normalised spectral flux), 0..1.
     pub onset: f32,
+    /// Kick drum pulse: 0.4..1 at a hit (louder hits higher), decaying to 0
+    /// in about 0.25 s. From flux at 35-150 Hz; a bass note can count too.
+    pub kick: f32,
+    /// Snare or clap pulse, like `kick`: a noisy rise across 1.2-5 kHz,
+    /// decaying in about 0.3 s.
+    pub snare: f32,
+    /// Hi-hat pulse, like `kick`: a noisy rise across 7-16 kHz, decaying in
+    /// about 0.1 s.
+    pub hat: f32,
     /// Tempo estimate in beats per minute, 0 when unknown.
     pub bpm: f32,
     /// Seconds of "music time": advances faster when the music is energetic

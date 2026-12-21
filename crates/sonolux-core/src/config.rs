@@ -378,7 +378,8 @@ pub struct AnalysisConfig {
     pub sensitivity: f32,
     /// Automatic gain control: keep visuals lively at any volume.
     pub auto_gain: bool,
-    /// Rise smoothing 0..1 (0 = instant).
+    /// Rise smoothing 0..1 (0 = instant). Anything above 0 delays rising
+    /// levels: 0.35 is a 30 ms time constant.
     pub attack: f32,
     /// Fall smoothing 0..1 (higher = slower fall).
     pub decay: f32,
@@ -393,14 +394,18 @@ pub struct AnalysisConfig {
 impl Default for AnalysisConfig {
     fn default() -> Self {
         Self {
-            fft_size: 4096,
+            // With the low-latency window, 8192 samples resolve bass better
+            // than a 4096-sample Hann window and still show a sound ~13 ms
+            // after it arrives.
+            fft_size: 8192,
             min_freq: 30.0,
             max_freq: 16_000.0,
-            sensitivity: 1.0,
+            sensitivity: 1.5,
             auto_gain: true,
-            attack: 0.35,
-            decay: 0.82,
-            beat_sensitivity: 1.0,
+            // Instant rise: any rise smoothing delays what you see.
+            attack: 0.0,
+            decay: 0.5,
+            beat_sensitivity: 0.75,
             music_time_reactivity: 1.0,
             silence_threshold_secs: 2.0,
         }

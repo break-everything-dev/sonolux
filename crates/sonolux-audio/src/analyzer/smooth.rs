@@ -6,9 +6,10 @@
 /// Time-constant scale for the 0..1 smoothing factors in
 /// [`sonolux_core::config::AnalysisConfig`]: `tau = BASE * x / (1 - x)`.
 ///
-/// With this mapping the defaults `attack = 0.35` and `decay = 0.82` give time
-/// constants of about 30 ms and 250 ms; `0` means instant and values close to
-/// `1` approach a frozen display.
+/// With this mapping `attack = 0.35` and `decay = 0.82` give time constants
+/// of about 30 ms and 250 ms, and the default `decay = 0.5` gives 55 ms; `0`
+/// means instant (the default attack: rise smoothing delays the picture) and
+/// values close to `1` approach a frozen display.
 pub const SMOOTHING_BASE_SECS: f32 = 0.055;
 
 /// Convert a 0..1 smoothing factor from the config into a time constant (s).

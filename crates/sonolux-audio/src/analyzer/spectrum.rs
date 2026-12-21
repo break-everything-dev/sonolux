@@ -16,10 +16,44 @@ pub const TILT_DB_PER_OCTAVE: f32 = 3.0;
 pub const TILT_PIVOT_HZ: f32 = 1_000.0;
 /// Power floor added before taking logarithms (−240 dB): keeps silence finite.
 const POWER_FLOOR: f32 = 1e-24;
+/// Length of the [`low_latency_window`]'s falling edge, seconds (512 samples
+/// at 48 kHz). The newest samples weigh almost as much as any, so a sound
+/// shows about 10 ms after it arrives instead of half a window later.
+pub const WINDOW_FALL_SECS: f32 = 0.0107;
 
 /// Periodic Hann window of length `n`.
 pub fn hann(n: usize) -> Vec<f32> {
     (0..n).map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / n as f32).cos()).collect()
+}
+
+/// Asymmetric analysis window of length `n`: a long rising half-Hann, then a
+/// falling half-Hann `fall` samples long (at least 2, at most `n / 2`;
+/// windows shorter than 4 samples are flat).
+///
+/// A symmetric Hann window weighs the newest samples at almost nothing, so
+/// a sound only shows once it has moved towards the window's centre: about
+/// 40 ms late for a 4096-sample window. Putting the window's weight near its
+/// end shows sounds about [`WINDOW_FALL_SECS`] after they arrive, while the
+/// long rising side keeps the frequency resolution of a long window (an
+/// 8192-sample window of this shape resolves bass better than a 4096-sample
+/// Hann window and flickers less). The price is somewhat higher side lobes:
+/// a pure tone lights a few more bins at the edges.
+pub fn low_latency_window(n: usize, fall: usize) -> Vec<f32> {
+    if n < 4 {
+        return vec![1.0; n];
+    }
+    let fall = fall.clamp(2, n / 2);
+    let rise = n - fall;
+    let pi = std::f32::consts::PI;
+    (0..n)
+        .map(|i| {
+            if i < rise {
+                0.5 - 0.5 * (pi * i as f32 / rise as f32).cos()
+            } else {
+                0.5 + 0.5 * (pi * (i - rise) as f32 / fall as f32).cos()
+            }
+        })
+        .collect()
 }
 
 /// How one display bin is computed from the FFT.
@@ -67,7 +101,8 @@ impl Spectrum {
     /// spanning `min_hz..max_hz`.
     pub fn new(size: usize, sample_rate: u32, bins: usize, min_hz: f32, max_hz: f32) -> Self {
         let fft = RealFftPlanner::<f32>::new().plan_fft_forward(size);
-        let window = hann(size);
+        let fall = (WINDOW_FALL_SECS * sample_rate as f32).round() as usize;
+        let window = low_latency_window(size, fall);
         let n_out = size / 2 + 1;
         let df = sample_rate as f32 / size as f32;
         let nyquist_bin = (size / 2) as f32;

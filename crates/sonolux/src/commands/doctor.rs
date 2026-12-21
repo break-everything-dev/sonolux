@@ -153,7 +153,12 @@ fn graphics(report: &mut Report, boot: &Boot, has_display: bool, daemon: Option<
     let requested = boot.requested;
     match requested {
         GpuMode::Auto => {
-            report.add(S, Level::Info, "render.gpu = auto: Sonolux draws on the GPU your desktop uses", None)
+            report.add(
+                S,
+                Level::Info,
+                "render.gpu = auto: Sonolux draws on the GPU your desktop uses (with two, usually the built-in one)",
+                None,
+            )
         }
         GpuMode::Software => report.add(
             S,
@@ -410,6 +415,13 @@ fn config_and_presets(report: &mut Report, global: &GlobalArgs) -> Result<()> {
     for w in &check.warnings {
         report.add(S, Level::Warn, w.clone(), None);
     }
+    if check.is_ok() {
+        if let Ok(cfg) = sonolux_core::config::Config::load(&path) {
+            for (level, note, fix) in latency_notes(&cfg) {
+                report.add(S, level, note, fix);
+            }
+        }
+    }
     let library = PresetLibrary::load(&crate::app::user_preset_dirs());
     let user = library.iter().filter(|p| p.origin != sonolux_core::preset::PresetOrigin::Builtin).count();
     let transparent = library.iter().filter(|p| p.manifest.transparent).count();
@@ -430,6 +442,38 @@ fn config_and_presets(report: &mut Report, global: &GlobalArgs) -> Result<()> {
         report.add("Presets", Level::Warn, format!("skipped: {e}"), None);
     }
     Ok(())
+}
+
+/// Settings that make the picture lag the music: rise smoothing, and a
+/// desktop frame rate below 60.
+fn latency_notes(cfg: &sonolux_core::config::Config) -> Vec<(Level, String, Option<String>)> {
+    let mut notes = Vec::new();
+    let tau_ms = sonolux_audio::analyzer::smooth::factor_to_tau(cfg.analysis.attack) * 1000.0;
+    if tau_ms >= 2.0 {
+        notes.push((
+            Level::Warn,
+            format!(
+                "analysis.attack = {}: rising levels lag the music by about {tau_ms:.0} ms",
+                cfg.analysis.attack
+            ),
+            Some("set it to 0 (instant, the default) or delete the line".into()),
+        ));
+    }
+    let desktop = cfg.instances.is_empty()
+        || cfg.instances.iter().any(|i| i.mode == sonolux_core::config::Mode::Desktop);
+    let fps = cfg.render.desktop_fps;
+    if desktop && fps < 60 {
+        let extra = 500.0 / f64::from(fps.max(1)) - 500.0 / 60.0;
+        notes.push((
+            Level::Info,
+            format!(
+                "render.desktop_fps = {fps}: desktop visualizers show the music about {extra:.0} ms later on \
+                 average than at 60 fps"
+            ),
+            None,
+        ));
+    }
+    notes
 }
 
 fn daemon(report: &mut Report, global: &GlobalArgs) -> Option<StatusInfo> {
@@ -617,4 +661,29 @@ pub fn run(global: &GlobalArgs, boot: &Boot) -> Result<()> {
         bail!(super::ExitError::new(1, format!("{failed} check(s) failed")));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sonolux_core::config::Config;
+
+    #[test]
+    fn latency_notes_name_what_lags() {
+        // The defaults: only the desktop frame rate (30) is worth a note.
+        let notes = latency_notes(&Config::default());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].1.contains("desktop_fps = 30") && notes[0].1.contains("8 ms"), "{notes:?}");
+
+        let cfg = Config::from_toml("[analysis]\nattack = 0.35\n[render]\ndesktop_fps = 60").unwrap();
+        let notes = latency_notes(&cfg);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(matches!(notes[0].0, Level::Warn));
+        assert!(notes[0].1.contains("about 30 ms"), "{notes:?}");
+
+        // Window-only setups have no desktop visualizer to lag.
+        let cfg = Config::from_toml("[render]\ndesktop_fps = 20\n[[instance]]\nname = 'w'\nmode = 'window'")
+            .unwrap();
+        assert!(latency_notes(&cfg).is_empty());
+    }
 }

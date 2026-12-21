@@ -18,24 +18,27 @@ fifo_sample_rate = 44100
 # Audio file for the "file" backend.
 # file = "/path/to/song.flac"
 sample_rate = 48000
-# Lower is snappier but wakes the CPU more often.
+# Size of the audio chunks asked for, in ms. 22 matches PipeWire's usual
+# graph quantum; lower asks the whole audio graph to run faster.
 latency_ms = 22
 
 [analysis]
-# FFT window (power of two). Larger = finer bass detail, slightly slower response.
-fft_size = 4096
+# FFT window (power of two). Larger = finer bass detail; the window is
+# shaped so that even 8192 shows a sound about 13 ms after it arrives.
+fft_size = 8192
 # Frequency range shown, in Hz.
 min_freq = 30.0
 max_freq = 16000.0
 # Overall reactivity (the up/down arrow keys change it live).
-sensitivity = 1.0
+sensitivity = 1.5
 # Keep visuals lively at any volume.
 auto_gain = true
-# Smoothing: attack (rise) and decay (fall), 0..1.
-attack = 0.35
-decay = 0.82
+# Smoothing, 0..1: attack (rise) and decay (fall). Any attack above 0 delays
+# what you see (0.35 is a 30 ms lag); decay only slows the fall.
+attack = 0.0
+decay = 0.5
 # Higher finds more beats.
-beat_sensitivity = 1.0
+beat_sensitivity = 0.75
 # How much loud music speeds up motion (0 = constant speed).
 music_time_reactivity = 1.0
 # Seconds below the noise floor before the music counts as stopped.

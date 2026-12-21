@@ -16,7 +16,7 @@ Commands fall into three groups:
 | `--socket PATH` (or `SONOLUX_SOCKET`) | Talk to the daemon on this socket instead of the default one. Useful for running a second, separate daemon. |
 | `--json` | Print machine-readable JSON instead of tables. Handy in scripts. |
 | `-i, --instance NAME` | Only affect this instance (control commands). By default they affect every running instance. |
-| `--gpu auto\|software` (or `SONOLUX_GPU`) | Choose what draws: `auto` uses the graphics card your desktop uses (and falls back to the CPU if it cannot draw), `software` draws on the CPU. Wins over `render.gpu` in the config, also after `sonolux reload`. See {doc}`performance`. |
+| `--gpu auto\|software` (or `SONOLUX_GPU`) | Choose what draws: `auto` uses the GPU your desktop uses (and falls back to the CPU if it cannot draw), `software` draws on the CPU. Wins over `render.gpu` in the config, also after `sonolux reload`. See {doc}`performance`. |
 | `-v` / `-vv` / `-vvv`, `-q` | More or less log output. `RUST_LOG` overrides. |
 
 **Exit codes:** `0` success, `1` the command failed (the message says why), `2` a usage error, `3` there is no daemon to talk to, `4` a daemon is already running, `5` the config file is invalid (`run` and `daemon` refuse to start; `sonolux config check` lists every problem), `6` the display server went away while running, `7` nothing can draw, not even on the CPU (`run`, `daemon` and `render`; with `--json` the error kind is `no_graphics`). The systemd service does not restart on 4 or 5, and retries 7 only a few times.

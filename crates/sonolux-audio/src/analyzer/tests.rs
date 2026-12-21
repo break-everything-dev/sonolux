@@ -43,7 +43,9 @@ fn sine_peaks_at_its_bin_position() {
         let f = run(&mut a, &interleave(&s, &s), 60.0);
         let expected = hz_to_bin_position(freq, cfg.min_freq, cfg.max_freq) * SPECTRUM_BINS as f32 - 0.5;
         let got = argmax(&f.spectrum) as f32;
-        assert!((got - expected).abs() <= 1.0, "{freq} Hz: bin {got}, expected {expected}");
+        // Within 1.5 display bins (about 1 Hz at 60 Hz): between FFT bins
+        // the interpolated curve peaks slightly towards the nearer one.
+        assert!((got - expected).abs() <= 1.5, "{freq} Hz: bin {got}, expected {expected}");
         assert!(f.spectrum[argmax(&f.spectrum)] > 0.7, "{freq} Hz peak too low");
     }
 }
@@ -348,4 +350,87 @@ fn run_mono(a: &mut Analyzer, mono: &[f32]) -> sonolux_core::audio::AudioFeature
         a.update(chunk.len() as f32 / RATE as f32);
     }
     a.frame().features
+}
+
+/// Mean time from the start of a sound (a bass note and a hiss) to the first
+/// 60 fps frame where the spectrum at 60 Hz, `bass` and `treble` have risen
+/// halfway: the frame wait (8 ms on average) plus the analysis. A symmetric
+/// 4096-sample Hann window with 30 ms of rise smoothing took about 50, 34 and
+/// 32 ms.
+#[test]
+fn sounds_show_within_a_frame_or_two() {
+    let cfg = AnalysisConfig::default();
+    let fps = 60.0;
+    let tick = (RATE as f32 / fps) as usize;
+    let mut a = Analyzer::new(&cfg, RATE);
+    let pos = hz_to_bin_position(60.0, cfg.min_freq, cfg.max_freq);
+    let bin = (pos * SPECTRUM_BINS as f32) as usize;
+    // 20 bursts of 300 ms, 1.1 s apart, each starting at a different point
+    // within a frame.
+    let onsets: Vec<usize> =
+        (0..20).map(|k| RATE as usize * 2 + k * (RATE as usize * 11 / 10) + k * 37 % tick).collect();
+    let total = onsets[19] + RATE as usize;
+    let burst = RATE as usize * 3 / 10;
+    let sample = |i: usize| -> f32 {
+        let floor = 0.002 * (TAU * 440.0 * i as f32 / RATE as f32).sin();
+        match onsets.iter().find(|&&o| i >= o && i < o + burst) {
+            Some(&o) => {
+                let t = (i - o) as f32 / RATE as f32;
+                // A bass note and a hiss (hi-hat-like noise from a hash).
+                let mut h = i as u32 ^ 0x9e37_79b9;
+                h ^= h >> 16;
+                h = h.wrapping_mul(0x7feb_352d);
+                h ^= h >> 15;
+                h = h.wrapping_mul(0x846c_a68b);
+                h ^= h >> 16;
+                let noise = (h >> 8) as f32 / (1u32 << 24) as f32 - 0.5;
+                floor + 0.25 * (TAU * 60.0 * t).sin() + 0.1 * noise
+            }
+            None => floor,
+        }
+    };
+    let mut frames: Vec<(usize, [f32; 3])> = Vec::new();
+    let mut i = 0;
+    while i + tick <= total {
+        let chunk: Vec<f32> = (i..i + tick).flat_map(|k| [sample(k), sample(k)]).collect();
+        a.push_interleaved(&chunk, 2);
+        let f = a.update(1.0 / fps);
+        i += tick;
+        frames.push((i, [f.spectrum[bin], f.features.bass, f.features.treble]));
+    }
+    // Broadband hiss fills the long window's power more slowly than a tone.
+    for (k, (name, limit)) in
+        [("spectrum at 60 Hz", 25.0), ("bass", 25.0), ("treble", 30.0)].iter().enumerate()
+    {
+        let mut total_ms = 0.0;
+        for &o in &onsets {
+            let before = frames.iter().rev().find(|f| f.0 <= o).map_or(0.0, |f| f.1[k]);
+            let plateau = frames.iter().find(|f| f.0 >= o + RATE as usize / 4).map_or(0.0, |f| f.1[k]);
+            assert!(plateau > before + 0.05, "{name}: no rise ({before} -> {plateau})");
+            let half = before + 0.5 * (plateau - before);
+            let shown = frames.iter().find(|f| f.0 > o && f.1[k] >= half).expect("rises").0;
+            total_ms += (shown - o) as f32 / RATE as f32 * 1000.0;
+        }
+        let mean = total_ms / onsets.len() as f32;
+        assert!(mean < *limit, "{name}: shows {mean:.1} ms after the sound starts");
+    }
+}
+
+#[test]
+fn low_latency_window_shape() {
+    use super::spectrum::low_latency_window;
+    let w = low_latency_window(8192, 512);
+    assert_eq!(w.len(), 8192);
+    assert!(w[0] < 1e-6 && w[8191] < 0.001, "tapers at both ends");
+    let peak = w.iter().cloned().enumerate().fold((0, 0.0f32), |a, (i, v)| if v > a.1 { (i, v) } else { a });
+    assert!((7670..=7690).contains(&peak.0) && peak.1 > 0.999, "{peak:?}");
+    // The newest quarter carries far more weight than with a Hann window.
+    let recent: f32 = w[6144..].iter().sum::<f32>() / w.iter().sum::<f32>();
+    assert!(recent > 0.35, "{recent}");
+    // Degenerate sizes do not panic and stay finite.
+    for (n, fall) in [(0, 0), (1, 0), (1, 5), (2, 0), (2, 100), (64, 64), (64, 1000)] {
+        let w = low_latency_window(n, fall);
+        assert_eq!(w.len(), n);
+        assert!(w.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)), "{n} {fall}: {w:?}");
+    }
 }

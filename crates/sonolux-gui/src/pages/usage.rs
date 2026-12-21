@@ -108,8 +108,8 @@ impl SonoluxApp {
                 });
             };
             if software {
-                tip("Sonolux draws on the processor (software rendering). With \"Use the graphics card\" \
-                     on, the graphics card draws instead, for a small fraction of the processor time.");
+                tip("Sonolux draws on the processor (software rendering). With \"Use the GPU\" on, \
+                     the GPU draws instead, for a small fraction of the processor time.");
             }
             tip("Every frame costs processor time: a lower frame rate or render scale saves in \
                  proportion, and visualizations marked low cost in the Gallery use less.");
@@ -151,7 +151,7 @@ fn summary_card(ui: &mut Ui, tokens: &Tokens, report: &UsageReport, model: &Mode
                     let how = match (report.drawing, report.software) {
                         (false, _) => "not drawing",
                         (true, true) => "drawing on the processor",
-                        (true, false) => "drawing on the graphics card",
+                        (true, false) => "drawing on the GPU",
                     };
                     (percent(cores / f64::from(cpus)), format!("{cores:.1} of {cpus} threads \u{b7} {how}"))
                 }
@@ -169,7 +169,7 @@ fn summary_card(ui: &mut Ui, tokens: &Tokens, report: &UsageReport, model: &Mode
             } else {
                 match model.software_share() {
                     s if s >= 0.995 => "all with software rendering".to_owned(),
-                    s if s <= 0.005 => "all on the graphics card".to_owned(),
+                    s if s <= 0.005 => "all on the GPU".to_owned(),
                     s => format!("{} with software rendering", percent(s)),
                 }
             };
@@ -304,7 +304,7 @@ fn chart(ui: &mut Ui, tokens: &Tokens, model: &Model) {
             } else if t.software_secs >= t.drawing_secs * 0.5 {
                 format!("Drew for {}, with software rendering", duration(t.drawing_secs))
             } else {
-                format!("Drew for {}, on the graphics card", duration(t.drawing_secs))
+                format!("Drew for {}, on the GPU", duration(t.drawing_secs))
             };
             ui.label(RichText::new(drew).font(font::caption()).color(tokens.text_dim));
             for (k, part) in bar.parts.iter().enumerate() {

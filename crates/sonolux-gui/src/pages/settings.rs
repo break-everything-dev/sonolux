@@ -354,9 +354,11 @@ fn analysis_card(ui: &mut Ui, tokens: &Tokens, cfg: &mut Config) -> bool {
             ui,
             tokens,
             "Smoothing",
-            "Higher falls back more gently; lower is snappier.",
+            "Higher falls back more gently; lower is snappier. It only slows the fall, so it \
+             adds no delay.",
             |ui| {
-                widgets::slider_row(ui, tokens, &mut a.decay, 0.5..=0.97, 0.01, |v| {
+                // The default (0.5) sits in the middle, with room to be snappier.
+                widgets::slider_row(ui, tokens, &mut a.decay, 0.2..=0.97, 0.01, |v| {
                     format!("{:.0}%", v * 100.0)
                 })
                 .changed()
@@ -384,7 +386,7 @@ fn graphics_note(ui: &mut Ui, tokens: &Tokens, g: &GraphicsStatus, configured: G
         ui.label(RichText::new(text).font(font::caption()).color(tokens.warn));
     }
     let what = match (&g.renderer, g.software) {
-        (Some(r), false) => format!("Drawing on the graphics card ({r})."),
+        (Some(r), false) => format!("Drawing on the GPU ({r})."),
         (Some(r), true) => format!("Drawing on the processor ({r})."),
         (None, _) => "Nothing drawn yet.".to_owned(),
     };
@@ -413,9 +415,10 @@ fn performance_card(
         changed |= widgets::setting_row(
             ui,
             tokens,
-            "Use the graphics card",
-            "Off draws on the processor instead and leaves the GPU to games and other apps \
-             (uses more CPU). The visualizer switches at once, this panel when it next opens.",
+            "Use the GPU",
+            "On draws with the GPU your desktop uses (on a laptop with two, usually the built-in \
+             one, which uses least power). Off draws on the processor instead and leaves the GPU \
+             alone (uses more CPU). The visualizer switches at once, this panel when it next opens.",
             |ui| {
                 let mut on = r.gpu == GpuMode::Auto;
                 let resp = widgets::toggle(ui, tokens, &mut on);
@@ -469,7 +472,7 @@ fn performance_card(
             ui,
             tokens,
             "High-DPI screens",
-            "Automatic draws every pixel on the graphics card. With software rendering it draws at \
+            "Automatic draws every pixel on the GPU. With software rendering it draws at \
              the desktop's size and the compositor scales it up: a quarter of the work at 200%. \
              Wayland (KDE, sway, Hyprland...). Applies after a restart.",
             |ui| {

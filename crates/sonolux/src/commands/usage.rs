@@ -121,10 +121,7 @@ pub fn format_usage(
     if week_total.software_secs > week_total.drawing_secs * 0.5 && week_total.drawing_secs > 0.0 {
         let _ = writeln!(out);
         let _ = writeln!(out, "Most of it was drawn with software rendering, on the CPU.");
-        let _ = writeln!(
-            out,
-            "With render.gpu = \"auto\" the graphics card draws instead, for far less CPU time;"
-        );
+        let _ = writeln!(out, "With render.gpu = \"auto\" the GPU draws instead, for far less CPU time;");
         let _ = writeln!(out, "a lower render.desktop_fps also helps.");
     }
     out

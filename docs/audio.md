@@ -103,12 +103,37 @@ Tuning knobs, all in `[analysis]` and described in {doc}`configuration`:
 | Symptom | Try |
 |---|---|
 | Quiet music barely moves things | raise `sensitivity` (or press `Up` in a window), keep `auto_gain = true` |
-| Everything is jumpy | raise `attack` and `decay` (both smooth the motion), or lower `sensitivity` |
+| Everything is jumpy | raise `decay` (Smoothing in the control panel), or lower `sensitivity`; `attack` also smooths, but delays the picture (see below) |
 | Misses beats | raise `beat_sensitivity` |
 | Sees beats that are not there | lower `beat_sensitivity` |
-| Bass looks mushy | raise `fft_size` to 8192 |
+| Bass looks mushy | raise `fft_size` to 16384 (a little more delay) |
 | Motion stays slow in loud parts | raise `music_time_reactivity` |
+
+(latency)=
+## How quickly the picture follows the music
+
+Every visualizer is a little behind the sound it shows. With the defaults, from the moment a sound reaches Sonolux to the moment it shows on screen, measured at 60 frames per second:
+
+| Step | Delay | Set by |
+|---|---|---|
+| The sound server delivers audio in chunks | about 11 ms on average (22 ms chunks) | `audio.latency_ms`, and the sound server |
+| Waiting for the next frame | about 8 ms on average at 60 fps, 17 ms at 30 fps | `render.fps`, `render.desktop_fps` |
+| Analysis | about 5 ms for levels, 11 ms for the spectrum at 60 Hz, 9 ms for beats | `analysis.fft_size`, `analysis.attack` |
+| Drawing and showing the frame | about one frame (17 ms at 60 Hz), plus the compositor | your screen and compositor |
+
+What each setting costs:
+
+* **`attack`** (rise smoothing) delays every rise: 0.35 lags by about 30 ms. The default is 0, instant. `sonolux doctor` warns about it.
+* **`decay`** (*Smoothing* in the control panel) only slows the fall after a peak. It never delays a rise.
+* **`fft_size`**: the analysis window is shaped so that the newest audio counts the most, so even the default 8192 shows a sound about 10 ms after it arrives. Larger sizes resolve bass better and lag a little more. The previous defaults (a plain 4096-sample window and `attack = 0.35`) showed the spectrum about 30 ms later than now, and levels about 15 ms later.
+* **`sensitivity`**, **`auto_gain`** and **`beat_sensitivity`** change how much things move, not when.
+* **`desktop_fps`** (30 by default) waits for frames half as often as `fps` (60): on average about 8 ms more. `sonolux doctor` mentions it.
+* **`latency_ms`** asks the sound server for chunks of that length. 22 ms matches PipeWire's usual quantum. Lower asks the whole audio graph to run faster, which costs every audio program CPU time and is rarely worth it.
+
+**Capturing from a sink's monitor** (the default) gives Sonolux a head start. The monitor hands Sonolux each chunk in the same graph cycle that sends it towards the speakers, and the output device still buffers it for a while before you hear it: typically 20 to 40 ms on a wired output, and far more on Bluetooth headphones. So the picture is usually only a few milliseconds behind what you hear, well inside the roughly 45 ms by which people start to notice sound leading a picture. With Bluetooth the picture tends to come *before* the sound.
+
+Developers can measure this with `cargo run --release -p sonolux-audio --example latency`.
 
 ## How audio is analysed
 
-If you are curious: the audio thread fills a lock-free ring buffer; the main thread takes a Hann-windowed FFT, groups it on a logarithmic frequency axis (30 Hz to 16 kHz by default), applies automatic gain and smoothing, and derives band energies, onsets, beats, a tempo estimate, and where the sound sits between your speakers (left, right, or spread wide). Visualizations read all of this. The details are in the developer docs: {doc}`dev/audio`.
+If you are curious: the audio thread fills a lock-free ring buffer; the main thread takes an FFT with a low-latency window, groups it on a logarithmic frequency axis (30 Hz to 16 kHz by default), applies automatic gain and smoothing, and derives band energies, onsets, beats, a tempo estimate, and where the sound sits between your speakers (left, right, or spread wide). Visualizations read all of this. The details are in the developer docs: {doc}`dev/audio`.

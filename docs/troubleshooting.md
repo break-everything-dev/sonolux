@@ -94,7 +94,7 @@ Graphics  software (fallback) · llvmpipe (LLVM 20.1.2, 256 bits)
           the GPU failed (...); drawing on the CPU until it works again
 ```
 
-* **`software (render.gpu = software)`**: you asked for this. Set `gpu = "auto"` (or switch on *Use the graphics card* in the control panel) to use the GPU again.
+* **`software (render.gpu = software)`**: you asked for this. Set `gpu = "auto"` (or switch on *Use the GPU* in the control panel) to use the GPU again.
 * **`software (fallback)`**: `gpu` is `auto`, but the GPU could not draw (no OpenGL context, a broken or missing driver). The visualizer restarted itself on the CPU and kept going. The setting stays `auto`. While it is on the CPU, Sonolux checks in the background whether the GPU works again: after 30 seconds, 1, 2 and 5 minutes, then every 10 minutes (if the GPU has failed again each time it was tried, only when a graphics device appears or disappears in `/dev/dri`), and a few seconds after such a device change. When the GPU works, it switches back by itself. The line under it says what failed.
 * **`software (no GPU in use)`**: `gpu` is `auto`, but the driver only offers a CPU renderer. This is normal in a virtual machine. On a real machine, install your GPU's driver.
 

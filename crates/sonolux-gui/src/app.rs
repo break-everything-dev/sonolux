@@ -221,7 +221,7 @@ impl SonoluxApp {
             tracing::warn!("software rendering was asked for, but this window draws on {renderer}");
             self.toast(
                 format!(
-                    "Software rendering isn't available, so this window uses the graphics card \
+                    "Software rendering isn't available, so this window uses the GPU \
                      ({renderer}). Install Mesa (llvmpipe) to keep it off."
                 ),
                 ToastKind::Error,

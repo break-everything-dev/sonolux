@@ -159,6 +159,9 @@ layout(std140) uniform SonoluxFrame {
     float uEnergyR;           // loudness of the right channel alone
     float uBalance;           // where the sound sits: -1 left .. 0 centre/silent .. 1 right
     float uWidth;             // stereo width: 0 same signal in both .. 1 unrelated channels
+    float uKick;              // kick drum pulse: 0.4..1 at a hit, decays in ~0.25 s
+    float uSnare;             // snare / clap pulse, decays in ~0.3 s
+    float uHat;               // hi-hat pulse, decays in ~0.1 s
 };
 ```
 
@@ -285,6 +288,14 @@ the same values on every GPU. Helpers that need `gl_FragCoord` or derivatives
   smaller there than in `uBalance`. Smooth `uBalance` further in a
   persistent buffer before moving anything large with it (Hyperspace steers
   over 0.6 s).
+* **Drums**: `uKick`, `uSnare` and `uHat` jump to 0.4..1 (louder hits
+  higher) within about 10 ms of a hit and decay quickly, from flux at
+  35-150 Hz, a noisy rise across 1.2-5 kHz and one across 7-16 kHz. They
+  need no tempo, so they also follow fills and broken beats, unlike
+  `uBeat`, which follows the main pulse and skips off-grid onsets. A bass
+  note can count as a kick. Give each a distinct, immediate response (the
+  kick punches the main shape, the snare flashes, hats sparkle) and keep
+  motion that does not follow the music slow, so the hits stand out.
 * **Long sessions**: `uTime` and `uMusicTime` are 32-bit floats. They
   resolve about 1 ms after 3 hours, but `sin(uTime * 50.0)` visibly steps
   after a day. So once either reaches 3 hours (`RenderSettings::

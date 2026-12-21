@@ -67,6 +67,7 @@ void main() {
 That is a complete preset. There is no `#version` line and no uniform declarations: Sonolux adds them. Notice the ingredients:
 
 * `uBass`, `uBeat`, `uSilence` and friends are the music (`uBeat` jumps to 1 on a beat and eases back; `uSilence` rises to 1 when the music stops, so you can fade out gracefully).
+* `uKick`, `uSnare` and `uHat` jump at each kick, snare and hi-hat hit and fade quickly. Giving each its own response (the kick punches, the snare flashes, hats sparkle) is the surest way to make people *see* the music.
 * `uMusicTime` is a clock that runs fast in loud music and slow in quiet parts. Use it for motion instead of the wall clock and your visualization breathes with the song.
 * `palette(t)` takes colours from the user's current palette, so people can recolour your work with `sonolux palette ocean`.
 * `p_size` is your own parameter, automatically exposed to `sonolux param size 0.5`, to the gallery's *Tune* page and to `[presets.pulse-dot]` in the config.

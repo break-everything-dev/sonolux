@@ -44,8 +44,9 @@ pub(crate) struct FrameUniforms {
     pub energy_right: f32,
     pub balance: f32,
     pub width: f32,
-    /// std140 rounds the block up to a multiple of 16 bytes.
-    pub _pad: [f32; 3],
+    pub kick: f32,
+    pub snare: f32,
+    pub hat: f32,
 }
 
 /// GLSL member names and their byte offsets in [`FrameUniforms`].
@@ -81,6 +82,9 @@ pub(crate) const FRAME_FIELDS: &[(&str, usize)] = {
         ("uEnergyR", offset_of!(F, energy_right)),
         ("uBalance", offset_of!(F, balance)),
         ("uWidth", offset_of!(F, width)),
+        ("uKick", offset_of!(F, kick)),
+        ("uSnare", offset_of!(F, snare)),
+        ("uHat", offset_of!(F, hat)),
     ]
 };
 

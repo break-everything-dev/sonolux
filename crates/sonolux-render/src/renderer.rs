@@ -411,6 +411,9 @@ impl Renderer {
                 energy_left: f.energy_left,
                 energy_right: f.energy_right,
                 balance: f.balance,
+                kick: f.kick,
+                snare: f.snare,
+                hat: f.hat,
                 width: f.width,
                 ..FrameUniforms::default()
             },

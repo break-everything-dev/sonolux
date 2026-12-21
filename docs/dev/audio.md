@@ -42,8 +42,13 @@ treated as silence by the analyzer after 150 ms.
 
 All constants live next to the code they tune (`src/analyzer/*.rs`).
 
-1. **Spectrum.** Hann window over the latest `fft_size` samples per channel,
-   `realfft` (plans and buffers reused). Display bins are log-spaced with
+1. **Spectrum.** Low-latency window over the latest `fft_size` samples per
+   channel (`spectrum::low_latency_window`): a rising half-Hann over all but
+   the newest 10.7 ms, then a falling half-Hann over those, so recent audio
+   weighs the most. With 8192 samples it resolves bass better than a
+   4096-sample Hann window, flickers less, and shows a burst halfway about
+   11 ms after it arrives (the Hann window: about 40 ms with the old 30 ms
+   attack). `realfft` (plans and buffers reused). Display bins are log-spaced with
    `bin_position_to_hz`. Where a display bin is narrower than an FFT bin (the
    bass), magnitudes are Catmull-Rom interpolated (smooth, no staircase);
    where it is wider (the treble), power is averaged with fractional edge
@@ -56,8 +61,9 @@ All constants live next to the code they tune (`src/analyzer/*.rs`).
    top. A noise gate (RMS < −62 dBFS, 6 dB soft knee) darkens the display and
    freezes the AGC, so hiss never animates and silence is not amplified.
 3. **Smoothing.** Attack/decay are exponential in seconds, independent of the
-   tick rate: `tau = 55 ms * x / (1 - x)` for the 0..1 config values, so the
-   defaults give ~30 ms attack and ~250 ms decay. Peak caps hold 120 ms and
+   tick rate: `tau = 55 ms * x / (1 - x)` for the 0..1 config values. The
+   default attack is 0 (instant: any rise smoothing delays the picture) and
+   the default decay 0.5 gives 55 ms. Peak caps hold 120 ms and
    then fall with constant acceleration.
 4. **Bands / energy.** Band energy = mean of the display bins in the band
    (`sonolux_core::audio::bands`) × 1.5 with a soft knee; `energy` = weighted
@@ -99,6 +105,33 @@ All constants live next to the code they tune (`src/analyzer/*.rs`).
 9. **Waveforms.** 1024 samples per channel, starting at a rising zero crossing
    of a 250 Hz low-passed mono copy (its group delay is compensated),
    gain-normalised against a decaying peak.
+
+## Measuring latency
+
+`examples/latency.rs` simulates a session: audio arrives in PipeWire-sized
+chunks when it is captured, the analyzer runs once per frame, and 40 tone
+bursts (60 Hz plus 6 kHz) start at random moments. It prints, per feature,
+the mean and worst time from a burst's start to the first frame where the
+feature is halfway to its level 250 ms in, and the analysis part (minus the
+mean chunk and frame waits). It also prints how many display bins a pure
+60 Hz and 1 kHz tone light (sharpness) and the frame-to-frame change on
+steady noise (flicker).
+
+```console
+$ cargo run --release -p sonolux-audio --example latency -- 60            # fps
+$ cargo run --release -p sonolux-audio --example latency -- 30 1024 fft=4096 attack=0.35 decay=0.82
+```
+
+December 2026, 60 fps, 1024-sample chunks (analysis part only):
+
+| Settings | Spectrum at 60 Hz | `bass` | Beat |
+|---|---|---|---|
+| Hann 4096, attack 0.35 (old defaults) | 42 ms | 22 ms | 9 ms |
+| Hann 4096, attack 0 | 23 ms | 15 ms | 9 ms |
+| Low-latency 8192, attack 0 (defaults) | 11 ms | 5 ms | 9 ms |
+
+`analyzer::tests::sounds_show_within_a_frame_or_two` keeps the defaults
+there (mean under 25 ms including the frame wait).
 
 ## Live capture test (QA recipe)
 

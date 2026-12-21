@@ -33,7 +33,7 @@ The file has these parts: `[audio]`, `[analysis]`, `[render]` (with `[render.pos
 | `fifo_sample_rate` | integer | `44100` | Sample rate of the FIFO data (the pipe carries no header), 8000 to 192000. It must be 16-bit stereo. |
 | `file` | path | unset | The audio file for `backend = "file"`. |
 | `sample_rate` | integer | `48000` | Requested capture sample rate, 8000 to 192000 Hz. |
-| `latency_ms` | integer | `22` | Requested capture latency, 1 to 1000. Lower is snappier but wakes the CPU more often. |
+| `latency_ms` | integer | `22` | Size of the audio chunks asked for, in ms, 1 to 1000. 22 matches PipeWire's usual quantum; lower asks the whole audio graph to run faster. See {ref}`latency`. |
 
 Details and troubleshooting are in {doc}`audio`.
 
@@ -41,14 +41,14 @@ Details and troubleshooting are in {doc}`audio`.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `fft_size` | integer | `4096` | FFT window in samples. Must be a power of two from 256 to 16384. Larger gives finer bass and a slightly slower response. |
+| `fft_size` | integer | `8192` | FFT window in samples. Must be a power of two from 256 to 16384. Larger gives finer bass and a slightly slower response; the window is shaped so that 8192 still shows a sound about 10 ms after it arrives. |
 | `min_freq` | float | `30.0` | Lowest frequency shown, 1 to 96000 Hz. Must be below `max_freq`. |
 | `max_freq` | float | `16000.0` | Highest frequency shown, 1 to 96000 Hz. |
-| `sensitivity` | float | `1.0` | Gain applied after automatic gain control, 0.01 to 100. Raise it for quiet music. |
+| `sensitivity` | float | `1.5` | Gain applied after automatic gain control, 0.01 to 100. Raise it for quiet music. |
 | `auto_gain` | boolean | `true` | Keep visuals lively at any volume. |
-| `attack` | float | `0.35` | Rise smoothing, 0 to 1 (0 = instant). |
-| `decay` | float | `0.82` | Fall smoothing, 0 to 1 (higher = slower fall). |
-| `beat_sensitivity` | float | `1.0` | Beat detector multiplier, 0.05 to 20. Higher finds more beats. |
+| `attack` | float | `0.0` | Rise smoothing, 0 to 1 (0 = instant). Anything above 0 delays the picture: 0.35 lags by about 30 ms. |
+| `decay` | float | `0.5` | Fall smoothing, 0 to 1 (higher = slower fall). *Smoothing* in the control panel. It does not delay rises. |
+| `beat_sensitivity` | float | `0.75` | Beat detector multiplier, 0.05 to 20. Higher finds more beats. |
 | `music_time_reactivity` | float | `1.0` | How strongly loud music speeds up motion, 0 to 4. `0` is a plain clock. |
 | `silence_threshold_secs` | float | `2.0` | Seconds below the noise floor before the music counts as stopped, 0 to 3600. |
 
@@ -56,7 +56,7 @@ Details and troubleshooting are in {doc}`audio`.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `gpu` | string | `"auto"` | What draws the visualization. `"auto"` uses the graphics card your desktop uses, and falls back to the CPU by itself if the card cannot draw. `"software"` always draws on the CPU (Mesa's llvmpipe) and leaves the GPU alone. See {ref}`keep-it-off-the-gpu`. |
+| `gpu` | string | `"auto"` | What draws the visualization. `"auto"` uses the GPU your desktop uses (on a laptop with two, usually the built-in one; see {ref}`which-gpu`), and falls back to the CPU by itself if it cannot draw. `"software"` always draws on the CPU (Mesa's llvmpipe) and leaves the GPU alone. See {ref}`keep-it-off-the-gpu`. |
 | `fps` | integer | `60` | Frame-rate cap for window and full-screen instances, 1 to 360. |
 | `desktop_fps` | integer | `30` | Frame-rate cap for desktop-mode instances (the transparent layer), 1 to 360. 30 halves the cost of an always-on layer. |
 | `vsync` | boolean | `true` | Wait for the display's vertical sync. |

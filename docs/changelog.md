@@ -6,6 +6,9 @@ All notable changes to Sonolux are recorded here. The format follows [Keep a Cha
 
 ### Changed
 
+* The picture follows the music sooner. The spectrum is analysed with a window that weighs the newest audio the most, and rising levels are no longer smoothed (`analysis.attack` now defaults to 0). Together they cut the analysis delay from about 42 to 11 ms for the spectrum, and from about 22 to 5 ms for levels such as bass. The window is longer (`fft_size` 8192), so bass is also sharper and steadier. `sonolux doctor` warns about settings that add delay. See *How quickly the picture follows the music* in the audio guide.
+* New analysis defaults: `sensitivity` 1.5, `decay` (*Smoothing*) 0.5 for snappier falls, `beat_sensitivity` 0.75 for fewer false beats.
+* The control panel's *Use the graphics card* is now *Use the GPU*, and it says which one: the GPU your desktop uses, which on a laptop with two is usually the power-saving built-in one. The manual explains why that is the right one (*Systems with two GPUs*).
 * Software rendering costs far less CPU time. On a high-DPI screen it now draws at the desktop's size and lets the compositor scale the picture up (new `render.hidpi`, also under Settings, Performance), it draws the glow at a lower resolution, and the last step of every frame is cheaper. On a 4K screen at 200%, a full-screen Bars layer went from about 870 to about 150 ms of CPU time per frame on our test machine, and Edge Glow on top from about 1100 to about 185 ms.
 * On screens taller than 1080 lines the glow (bloom) is drawn from at most 540 lines, so it costs about what it costs at 1080p, and it reaches as far across the picture as it does there (it was tighter on 4K and high-DPI screens).
 * Desktop visualizers now sit on top of your windows by default (`layer = "top"`): transparent, click-through, and stepping aside for full-screen apps. Set `layer = "desktop"` for the old behaviour, behind your windows. This also applies to instances that earlier versions of the control panel saved without a `layer` key (it left out values equal to the old default).
@@ -25,7 +28,7 @@ All notable changes to Sonolux are recorded here. The format follows [Keep a Cha
 * PipeWire, PulseAudio, MPD FIFO, file and built-in test-song audio sources.
 * `sonolux render` for stills, GIFs and videos without a display.
 * User presets with hot reload, documented in this manual.
-* `render.gpu` (`"auto"` or `"software"`), `--gpu` on every command (and `SONOLUX_GPU`), and a "Use the graphics card" toggle under Settings, Performance in the control panel. Changing it restarts the running visualizer in place and keeps its instances.
+* `render.gpu` (`"auto"` or `"software"`), `--gpu` on every command (and `SONOLUX_GPU`), and a "Use the GPU" toggle under Settings, Performance in the control panel. Changing it restarts the running visualizer in place and keeps its instances.
 * Automatic fall-back: with `gpu = "auto"`, a GPU that cannot draw makes the visualizer continue on the CPU, and it returns to the GPU by itself once the GPU works again.
 * Recovery from GPU resets: Sonolux asks for a robust OpenGL context, restarts in place after a reset, and moves to software rendering for a while if the GPU resets three times in ten minutes.
 * Honest status: `sonolux status` has a Graphics line, an instance that cannot draw shows `no output` with the reason, and `sonolux run`, `daemon` and `render` exit with status 7 when nothing can draw (`run` used to exit 0 and show nothing).

@@ -25,12 +25,24 @@ How it is recorded:
 * The figures are kept in 15-minute steps for 8 days in `~/.local/state/sonolux/usage.json` (`$XDG_STATE_HOME`), written every 15 minutes and when Sonolux stops. Delete the file to start afresh. Several visualizers add up in the same file.
 * "Share of the processor" counts all cores together: 25% on a 4-core processor is one core kept busy.
 * The split by visualization is an estimate. Each moment's CPU time is shared among the visualizations drawn then: by the pixels drawn with software rendering, by the frames drawn on the GPU (where the processor's part is mostly per frame).
-* GPU time is not counted: on the graphics card the work happens outside the processor.
+* GPU time is not counted: on the GPU the work happens outside the processor.
 
 (keep-it-off-the-gpu)=
 ## Keep it off the GPU
 
-By default Sonolux does not choose a graphics card. On screen it draws through your compositor's (Wayland) or X server's connection, so the OpenGL driver uses the GPU your desktop runs on. That includes choices you made for all programs, such as `DRI_PRIME=1` or NVIDIA's PRIME offload variables. This is `gpu = "auto"`.
+By default Sonolux does not choose a GPU. On screen it draws through your compositor's (Wayland) or X server's connection, so the OpenGL driver uses the GPU your desktop runs on. That includes choices you made for all programs, such as `DRI_PRIME=1` or NVIDIA's PRIME offload variables. This is `gpu = "auto"`.
+
+(which-gpu)=
+### Systems with two GPUs
+
+Many laptops have a GPU built into the processor and a dedicated one. In the usual hybrid setup the built-in GPU runs the screen and the desktop, and the dedicated one wakes up only for programs that ask for it, such as games. Sonolux follows the desktop, so it draws on the **built-in GPU** (`sonolux doctor` names it). That is the right choice for a visualizer:
+
+* the built-in GPU uses far less power, and the dedicated one can stay asleep, which matters for battery life and fan noise;
+* the frames are already where the desktop needs them; frames drawn on the dedicated GPU would have to be copied across to the built-in one every time;
+* the visualizations are light work for any built-in GPU of the last ten years;
+* games and other demanding programs keep the dedicated GPU to themselves.
+
+If the laptop is set to let the dedicated GPU run the screen, the desktop and Sonolux use it instead. To make Sonolux alone use the dedicated GPU in hybrid mode, start it with your system's offload variables (`DRI_PRIME=1`, or `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia` for NVIDIA's driver); there is rarely a reason to.
 
 If you would rather keep the GPU free for a game or other programs, draw on the CPU instead:
 
@@ -51,13 +63,13 @@ Measured on a 4K screen (3840x2160) at 200%, one full-screen desktop visualizer 
 | Bars, on the desktop | about 870 ms | about 150 ms |
 | Edge Glow, on top of everything | about 1100 ms | about 185 ms |
 
-That is still far more than a graphics card needs. Pair software rendering with `desktop_fps = 30` (or lower), a smaller `render_scale` and the low-cost visualizations, and watch the result on the {ref}`Usage page <see-what-it-uses>`. Mesa must be installed (Debian and Ubuntu: `libegl-mesa0` and `libgl1-mesa-dri`; Fedora: `mesa-dri-drivers` and `mesa-libEGL`; Arch: `mesa`). If no CPU renderer is available, Sonolux refuses to draw rather than quietly use the GPU: the instance shows `no output`, and `sonolux status` says why.
+That is still far more than a GPU needs. Pair software rendering with `desktop_fps = 30` (or lower), a smaller `render_scale` and the low-cost visualizations, and watch the result on the {ref}`Usage page <see-what-it-uses>`. Mesa must be installed (Debian and Ubuntu: `libegl-mesa0` and `libgl1-mesa-dri`; Fedora: `mesa-dri-drivers` and `mesa-libEGL`; Arch: `mesa`). If no CPU renderer is available, Sonolux refuses to draw rather than quietly use the GPU: the instance shows `no output`, and `sonolux status` says why.
 
 You can set it in three ways:
 
 * the config file, as above;
 * `--gpu auto|software` on any command (or `SONOLUX_GPU`), which wins over the config file, also after `sonolux reload`;
-* the control panel: Settings, Performance, *Use the graphics card* (on is `auto`, off is `software`).
+* the control panel: Settings, Performance, *Use the GPU* (on is `auto`, off is `software`).
 
 A change applies at once. The running visualizer restarts itself in place and keeps its instances, visualization, palette, parameters, opacity and pause state. Control commands sent meanwhile wait a moment for their answer. Unlike `fps` and `vsync`, you do not need to restart anything by hand.
 

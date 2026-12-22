@@ -1,10 +1,11 @@
 id = "phosphor"
 name = "Phosphor"
-description = "A stereo vector scope: the left and right channels steer a glowing beam that leaves fading phosphor trails, like an old oscilloscope."
+description = "A stereo vector scope: the left and right channels steer a glowing beam that leaves fading phosphor trails, like an old oscilloscope. Each kick punches the scope's gain so the trace swells out and whitens while a pale echo of it bursts outwards, each snare splits the beam into two amber traces that slide back together, and hi-hats glint along the trace. Each note flares the beam, moves and tilts the trace towards its pitch, colours it (low notes bluer, high notes greener) and strikes a bright mark on a dial round the scope, so a melody pulses and leaves a trail of dots. A riser grows, spins, churns and brightens the trace into a glowing disc while the graticule lights up, until the drop's first kick wipes the screen; after a riser the trace stays larger, with longer trails, for a while."
 category = "modern"
 tags = ["waveform", "stereo", "oscilloscope", "retro", "desktop"]
 transparent = true
 cost = "low"
+thumbnail_time = 46.2
 
 [defaults]
 palette = "bioluminescence"
@@ -28,7 +29,7 @@ default = 0.4
 min = 0.0
 max = 1.0
 step = 0.05
-description = "How long the phosphor keeps glowing after the beam has passed"
+description = "How long the phosphor keeps glowing after the beam has passed (a riser and the drop make it glow longer)"
 
 [[param]]
 id = "brightness"
@@ -38,7 +39,7 @@ default = 1.0
 min = 0.2
 max = 3.0
 step = 0.05
-description = "Intensity of the beam"
+description = "Intensity of the beam and of its flares on the beat"
 
 [[param]]
 id = "size"
@@ -49,6 +50,22 @@ min = 0.4
 max = 1.5
 step = 0.01
 description = "Size of the scope relative to the surface"
+
+# Music state, one texel each: kick, snare, hi-hat and note trackers (each
+# hit one clean event at any frame rate), a riser's build-up and the drop,
+# and the beam's place set by the latest note (see phosphor.glsl).
+[[buffer]]
+id = "events"
+size = [8, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+[[pass]]
+name = "events"
+fragment = "events.frag"
+target = "events"
+inputs = ["events"]
 
 # The two deflection signals, one texel per sample: r = left, g = right,
 # lightly smoothed and with most of the bass taken out (the bass scales the
@@ -65,7 +82,7 @@ persistent = true
 name = "deflect"
 fragment = "deflect.frag"
 target = "deflect"
-inputs = ["deflect"]
+inputs = ["deflect", "events"]
 
 # Automatic gain: the trace's recent peak (rises fast, falls slowly).
 [[buffer]]
@@ -82,7 +99,9 @@ target = "level"
 inputs = ["level", "deflect"]
 
 # Phosphor screen at half resolution: decays every frame, the beam is
-# added on top, and the display pass shows it as soft light.
+# added on top, and the display pass shows it as soft light. r = energy;
+# g and b = energy times the note's hue turn and the snare's amber, so the
+# afterglow keeps the colour each trace was burnt in.
 [[buffer]]
 id = "screen"
 scale = 0.5
@@ -94,23 +113,23 @@ persistent = true
 name = "decay"
 fragment = "decay.frag"
 target = "screen"
-inputs = ["screen"]
+inputs = ["screen", "events"]
 
 [[pass]]
 name = "burn"
 vertex = "beam.vert"
 fragment = "burn.frag"
 target = "screen"
-inputs = ["deflect", "level"]
+inputs = ["deflect", "level", "events"]
 primitive = "triangle-strip"
 vertices = 4
-instances = 1023
+instances = 3070
 blend = "add"
 
 [[pass]]
 name = "glow"
 fragment = "glow.frag"
-inputs = ["screen"]
+inputs = ["screen", "events"]
 blend = "premultiplied"
 
 # The live beam, crisp, at full resolution.
@@ -118,8 +137,8 @@ blend = "premultiplied"
 name = "beam"
 vertex = "beam.vert"
 fragment = "beam.frag"
-inputs = ["deflect", "level"]
+inputs = ["deflect", "level", "events"]
 primitive = "triangle-strip"
 vertices = 4
-instances = 1023
+instances = 3070
 blend = "add"

@@ -1,10 +1,11 @@
 id = "cymatics"
 name = "Cymatics"
-description = "Glowing sand on a vibrating Chladni plate: the loudest note picks the plate's resonant mode and the grains dance onto its nodal lines."
+description = "Glowing sand on a vibrating Chladni plate that the music plays. The loudest tone picks the plate's resonant mode and the grains dance onto its nodal lines; each note of a melody taps the plate where its pitch sits (low notes low on the left, high notes high on the right, like keys), so the sand there hops and glows in the note's colour and a melody walks across a clean figure. Each kick strikes the plate at its centre and a ring wave runs out to the rim, throwing the sand outward as it passes; each snare rattles the whole plate so the figure shivers into pale, glittering dust and snaps back; hi-hats make a few grains glint. A riser shakes the plate harder step by step: the figures climb to ever more intricate modes, the sand trembles, loose sand dances round the edges and the plate glows between the lines, until the drop's first kick throws the sand into a new figure; after a drop the figures stay busier and hotter for a while."
 category = "modern"
 tags = ["particles", "physics", "geometric", "fullscreen"]
 transparent = false
 cost = "medium"
+thumbnail_time = 40.3
 
 [defaults]
 palette = "gold"
@@ -29,7 +30,7 @@ default = 1.0
 min = 0.2
 max = 2.5
 step = 0.05
-description = "How hard the plate shakes the sand"
+description = "How hard the plate shakes the sand, between hits and as a riser builds"
 
 [[param]]
 id = "complexity"
@@ -41,11 +42,11 @@ max = 1.0
 step = 0.05
 description = "Shifts the plate's tuning: higher favours intricate, high-order figures"
 
-# Plate state. Texel 0: current mode, previous mode, morph 0..1, seconds held.
-# Texel 1: candidate mode, seconds it has been dominant, smoothed drive, -.
+# Plate state (see plate.frag): mode and morph, drive and intensity, one
+# hit tracker each for kick, snare, hi-hat and note, sections (riser, drop).
 [[buffer]]
 id = "plate"
-size = [2, 1]
+size = [8, 1]
 format = "rgba32f"
 filter = "nearest"
 persistent = true

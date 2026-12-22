@@ -1,6 +1,6 @@
 id = "ripples"
 name = "Ripples"
-description = "A moonlit pool: each kick drops a stone on the left, each snare splashes a ring in the middle, hi-hats patter like rain on the right, and the snare flashes the caustics on the floor below."
+description = "A moonlit pool: each kick drops a stone on the left, each snare splashes a ring in the middle, hi-hats patter like rain on the right, each note of a melody drops a pebble placed by its pitch like a key on a keyboard, and noise such as a riser builds into rain across the whole pool."
 category = "modern"
 tags = ["simulation", "water", "calm", "full-screen"]
 transparent = false
@@ -30,7 +30,7 @@ default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "How many raindrops each hi-hat sends"
+description = "How many raindrops each hi-hat sends, and how hard noise rains"
 
 [[param]]
 id = "wind"
@@ -62,11 +62,11 @@ max = 1.0
 step = 0.05
 description = "Stones and raindrops fall nearer the speaker the sound comes from (0 = by pitch only)"
 
-# Drum tracker, one texel per drum: r = hits so far, g = last pulse,
-# b = strength of a hit on this frame.
+# Hit tracker, one texel each for kick, snare, hi-hat and note: r = hits
+# so far, g = last pulse, b = strength of a hit on this frame.
 [[buffer]]
 id = "drums"
-size = [3, 1]
+size = [4, 1]
 format = "rgba32f"
 filter = "nearest"
 persistent = true
@@ -103,4 +103,4 @@ inputs = ["surface", "drums"]
 [[pass]]
 name = "composite"
 fragment = "main.frag"
-inputs = ["surface"]
+inputs = ["surface", "drums"]

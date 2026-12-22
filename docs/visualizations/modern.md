@@ -283,7 +283,7 @@ burst = 1.0
 
 <img class="sx-thumb" src="../_static/thumbs/fractal-bloom.jpg" width="384" height="216" alt="Thumbnail of the Fractal Bloom visualization">
 
-A slowly morphing Julia set that opens like a flower: each kick punches it outwards, each snare flashes its filaments, hi-hats sparkle along its edges, and the colour rings glow with the spectrum (bass outside, treble close in).
+A Julia set that opens like a flower: each kick bursts it into new fractals with a glow that grows with the beat, each snare flashes its filaments, each note of a melody shifts its petals and lights a ring by its pitch, hi-hats sparkle along its edges, and the colour rings glow with the spectrum.
 
 - **Id:** `fractal-bloom`
 - **Category:** Modern
@@ -296,7 +296,7 @@ A slowly morphing Julia set that opens like a flower: each kick punches it outwa
 |---|---|---|---|---|
 | `speed` | float | `1` | 0.2–3 | **Speed.** How fast the fractal morphs and turns |
 | `detail` | int | `96` | 32–256 | **Detail.** Iteration limit: higher shows finer filaments but costs more |
-| `burst` | float | `1` | 0–2 | **Kick punch.** How hard each kick punches the set outwards |
+| `burst` | float | `1` | 0–2 | **Kick punch.** How far each kick bursts the set into fractals, and how much it glows |
 | `bands` | float | `1` | 0.3–3 | **Colour bands.** Density of the colour rings around the set |
 
 Change them live with `sonolux param <name> <value>`, or set defaults in your config:
@@ -688,7 +688,7 @@ width = 0.7
 
 <img class="sx-thumb" src="../_static/thumbs/ripples.jpg" width="384" height="216" alt="Thumbnail of the Ripples visualization">
 
-A moonlit pool: each kick drops a stone on the left, each snare splashes a ring in the middle, hi-hats patter like rain on the right, and the snare flashes the caustics on the floor below.
+A moonlit pool: each kick drops a stone on the left, each snare splashes a ring in the middle, hi-hats patter like rain on the right, each note of a melody drops a pebble placed by its pitch like a key on a keyboard, and noise such as a riser builds into rain across the whole pool.
 
 - **Id:** `ripples`
 - **Category:** Modern
@@ -700,7 +700,7 @@ A moonlit pool: each kick drops a stone on the left, each snare splashes a ring 
 | Parameter | Type | Default | Range | What it does |
 |---|---|---|---|---|
 | `drops` | float | `1` | 0–2 | **Drops.** Size of the stones the kick drops and the rings the snare splashes |
-| `rain` | float | `1` | 0–2 | **Rain.** How many raindrops each hi-hat sends |
+| `rain` | float | `1` | 0–2 | **Rain.** How many raindrops each hi-hat sends, and how hard noise rains |
 | `wind` | float | `1` | 0–2 | **Wind.** How much a breeze ruffles the water while music plays |
 | `moon` | float | `1` | 0–1.5 | **Moon.** Brightness of the moon's reflection |
 | `follow` | float | `0.6` | 0–1 | **Follow the sound.** Stones and raindrops fall nearer the speaker the sound comes from (0 = by pitch only) |

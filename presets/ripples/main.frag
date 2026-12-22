@@ -81,5 +81,12 @@ void main() {
     float glint = pow(max(dot(n, hv), 0.0), 160.0) * smoothstep(0.03, 0.08, length(slope));
     col += mix(palette(0.95), vec3(1.0), 0.3) * glint * (0.6 + 1.2 * uHat) * mix(1.0, 0.4, uSilence) * p_moon;
 
+    // Each note lights the water where its pebble fell, coloured by pitch,
+    // so a melody reads as keys lighting up, not just more rings.
+    vec2 np = notePos(texelFetch(drums, ivec2(3, 0), 0).r);
+    vec2 dn = (gridUv(vUv, uAspect) - np) * vec2(GRID_ASPECT, 1.0);
+    float keyGlow = exp(-dot(dn, dn) / 0.003) * uNote;
+    col += mix(palette(0.4 + 0.55 * np.x), vec3(1.0), 0.35) * keyGlow * 1.1;
+
     fragColor = vec4(col, 1.0);
 }

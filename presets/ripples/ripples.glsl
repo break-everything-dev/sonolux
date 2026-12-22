@@ -18,6 +18,15 @@ float followSound(float x, float bal) {
     return mix(x, target, clamp(abs(bal) * p_follow, 0.0, 1.0));
 }
 
+// Where note n lands (grid uv): x by pitch, about 200 Hz to 1.5 kHz across
+// the pool (where most melodies sit), so a melody runs up and down the
+// water like hands on a keyboard; y is random per note.
+vec2 notePos(float n) {
+    float x = 0.06 + 0.88 * clamp((uNotePitch - 0.33) / 0.29, 0.0, 1.0);
+    float y = 0.15 + 0.7 * hash11(n * 2.39 + 31.0 + uSeed);
+    return vec2(x, y);
+}
+
 // Where hit n of a drum lands (grid uv). Each drum has its own stretch of
 // the pool, low to high pitch from left to right: kick x0 = 0.1, snare
 // 0.4, hi-hat 0.66, each about a quarter of the width. Hits are pulled

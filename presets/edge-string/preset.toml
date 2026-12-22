@@ -1,11 +1,11 @@
 id = "edge-string"
 name = "Edge String"
-description = "A fine line round the edges of the screen, for films and games: a plain, calm rectangle when it is quiet. The music plucks it like a string, and the waves run round the frame and settle; beats pluck it on the side the sound comes from."
+description = "A fine line round the edges of the screen, for films and games: a plain, calm rectangle when it is quiet. The music plucks it like a string, and the waves run round the frame and settle: each kick plucks the bottom edge deep and wide, each snare snaps a sharp kink into both sides, hi-hats tick near the top corners, each note of a melody plucks the top edge where its pitch sits (low left, high right) and lights it in its colour, and a riser pulls the string taut until it hums and glows; the drop's first kick releases it all round the frame."
 category = "modern"
 tags = ["calm", "minimal", "stereo", "cinematic", "waveform", "desktop"]
 transparent = true
 cost = "low"
-thumbnail_time = 44.0
+thumbnail_time = 42.55
 
 [defaults]
 palette = "pastel"
@@ -29,7 +29,7 @@ default = 0.7
 min = 0.0
 max = 2.0
 step = 0.05
-description = "How much the sound itself keeps the string moving: the left speaker shakes the left side, the right speaker the right"
+description = "How much the sound itself keeps the string gently moving between hits: the left speaker shakes the left side, the right speaker the right"
 
 [[param]]
 id = "pluck"
@@ -39,17 +39,17 @@ default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "How hard beats pluck the string"
+description = "How hard kicks, snares and notes pluck the string"
 
 [[param]]
 id = "shimmer"
 label = "Shimmer"
 kind = "float"
-default = 0.6
+default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "How much the treble makes the string tremble"
+description = "How much hi-hats tick and glint, and how much a riser makes the string hum"
 
 [[param]]
 id = "damping"
@@ -69,7 +69,7 @@ default = 0.7
 min = 0.0
 max = 1.0
 step = 0.05
-description = "Plucks land on the side of the speaker the sound comes from (0 = anywhere)"
+description = "Kicks pluck the bottom edge nearer the speaker the sound comes from (0 = anywhere along it)"
 
 [[param]]
 id = "inset"
@@ -101,8 +101,18 @@ max = 2.0
 step = 0.05
 description = "Soft light around the line"
 
+# Music state (layout in string.glsl): one texel each for the kick, snare,
+# hi-hat and note trackers and the riser.
+[[buffer]]
+id = "music"
+size = [8, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
 # The string: 1024 points evenly round the frame (t of edge.glsl).
-# r = displacement now, g = the step before (wave equation).
+# r = displacement now, g = the step before (wave equation), b = drum
+# glints, a = note light.
 [[buffer]]
 id = "wire"
 size = [1024, 1]
@@ -112,13 +122,21 @@ wrap = "repeat"
 persistent = true
 
 [[pass]]
+name = "music"
+fragment = "music.frag"
+target = "music"
+inputs = ["music"]
+
+# 24 short steps a frame, so waves can run half way round the frame a
+# second (1024 texels a step: still cheap).
+[[pass]]
 name = "waves"
 fragment = "waves.frag"
 target = "wire"
-inputs = ["wire"]
-repeat = 6
+inputs = ["wire", "music"]
+repeat = 24
 
 [[pass]]
 name = "line"
 fragment = "line.frag"
-inputs = ["wire"]
+inputs = ["wire", "music"]

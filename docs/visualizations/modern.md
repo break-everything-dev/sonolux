@@ -182,7 +182,7 @@ drift = 0.5
 
 <img class="sx-thumb" src="../_static/thumbs/edge-string.jpg" width="384" height="216" alt="Thumbnail of the Edge String visualization">
 
-A fine line round the edges of the screen, for films and games: a plain, calm rectangle when it is quiet. The music plucks it like a string, and the waves run round the frame and settle; beats pluck it on the side the sound comes from.
+A fine line round the edges of the screen, for films and games: a plain, calm rectangle when it is quiet. The music plucks it like a string, and the waves run round the frame and settle: each kick plucks the bottom edge deep and wide, each snare snaps a sharp kink into both sides, hi-hats tick near the top corners, each note of a melody plucks the top edge where its pitch sits (low left, high right) and lights it in its colour, and a riser pulls the string taut until it hums and glows; the drop's first kick releases it all round the frame.
 
 - **Id:** `edge-string`
 - **Category:** Modern
@@ -194,11 +194,11 @@ A fine line round the edges of the screen, for films and games: a plain, calm re
 | Parameter | Type | Default | Range | What it does |
 |---|---|---|---|---|
 | `amplitude` | float | `1` | 0.2–3 | **Swing.** How far the string swings when plucked |
-| `drive` | float | `0.7` | 0–2 | **Sound.** How much the sound itself keeps the string moving: the left speaker shakes the left side, the right speaker the right |
-| `pluck` | float | `1` | 0–2 | **Pluck.** How hard beats pluck the string |
-| `shimmer` | float | `0.6` | 0–2 | **Shimmer.** How much the treble makes the string tremble |
+| `drive` | float | `0.7` | 0–2 | **Sound.** How much the sound itself keeps the string gently moving between hits: the left speaker shakes the left side, the right speaker the right |
+| `pluck` | float | `1` | 0–2 | **Pluck.** How hard kicks, snares and notes pluck the string |
+| `shimmer` | float | `1` | 0–2 | **Shimmer.** How much hi-hats tick and glint, and how much a riser makes the string hum |
 | `damping` | float | `0.4` | 0–1 | **Settling.** How quickly the waves die down (0 = they ring for long) |
-| `follow` | float | `0.7` | 0–1 | **Follow the sound.** Plucks land on the side of the speaker the sound comes from (0 = anywhere) |
+| `follow` | float | `0.7` | 0–1 | **Follow the sound.** Kicks pluck the bottom edge nearer the speaker the sound comes from (0 = anywhere along it) |
 | `inset` | float | `0.035` | 0.01–0.1 | **Inset.** Distance of the line from the screen edge, as a fraction of its shorter side |
 | `thickness` | float | `1.6` | 0.5–5 | **Thickness.** Line thickness (pixels on a 1080p screen; scales with the output) |
 | `glow` | float | `0.8` | 0–2 | **Glow.** Soft light around the line |
@@ -210,7 +210,7 @@ Change them live with `sonolux param <name> <value>`, or set defaults in your co
 amplitude = 1.0
 drive = 0.7
 pluck = 1.0
-shimmer = 0.6
+shimmer = 1.0
 damping = 0.4
 follow = 0.7
 inset = 0.035

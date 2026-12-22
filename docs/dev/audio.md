@@ -105,6 +105,26 @@ All constants live next to the code they tune (`src/analyzer/*.rs`).
    bass notes), 23 ms; snare 89 %, 100 %, 19 ms; hat 97 %, 100 %, 10 ms
    (`examples/drums.rs`). Off-beat bass notes can count as kicks, and bright
    synth plucks as hats.
+   **Notes and noise** (`analyzer/notes.rs`, same hop, own window). A
+   2048-sample window at 48 kHz (~43 ms, the spectrum's low-latency shape,
+   so ~10 ms behind) resolves harmonics between 180 Hz and 5 kHz. Rise per
+   bin against the max-filtered spectrum two hops back. A note makes a few
+   bins rise sharply, noise many a little: the note flux is the mean rise
+   of the band's top 10 % of bins, and those bins must hold at least 45 %
+   of the band's rise. A note fires on the upward crossing of median +
+   2·MAD (as a std) of the last second, above a floor of 0.08 and an echo
+   of the previous note (50 %, 60 ms), at least 60 ms apart; lasting noise
+   raises the bar (×(1 + 1.5·noise)), because noise makes a few random
+   bins rise sharply too. Pitch: the lowest spectral peak that rose by at
+   least half the largest peak rise (usually the fundamental), refined
+   between bins. The pulse decays with 150 ms. On
+   `tools/gen_test_song.py`'s breakdown arpeggio (a note every 125 ms):
+   64 % found while the riser is quiet and none false
+   (`examples/notes.rs`); misses are mostly a note an octave below the one
+   before it, whose harmonics were already sounding. The noise level is
+   the spectral flatness of 1–12 kHz (0.12 → 0, 0.45 → 1) times that
+   band's loudness, rising with 0.3 s and falling with 0.5 s: about 0.1
+   under drums, up to 1 at the top of the riser.
 6. **Tempo** (`analyzer/tempo.rs`). Every 0.5 s: autocorrelation (via FFT) of
    the last 7.7 s of beat ODF; candidate periods for 70–180 BPM scored with
    their 2× and 4× multiples and a mild preference around 120 BPM; half-lag

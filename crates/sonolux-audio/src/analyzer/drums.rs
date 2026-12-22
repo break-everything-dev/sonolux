@@ -179,14 +179,7 @@ impl Drum {
         let m = self.filled;
         if m >= 8 {
             let (mean, deviation) = if self.band.robust {
-                self.scratch.clear();
-                self.scratch.extend_from_slice(&self.history[..m]);
-                let mid = m / 2;
-                let median = *self.scratch.select_nth_unstable_by(mid, f32::total_cmp).1;
-                for v in &mut self.scratch {
-                    *v = (*v - median).abs();
-                }
-                (median, 1.4826 * *self.scratch.select_nth_unstable_by(mid, f32::total_cmp).1)
+                median_mad(&self.history[..m], &mut self.scratch)
             } else {
                 let (mut sum, mut sum2) = (0.0f32, 0.0f32);
                 for &v in &self.history[..m] {
@@ -299,4 +292,21 @@ fn band_rise(rise: &[f32], (lo, hi): (usize, usize)) -> (f32, f32) {
         0.0
     };
     (flux, spread)
+}
+
+/// Median of `values` and their median absolute deviation scaled to a
+/// standard deviation (×1.4826), robust to the outliers that hits are.
+/// `scratch` is reused to avoid allocating; (0, 0) when empty.
+pub(super) fn median_mad(values: &[f32], scratch: &mut Vec<f32>) -> (f32, f32) {
+    if values.is_empty() {
+        return (0.0, 0.0);
+    }
+    scratch.clear();
+    scratch.extend_from_slice(values);
+    let mid = values.len() / 2;
+    let median = *scratch.select_nth_unstable_by(mid, f32::total_cmp).1;
+    for v in scratch.iter_mut() {
+        *v = (*v - median).abs();
+    }
+    (median, 1.4826 * *scratch.select_nth_unstable_by(mid, f32::total_cmp).1)
 }

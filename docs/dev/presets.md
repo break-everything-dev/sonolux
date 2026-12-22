@@ -162,6 +162,9 @@ layout(std140) uniform SonoluxFrame {
     float uKick;              // kick drum pulse: 0.4..1 at a hit, decays in ~0.25 s
     float uSnare;             // snare / clap pulse, decays in ~0.3 s
     float uHat;               // hi-hat pulse, decays in ~0.1 s
+    float uNote;              // note pulse (a key, a pluck, a syllable), decays in ~0.4 s
+    float uNotePitch;         // pitch of the latest note, 0..1 on the spectrum's axis
+    float uNoise;             // lasting noise (a riser, hiss), 0..1, rises over ~0.3 s
 };
 ```
 
@@ -296,6 +299,14 @@ the same values on every GPU. Helpers that need `gl_FragCoord` or derivatives
   note can count as a kick. Give each a distinct, immediate response (the
   kick punches the main shape, the snare flashes, hats sparkle) and keep
   motion that does not follow the music slow, so the hits stand out.
+* **Notes and noise**: `uNote` jumps at each new note (a sharp rise of a few
+  harmonics between 180 Hz and 5 kHz: a piano key, a pluck, a sung
+  syllable) and `uNotePitch` gives its pitch where `spectrum()` would, so
+  `spectrum(uNotePitch)` is that note's level. Drums and beats leave
+  melodies invisible; notes fill that gap, so give them a gentler response
+  of their own, placed or coloured by pitch. `uNoise` follows noise that
+  lasts (a riser into a drop, hiss, rain-like textures) and stays low under
+  drums, so swells can build up visibly.
 * **Long sessions**: `uTime` and `uMusicTime` are 32-bit floats. They
   resolve about 1 ms after 3 hours, but `sin(uTime * 50.0)` visibly steps
   after a day. So once either reaches 3 hours (`RenderSettings::

@@ -414,6 +414,9 @@ impl Renderer {
                 kick: f.kick,
                 snare: f.snare,
                 hat: f.hat,
+                note: f.note,
+                note_pitch: f.note_pitch,
+                noise: f.noise,
                 width: f.width,
                 ..FrameUniforms::default()
             },

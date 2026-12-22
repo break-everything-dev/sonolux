@@ -286,7 +286,7 @@ $ sonolux render --preset bars --palette ocean --param bars=24 --out blue.png
 $ sonolux render --thumbnails                                          # the gallery thumbnails
 ```
 
-Without `--audio` it uses the built-in synthetic test song. With several presets and a file name, the preset id is added (`clip-aurora.gif`, `clip-pulse-ring.gif`); put `{preset}` in the name to choose where. Videos include the audio. Defaults: `--size 960x540`, `--fps 30`, and a 1.5 s `--warmup` before still frames so trails and simulations settle.
+Without `--audio` it uses the built-in synthetic test song. With several presets and a file name, the preset id is added (`clip-aurora.gif`, `clip-pulse-ring.gif`); put `{preset}` in the name to choose where. Videos include the audio. Defaults: `--size 960x540`, `--fps 30`, and a `--warmup` before still frames so trails and simulations settle (4.5 s for `--thumbnails`, 1.5 s otherwise).
 
 ## Setup commands
 

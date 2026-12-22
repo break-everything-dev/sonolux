@@ -201,7 +201,7 @@ impl Job<'_> {
     ) -> Result<()> {
         let fps = f64::from(self.args.fps);
         let dt = 1.0 / fps;
-        let render_from = (start - self.args.warmup.max(0.0)).max(0.0);
+        let render_from = (start - warmup_secs(self.args)).max(0.0);
         let analyze_from = (render_from - PREROLL_SECS).max(0.0);
         let n_pre = ((render_from - analyze_from) * fps).floor() as usize;
         let first_saved = ((start - analyze_from) * fps).round() as usize;
@@ -557,6 +557,20 @@ fn headless_renderer(
     Err(ExitError::new(EXIT_NO_GRAPHICS, failure).into())
 }
 
+/// Warm-up before a still frame when `--warmup` is not given. Thumbnails get
+/// longer: many presets build up over a few bars (trails, histories, slow
+/// envelopes), and a thumbnail should show them as they look while music plays.
+const THUMBNAIL_WARMUP_SECS: f64 = 4.5;
+/// Warm-up for other stills and clips when `--warmup` is not given.
+const DEFAULT_WARMUP_SECS: f64 = 1.5;
+
+/// Seconds rendered before each still frame: `--warmup` if given (negative or
+/// NaN counts as none), otherwise a default that depends on the mode.
+fn warmup_secs(args: &RenderArgs) -> f64 {
+    let default = if args.thumbnails.is_some() { THUMBNAIL_WARMUP_SECS } else { DEFAULT_WARMUP_SECS };
+    args.warmup.unwrap_or(default).max(0.0)
+}
+
 /// Run `sonolux render`.
 pub fn run(global: &GlobalArgs, args: &RenderArgs, boot: &Boot) -> Result<()> {
     let config = Config::load(&config_path(global))?;
@@ -702,6 +716,25 @@ pub fn run(global: &GlobalArgs, args: &RenderArgs, boot: &Boot) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
+
+    fn render_args(args: &[&str]) -> RenderArgs {
+        let mut argv = vec!["sonolux", "render"];
+        argv.extend_from_slice(args);
+        match crate::cli::Cli::try_parse_from(argv).map(|c| c.command) {
+            Ok(crate::cli::Command::Render(r)) => *r,
+            other => panic!("not a render command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn thumbnails_warm_up_longer_unless_told() {
+        assert_eq!(warmup_secs(&render_args(&["--thumbnails"])), THUMBNAIL_WARMUP_SECS);
+        assert_eq!(warmup_secs(&render_args(&["--preset", "bars", "--out", "x.png"])), DEFAULT_WARMUP_SECS);
+        assert_eq!(warmup_secs(&render_args(&["--thumbnails", "--warmup", "2"])), 2.0);
+        assert_eq!(warmup_secs(&render_args(&["--thumbnails", "--warmup=-3"])), 0.0);
+        assert_eq!(warmup_secs(&render_args(&["--thumbnails", "--warmup", "NaN"])), 0.0);
+    }
 
     #[test]
     fn targets_from_out() {

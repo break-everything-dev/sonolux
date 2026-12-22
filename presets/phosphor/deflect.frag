@@ -2,7 +2,9 @@
 // hiss on the trace) minus most of a wide local mean (the bass, which
 // would otherwise stretch everything into one tall needle).
 //
-// Like a scope's trigger, a note snaps the trace to the new sound at once.
+// Like a scope's trigger, a note snaps the trace to the new sound at once;
+// as a riser builds, the trace follows the sound ever more closely, so the
+// static churns faster.
 #include "phosphor.glsl"
 
 float channel(float x, bool left) {
@@ -41,7 +43,7 @@ void main() {
     // as flicker). A note re-triggers it, unless a drum lands with it (a
     // drum's raw burst would fill the screen).
     vec2 prev = texelFetch(deflect, ivec2(k, 0), 0).rg;
-    float ease = 1.0 - exp(-clamp(uDelta, 0.0, 0.1) / 0.05);
+    float ease = 1.0 - exp(-clamp(uDelta, 0.0, 0.1) / (0.05 * (1.0 - 0.8 * riserWind())));
     bool drum = evGet(EV_KICK).r < 0.1 || evGet(EV_SNARE).r < 0.1;
     if (evGet(EV_NOTE).r == 0.0 && !drum) {
         ease = max(ease, 0.85);

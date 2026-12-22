@@ -15,6 +15,7 @@ flat in float vTint;
 flat in float vHot;
 flat in float vGlint;
 flat in float vSpot;
+flat in float vPale;
 
 void main() {
     if (vSpot > 0.0) {
@@ -26,6 +27,6 @@ void main() {
     float along = clamp(vLocal.x, 0.0, vLen);
     float d = length(vLocal - vec2(along, 0.0));
     float spot = exp(-d * d / 1.2) + 0.15 * glowFalloff(d, 1.5) * smoothstep(vRadius, 0.0, d);
-    float e = beamEnergy(0.1, 1.6) * dwell(vLen) * spot * clamp(uDelta, 0.0, 0.1) * 1.6 * vShare;
+    float e = beamEnergy(0.1, 1.6, 0.2) * dwell(vLen) * spot * clamp(uDelta, 0.0, 0.1) * 1.6 * vShare;
     fragColor = vec4(e, e * vTint, e * vHot, 0.0);
 }

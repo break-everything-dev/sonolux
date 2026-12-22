@@ -14,24 +14,31 @@ flat in float vTint;
 flat in float vHot;
 flat in float vGlint;
 flat in float vSpot;
+flat in float vPale;
 
 void main() {
     if (vSpot > 0.0) {
+        // The dial mark: a dot with a ring round it, flashing white at the
+        // note (vPale) and settling to the note's colour.
         float r = length(vLocal) / max(pxScale(), 0.25);
-        float k = vSpot * (1.0 - uSilence) * smallScale()
-            * (2.2 * exp(-r * r / 12.0) + 0.6 * glowFalloff(r, 4.0) * smoothstep(vRadius, 0.0, r * pxScale()));
-        fragColor = vec4(hueTurn(palette(0.75), vTint) * k, k);
+        float edge = smoothstep(vRadius, 0.0, r * pxScale());
+        float dot = 2.4 * exp(-r * r / 24.0) + 0.5 * glowFalloff(r, 6.0) * edge;
+        float ring = 1.6 * vPale * exp(-(r - 12.0) * (r - 12.0) / 5.0) * edge;
+        float k = vSpot * (1.0 - uSilence) * smallScale() * (dot * (1.0 + vPale) + ring);
+        vec3 col = mix(hueTurn(palette(0.75), vTint), vec3(1.0), 0.6 * vPale);
+        fragColor = vec4(col * k, k);
         return;
     }
     float along = clamp(vLocal.x, 0.0, vLen);
     float d = length(vLocal - vec2(along, 0.0));
     float core = exp(-d * d / 1.3);
     float halo = glowFalloff(d, 1.8) * smoothstep(vRadius, 0.0, d) * 0.14;
-    float e = beamEnergy(0.35 + 0.8 * dropFresh(), 0.8) * dwell(vLen) * 0.9 * vShare;
+    float e = beamEnergy(0.35 + 0.8 * dropFresh(), 0.8, 1.8) * dwell(vLen) * 0.9 * vShare;
     vec3 col = hueTurn(mix(palette(0.78), vec3(1.0), 0.3), vTint);
     if (vHot > 1e-3) {
         col = mix(col, snareColour(col), vHot);
     }
+    col = mix(col, vec3(1.0), vPale);
     float k = (core + halo) * e;
     // A hi-hat glint: a small white spark at the segment's start.
     float g = length(vLocal) / max(pxScale(), 0.25);

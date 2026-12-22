@@ -1,6 +1,6 @@
 id = "phosphor"
 name = "Phosphor"
-description = "A stereo vector scope: the left and right channels steer a glowing beam that leaves fading phosphor trails, like an old oscilloscope. Each kick punches the scope's gain so the trace swells out, each snare splits the beam into two amber traces that slide back together, and hi-hats glint along the trace. Each note moves and tilts the trace towards its pitch, colours it (low notes bluer, high notes greener) and parks the beam for an instant on a dial round the scope, so a melody leaves a trail of dots. A riser grows, spins and brightens the trace into a glowing disc while the graticule lights up, until the drop's first kick wipes the screen; after a riser the trace stays larger, with longer trails, for a while."
+description = "A stereo vector scope: the left and right channels steer a glowing beam that leaves fading phosphor trails, like an old oscilloscope. Each kick punches the scope's gain so the trace swells out and whitens while a pale echo of it bursts outwards, each snare splits the beam into two amber traces that slide back together, and hi-hats glint along the trace. Each note flares the beam, moves and tilts the trace towards its pitch, colours it (low notes bluer, high notes greener) and strikes a bright mark on a dial round the scope, so a melody pulses and leaves a trail of dots. A riser grows, spins, churns and brightens the trace into a glowing disc while the graticule lights up, until the drop's first kick wipes the screen; after a riser the trace stays larger, with longer trails, for a while."
 category = "modern"
 tags = ["waveform", "stereo", "oscilloscope", "retro", "desktop"]
 transparent = true
@@ -123,7 +123,7 @@ target = "screen"
 inputs = ["deflect", "level", "events"]
 primitive = "triangle-strip"
 vertices = 4
-instances = 2047
+instances = 3070
 blend = "add"
 
 [[pass]]
@@ -140,5 +140,5 @@ fragment = "beam.frag"
 inputs = ["deflect", "level", "events"]
 primitive = "triangle-strip"
 vertices = 4
-instances = 2047
+instances = 3070
 blend = "add"

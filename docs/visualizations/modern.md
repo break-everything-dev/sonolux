@@ -533,7 +533,7 @@ lines = 0.5
 
 <img class="sx-thumb" src="../_static/thumbs/phosphor.jpg" width="384" height="216" alt="Thumbnail of the Phosphor visualization">
 
-A stereo vector scope: the left and right channels steer a glowing beam that leaves fading phosphor trails, like an old oscilloscope. Each kick punches the scope's gain so the trace swells out, each snare splits the beam into two amber traces that slide back together, and hi-hats glint along the trace. Each note moves and tilts the trace towards its pitch, colours it (low notes bluer, high notes greener) and parks the beam for an instant on a dial round the scope, so a melody leaves a trail of dots. A riser grows, spins and brightens the trace into a glowing disc while the graticule lights up, until the drop's first kick wipes the screen; after a riser the trace stays larger, with longer trails, for a while.
+A stereo vector scope: the left and right channels steer a glowing beam that leaves fading phosphor trails, like an old oscilloscope. Each kick punches the scope's gain so the trace swells out and whitens while a pale echo of it bursts outwards, each snare splits the beam into two amber traces that slide back together, and hi-hats glint along the trace. Each note flares the beam, moves and tilts the trace towards its pitch, colours it (low notes bluer, high notes greener) and strikes a bright mark on a dial round the scope, so a melody pulses and leaves a trail of dots. A riser grows, spins, churns and brightens the trace into a glowing disc while the graticule lights up, until the drop's first kick wipes the screen; after a riser the trace stays larger, with longer trails, for a while.
 
 - **Id:** `phosphor`
 - **Category:** Modern

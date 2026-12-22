@@ -46,7 +46,10 @@ chords, 22-30 s, with a noise riser building from 26 s into the drop),
 and the drop (drums and a melody, 30-42 s).
 
 Read every image in the packet before writing. Use the Read tool on the PNG
-files; they are images.
+files; they are images. Fine detail (small raindrops, sparkles, thin
+edges) can be lost at strip size: crop and enlarge with Python if you need
+to, check the blue busiest-spot line, and say when you are unsure rather
+than calling it missing.
 
 ## What to look for
 
@@ -68,9 +71,13 @@ files; they are images.
    morphing or drifting that has nothing to do with what is heard makes the
    reactions hard to see.
 5. **Judge within the design.** Some visuals can only express a few things
-   (for example a galaxy: how fast it turns and how it glows). If those
-   follow the music, say the design does a decent job within its limits and
-   that more would need a new design, rather than demanding the impossible.
+   (for example a galaxy: how fast it turns and how it glows). The verdict
+   rates how well what the design *does* express follows the music. If that
+   works, the design does a decent job within its limits: the verdict is at
+   least **LGTM with notes**, even if, say, the piano does not show. Asking
+   for a new kind of response (a new element, a new effect) is an idea for
+   a redesign: list it under "Ideas (need a redesign)", and let it not
+   decide the verdict.
 6. **Compare versions honestly.** Say per part of the song which version
    is better and why, including where an older version did something better
    (for example a riser that reads more clearly in B). The best result often
@@ -95,6 +102,7 @@ points, per preset:
 * A verdict per version: **LGTM**, **LGTM with notes**, or **needs work**.
 * The one to three changes that would matter most, in plain words (what
   should happen when, not shader code).
+* Ideas (need a redesign), if any, kept apart from the changes.
 
 Do not praise for the sake of it and do not soften a failure. If you are
 unsure whether something happens, say what you looked at and why you are

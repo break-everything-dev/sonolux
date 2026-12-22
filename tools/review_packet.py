@@ -182,7 +182,7 @@ def k_riser(e: dict, t: float) -> bool:
 
 
 def strips(label: str, frames: list[np.ndarray], times: np.ndarray, fps: float, markers: dict, out: Path) -> None:
-    w = 240
+    w = 300
     h = max(1, w * frames[0].shape[0] // frames[0].shape[1])
     cap_h, row_title = 30, 20
     rows = []

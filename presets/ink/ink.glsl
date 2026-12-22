@@ -15,8 +15,9 @@
 // * bass, mids and treble: three threads of their own colour keep pouring;
 // * riser: the tank starts to boil, step by step: bubbles rise from the
 //   floor, more of them and from higher up as it builds, and the water
-//   churns and glows from below, until the drop's first kick releases it
-//   and the boiled ink clears;
+//   churns and glows from below (notes glint clear on top), until the
+//   drop's first kick bursts the froth upwards in a great bloom and the
+//   boiled ink clears;
 // * after a riser: the drops are bigger and come in the palette's light
 //   end, so the drop looks different from the groove before it.
 

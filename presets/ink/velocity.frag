@@ -34,6 +34,7 @@ void main() {
     vec4 rs = musicAt(T_RISER);
     float wind = riserWind(rs);
     float open = dropOpen(rs);
+    float boom = dropRelease(rs);
 
     // Self-advection.
     vec2 v0 = velAt(c);
@@ -68,11 +69,18 @@ void main() {
     // so it lands at once at any frame rate.
     if (hitNow(kick)) {
         vec2 dp = dropPos(kick.a);
-        float boom = dropRelease(rs);
         float r = (0.07 + 0.03 * open + 0.03 * boom) * clamp(p_drops, 0.3, 2.0);
         float k = kick.b * (1.0 + 0.5 * open + 0.5 * boom) * flow * alive * min(clamp(p_drops, 0.0, 2.0), 1.0);
         v += plungeAt(p, dp, r) * 1.1 * k;
         v += plungeAt(p, dp - vec2(0.0, 0.25), 0.3) * 0.35 * k;
+    }
+    // The drop's first kick also blows the froth upwards from the floor:
+    // a great jet up the middle and two smaller ones at the sides.
+    if (hitNow(kick) && boom > 0.05) {
+        float b = boom * flow * alive;
+        v -= plungeAt(p, vec2(0.0, -0.72), 0.4) * 1.3 * b;
+        v -= plungeAt(p, vec2(0.6 * outAspect(), -0.78), 0.24) * 0.9 * b;
+        v -= plungeAt(p, vec2(-0.6 * outAspect(), -0.78), 0.24) * 0.9 * b;
     }
     // A short pour after the hit keeps the jet going for a moment.
     vec2 dk = p - dropPos(kick.a);

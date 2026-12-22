@@ -30,6 +30,9 @@ vec3 darkWater(vec2 p, vec3 ink, float light, float wind, float above, float bel
 
     float m = max(ink.r, max(ink.g, ink.b));
     vec3 glow = ink * ((1.0 - exp(-m * 2.4)) / max(m, 1e-4));
+    // A soft toe: the thinnest haze glows less, so the water between the
+    // plumes reads as dark water.
+    glow *= mix(0.45, 1.0, smoothstep(0.03, 0.3, m));
     glow *= 1.0 + 0.25 * clamp(above - below, 0.0, 1.0);
     // Ink hides the water behind it a little.
     col *= exp(-m * 0.8);

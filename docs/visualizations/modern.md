@@ -378,7 +378,7 @@ steer = 0.6
 
 <img class="sx-thumb" src="../_static/thumbs/ink.jpg" width="384" height="216" alt="Thumbnail of the Ink visualization">
 
-Glowing ink in dark water. Each kick drops a big drop of ink that plunges in and blooms into a curling plume, each snare spins up a whirl that winds a bright slash into an S, hi-hats glitter across the ink, and each note of a melody drops a bead of its own colour at the surface where its pitch sits (low notes on the left, high on the right), so a melody falls as strings of beads. Bass, mids and treble feed threads of their own colour that swirl and mix. A riser makes the tank boil step by step, with bubbles rising from ever higher up, until the drop's first kick plunges in and clears it; after a riser the drops come bigger and in the palette's light colours.
+Glowing ink in dark water. Each kick drops a big drop of ink that plunges in and blooms into a curling plume, each snare spins up a whirl that winds a bright slash into an S, hi-hats glitter across the ink, and each note of a melody drops a bead of its own colour at the surface where its pitch sits (low notes on the left, high on the right), so a melody falls as strings of beads. Bass, mids and treble feed threads of their own colour that swirl and mix. A riser makes the tank boil step by step, with bubbles rising from ever higher up and the notes glinting on top, until the drop's first kick bursts the froth upwards in the song's biggest bloom; after a riser the drops come bigger and in the palette's light colours.
 
 - **Id:** `ink`
 - **Category:** Modern

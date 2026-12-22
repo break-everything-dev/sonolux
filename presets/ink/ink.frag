@@ -33,18 +33,19 @@ void main() {
     }
     float halfLife = mix(3.0, 14.0, p_linger) * mix(1.0, 0.5, uSilence);
     halfLife *= mix(0.35, 1.0, smoothstep(-1.0, -0.6, p.y));
-    // Thin haze clears sooner than thick ink, so the water between the
-    // plumes stays dark and new ink shows against it.
+    // Thin ink clears much sooner than thick ink, so dark water stays
+    // open between the plumes and new ink shows against it.
     float m = max(ink.r, max(ink.g, ink.b));
-    halfLife *= mix(0.45, 1.0, smoothstep(0.05, 0.5, m));
-    // The drop clears the ink a riser boiled up in the lower tank, so the
-    // drop's first hits land in fresh water.
-    float clearing = rs.b * exp(-rs.g / 0.6) * (1.0 - smoothstep(-0.4, 0.2, p.y));
+    halfLife *= mix(0.16, 1.0, smoothstep(0.08, 1.2, m));
+    // The drop clears the thin ink a riser boiled up in the lower tank, so
+    // the drop's burst and first hits land in fresh water.
+    float clearing = rs.b * exp(-rs.g / 0.6) * (1.0 - smoothstep(-0.4, 0.2, p.y))
+        * (1.0 - smoothstep(0.6, 1.5, m));
     halfLife *= mix(1.0, 0.2, clearing);
     ink *= exp2(-dt / halfLife);
-    // Light fades within a fraction of a second, at once on the drop so
-    // the riser's bubbles do not hide its first hits.
-    light *= exp2(-dt / (rs.g < 0.3 ? 0.08 : 0.25));
+    // Light fades within a fraction of a second, a little sooner just
+    // after the drop, so the froth bursts up and is gone.
+    light *= exp2(-dt / (rs.g < 0.4 ? 0.15 : 0.25));
 
     // Kick drop: a big drop at the surface, there in full on the frame of
     // the hit, then a short pour. Coloured by the band balance (bass ->
@@ -69,6 +70,18 @@ void main() {
     }
     ink += inkDye(tg, tb) * disc * kickInk * alive * min(drops, 1.0);
 
+    // The drop's first kick: the froth bursts upwards as a great bloom of
+    // light-coloured ink and light from the floor of the tank, the biggest
+    // of the song (the velocity pass blows it upwards).
+    float boom = dropRelease(rs);
+    if (hitNow(kick) && boom > 0.05) {
+        vec2 bc = p - vec2(0.0, -0.6);
+        vec2 bs = vec2(abs(p.x) - 0.6 * outAspect(), p.y + 0.7);
+        float bloom = exp(-dot(bc, bc) / (0.26 * 0.26)) + 0.6 * exp(-dot(bs, bs) / (0.16 * 0.16));
+        ink += inkDye(clamp(0.72 + jitter, 0.25, 0.88), 0.6) * bloom * 1.3 * boom * alive;
+        light += bloom * 1.6 * boom * alive;
+    }
+
     // Snare: a bright slash of pale ink through the whirl, which winds it
     // into an S.
     if (hitNow(snare)) {
@@ -80,7 +93,7 @@ void main() {
         float across = dot(d, vec2(-dir.y, dir.x));
         float slash = exp(-across * across / (0.02 * 0.02)) * (1.0 - smoothstep(0.5 * len, len, abs(along)));
         light += slash * 2.2 * snare.b * alive;
-        ink += inkDye(0.95, 0.75) * slash * 0.9 * snare.b * alive;
+        ink += inkDye(0.95, 0.75) * slash * 0.6 * snare.b * alive;
     }
 
     // Hi-hat: glitter on the ink, a few specks in each patch of it.
@@ -95,14 +108,18 @@ void main() {
 
     // Note: a bead of ink at the surface where its pitch sits, in the
     // pitch's own colour (at equal brightness), with a glint on the frame
-    // the key is pressed.
+    // the key is pressed. During a riser the bead clears a dark pocket in
+    // the churned ink round it and glints brighter, so the notes stay
+    // clear on top of the froth.
     float pitch = musicAt(T_PITCH).r;
     vec2 np = p - notePos(pitch);
     float bead = exp(-dot(np, np) / (0.062 * 0.062));
     float noteInk = hitEnv(note, 0.08) * 6.0 * dt;
     if (hitNow(note)) {
+        float gr = 0.042 * (1.0 + 0.35 * wind);
+        ink *= 1.0 - 0.75 * wind * exp(-dot(np, np) / (0.12 * 0.12));
         noteInk += 1.8 * note.b;
-        light += exp(-dot(np, np) / (0.042 * 0.042)) * 1.8 * note.b * alive;
+        light += exp(-dot(np, np) / (gr * gr)) * 1.8 * (1.0 + 1.2 * wind) * note.b * alive;
     }
     float nh = noteHue(pitch);
     ink += inkDye(nh, nh * 0.85) * bead * noteInk * alive;

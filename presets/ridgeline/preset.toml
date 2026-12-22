@@ -1,6 +1,6 @@
 id = "ridgeline"
 name = "Ridgeline"
-description = "Stacked lines of recent spectra, newest at the front, each hiding the ones behind it: an homage to the classic pulsar plot. Each kick fires a white-hot pulse up the middle of the newest line and makes the range heave, a snare bursts jagged across the flanks, and hi-hats tick on the shoulders; each note raises a sharp peak at its pitch, so a melody climbs the stack as a trail of peaks; a riser crackles with static that spreads back step by step until the drop's first kick clears it. Every mark recedes with the line it landed on, and after a riser the pulses stand taller and the lines a shade brighter for a while."
+description = "Stacked lines of recent spectra, newest at the front, each hiding the ones behind it: an homage to the classic pulsar plot. Each kick fires a white-hot pulse up the middle of the newest line and makes the range heave, a snare bursts jagged across the flanks, and hi-hats tick near the outer ends; each note raises a sharp peak at its pitch that glows in the palette's bright colour, so a melody climbs the stack as a trail of peaks; a riser crackles with static that spreads back step by step until the drop's first kick clears it and erupts across the whole line. Every mark recedes with the line it landed on, and after a riser the front of the range, its pulses and its notes stand taller for a while."
 category = "modern"
 tags = ["spectrum", "history", "minimal", "monochrome", "desktop"]
 transparent = true

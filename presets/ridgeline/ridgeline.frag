@@ -9,8 +9,10 @@
 // in the middle, snares burst across the flanks, hi-hats tick on the
 // shoulders, notes peak at their pitch and a riser crackles with static.
 // Here a kick also makes the whole range heave and the newest lines flare,
-// fresh hits burn white-hot, a riser whitens the newest lines as it
-// builds, and after a riser (the drop) the lines run a shade brighter.
+// fresh drum hits burn white-hot and fresh notes glow in the palette's
+// bright colour, a riser whitens the newest lines as it builds, and after a
+// riser (the drop) the front of the range stands taller and the lines run a
+// shade brighter; the drop's first kick heaves it highest of all.
 
 #include "lookup.glsl"
 
@@ -19,7 +21,8 @@ struct Layout {
     float w;        // plot width at the front, px
     float y0;       // base of the front line, px
     float spacing;  // vertical distance between lines, px
-    float amp;      // tallest peak, px
+    float amp;      // tallest peak (of the front line), px
+    float front;    // extra height of the front line over the back one
     int n;          // number of lines
 };
 
@@ -34,8 +37,13 @@ Layout ridgeLayout() {
     // The kick's surge: the whole range heaves and settles, more after a
     // riser.
     vec4 slow = texelFetch(hits, ivec2(H_SLOW, 0), 0);
-    float open = texelFetch(hits, ivec2(H_STATE, 0), 0).y;
-    l.amp = amp * (1.0 + 0.12 * uBass + 0.16 * min(slow.y, 1.3) * (1.0 + 0.4 * open));
+    vec4 st = texelFetch(hits, ivec2(H_STATE, 0), 0);
+    float open = st.y;
+    // After a riser the front of the range stands taller, and the drop's
+    // first kick heaves it higher still; the back lines keep their height,
+    // so the range still fits.
+    l.front = 0.25 * open + 0.2 * st.w * exp(-st.z / 0.4);
+    l.amp = amp * (1.0 + 0.12 * uBass + 0.16 * min(slow.y, 1.3) * (1.0 + 0.4 * open)) * (1.0 + l.front);
     l.y0 = H * 0.05;
     float top = H * 0.97 - amp;
     l.spacing = max((top - l.y0) / float(l.n - 1), 1.0);
@@ -55,6 +63,7 @@ void main() {
     float open = st.y;
     float surge = min(texelFetch(hits, ivec2(H_SLOW, 0), 0).y, 1.3);
     vec3 hotCol = mix(palette(0.95), vec3(1.0), 0.6);
+    vec3 noteCol = mix(palette(0.7), vec3(1.0), 0.15);
 
     // Only lines that can reach this pixel (base + their tallest point
     // in this column + glow) can draw or hide anything here.
@@ -80,8 +89,8 @@ void main() {
         if (ends <= 0.0) {
             continue;
         }
-        float amp = l.amp * (1.0 - 0.12 * t);
-        vec3 hp = profileAt(abs(xr) * 2.0, k);
+        float amp = l.amp * (1.0 - 0.12 * t) * (1.0 + l.front * (1.0 - t)) / (1.0 + l.front);
+        vec4 hp = profileAt(abs(xr) * 2.0, k);
         float h = hp.x;
         float yc = base + amp * h;
         // Slope in px per px: d(height)/d(d) * d(d)/dx.
@@ -103,9 +112,13 @@ void main() {
         if (k == 0) {
             lc = mix(palette(0.95), vec3(1.0), 0.25) * 1.3;
         }
-        // A fresh hit burns white-hot where it rose.
+        // A fresh drum hit burns white-hot where it rose; a fresh note
+        // glows in the palette's bright colour.
+        float lit = hp.w * mix(1.0, 0.6, t);
+        lc = mix(lc, noteCol * 1.7, lit);
         float hit = hp.z * mix(1.0, 0.6, t);
         lc = mix(lc, hotCol * 1.4, hit);
+        hit = max(hit, lit);
 
         float core = clamp(halfW + 0.5 - abs(dist), 0.0, 1.0) * ends;
         float glow = glowFalloff(max(abs(dist) - halfW, 0.0), 1.5 + 2.0 * h) * smoothstep(glowR, 0.0, abs(dist));

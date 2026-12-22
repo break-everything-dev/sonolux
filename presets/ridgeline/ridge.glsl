@@ -22,8 +22,9 @@ const float HISTORY_SEC = 255.0 / 60.0;
 // 0-3: kick, snare, hi-hat and note trackers: (seconds since the last hit,
 //      the pulse last frame, strength of the last hit, hits so far)
 // 4: (riser build-up 0..1, openness after a riser 0..1, seconds since a
-//    drop cleared a build-up, 0)
-// 5: (kick impulse, kick surge 0..1.5, phase of a riser's static, 0)
+//    drop cleared a build-up, how big that build-up was 0..1)
+// 5: (kick impulse, kick surge 0..1.5, phase of a riser's static, the
+//    note pitch last frame)
 // then the most recent hits of each kind, newest in slot (hits so far mod
 // slots): (seconds since, strength, pitch on the spectrum axis for notes,
 // hits so far when it landed).

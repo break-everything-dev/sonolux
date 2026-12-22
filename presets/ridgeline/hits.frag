@@ -26,6 +26,28 @@ vec4 track(int i, float pulse, float jump) {
     return vec4(min(since, 100.0), pulse, strength, count);
 }
 
+// The note tracker, like track(). The analyzer's note pulse only rises when
+// a note is louder than what is left of the last one, so in a fast run a
+// softer note does not jump it; but the pitch of the latest note changes
+// with every note it finds, so a change of pitch is a new note too.
+vec4 trackNote(float pitchBefore) {
+    vec4 prev = texelFetch(hits, ivec2(H_NOTE, 0), 0);
+    if (uFrame < 0.5) {
+        return vec4(100.0, uNote, 0.0, 0.0);
+    }
+    float since = prev.r + clamp(uDelta, 0.0, 0.1);
+    float strength = prev.b;
+    float count = prev.a;
+    bool jumped = uNote > prev.g + 0.08;
+    bool moved = abs(uNotePitch - pitchBefore) > 1e-4 && uNote > 0.05;
+    if (jumped || moved) {
+        since = 0.0;
+        strength = max(uNote, 0.5);
+        count = mod(count + 1.0, 4096.0);
+    }
+    return vec4(min(since, 100.0), uNote, strength, count);
+}
+
 // One slot of a recent-hits ring: ages every frame, and takes the new hit
 // when it is this slot's turn.
 vec4 slot(int i, int first, int n, vec4 tracker, float pitch) {
@@ -47,12 +69,11 @@ void main() {
     vec4 kick = track(H_KICK, uKick, 0.2);
     vec4 snare = track(H_SNARE, uSnare, 0.2);
     vec4 hat = track(H_HAT, uHat, 0.2);
-    // A note's pulse can still be high when the next one comes (a fast
-    // run), so a smaller jump counts.
-    vec4 note = track(H_NOTE, uNote, 0.08);
-
     vec4 st = texelFetch(hits, ivec2(H_STATE, 0), 0);
     vec4 slow = texelFetch(hits, ivec2(H_SLOW, 0), 0);
+    // A note's pulse can still be high when the next one comes (a fast
+    // run), so a smaller jump counts, and so does a change of pitch.
+    vec4 note = trackNote(slow.w);
     // The kick's surge: each kick adds an impulse that fades over ~0.3 s;
     // the surge follows it within a frame or two, so the ridges heave on
     // the kick and settle, never jumping.
@@ -72,8 +93,10 @@ void main() {
     // within ~0.15 s and keeps it down for a moment, so the drop lands on
     // clean lines.
     float sinceDrop = min(st.z + dt, 100.0);
+    float dropSize = st.w;
     if (kick.r == 0.0 && st.x > 0.25) {
         sinceDrop = 0.0;
+        dropSize = clamp(st.x * 1.4, 0.0, 1.0);
     }
     target *= smoothstep(0.6, 1.5, sinceDrop);
     float tau = target > st.x ? 0.25 : (sinceDrop < 0.6 ? 0.05 : (kick.r < 0.3 ? 0.08 : 0.3));
@@ -87,6 +110,7 @@ void main() {
         build = 0.0;
         open = 0.0;
         sinceDrop = 100.0;
+        dropSize = 0.0;
         impulse = 0.0;
         surge = 0.0;
         phase = 0.0;
@@ -101,9 +125,9 @@ void main() {
     } else if (i == H_NOTE) {
         fragColor = note;
     } else if (i == H_STATE) {
-        fragColor = vec4(build, open, sinceDrop, 0.0);
+        fragColor = vec4(build, open, sinceDrop, dropSize);
     } else if (i == H_SLOW) {
-        fragColor = vec4(impulse, surge, phase, 0.0);
+        fragColor = vec4(impulse, surge, phase, uNotePitch);
     } else if (i < H_SNARES) {
         fragColor = slot(i, H_KICKS, N_KICKS, kick, 0.0);
     } else if (i < H_HATS) {

@@ -5,8 +5,32 @@
 // can jump, and very rarely.
 const float PERIOD = 65536.0;
 
-// Travel speed (units per second) for a smoothed energy; shared by the
-// travel pass and the tunnel pass (which needs it for motion blur).
-float travelSpeed(float energy) {
-    return p_speed * (1.0 + 12.0 * energy * energy);
+// Layout of the state buffer (one row of S_LAMPS + LAMPS texels, written
+// by travel.frag; keep its size in preset.toml in step):
+// 0: (distance, slow energy, slow bass, roll angle)
+// 1-4: kick, snare, hi-hat and note trackers: (seconds since the last hit,
+//      the pulse last frame, strength of the last hit, hits so far)
+// 5: (travel speed now, slow noise level, 0, 0)
+// 6..: one lamp per recent note: (world depth of the lamp, place on the
+//      keyboard 0..1, seconds since the note, its strength)
+const int S_TRAVEL = 0;
+const int S_KICK = 1;
+const int S_SNARE = 2;
+const int S_HAT = 3;
+const int S_NOTE = 4;
+const int S_MOTION = 5;
+const int S_LAMPS = 6;
+const int LAMPS = 8;
+
+// Travel speed (units per second) for a smoothed energy and noise level:
+// loud passages rush, and lasting noise (a riser) winds it up further.
+float travelSpeed(float energy, float noise) {
+    return p_speed * (1.0 + 10.0 * energy * energy + 14.0 * noise * noise);
+}
+
+// Where a note sits on the keyboard (0 low .. 1 high): about 200 Hz to
+// 1 kHz, where most melodies are, from its place on the spectrum axis. The
+// range is narrow so that a melody's few notes spread round the tunnel.
+float noteKey(float pitch) {
+    return clamp((pitch - 0.33) / 0.25, 0.0, 1.0);
 }

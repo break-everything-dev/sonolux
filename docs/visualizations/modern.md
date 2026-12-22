@@ -845,7 +845,7 @@ vessel = true
 
 <img class="sx-thumb" src="../_static/thumbs/wormhole.jpg" width="384" height="216" alt="Thumbnail of the Wormhole visualization">
 
-Fly through a curving tunnel of light. Loud music speeds you up; the rings flare with the spectrum and beats send pulses racing ahead.
+Fly through a curving honeycomb tunnel of light. Loud music speeds you up and the rings flare with the spectrum; each kick sends a shock ring racing down the tunnel, snares light its panels in hot colours, hi-hats make them glint, each note of a melody lights a lamp on the wall at the height of its pitch (low at the bottom, high at the top), and a riser winds you up to warp speed into the drop.
 
 - **Id:** `wormhole`
 - **Category:** Modern
@@ -856,7 +856,7 @@ Fly through a curving tunnel of light. Loud music speeds you up; the rings flare
 
 | Parameter | Type | Default | Range | What it does |
 |---|---|---|---|---|
-| `speed` | float | `1` | 0.2–3 | **Speed.** How fast you travel (it still follows the music's energy) |
+| `speed` | float | `1` | 0.2–3 | **Speed.** How fast you travel (loud music and risers still speed you up) |
 | `twist` | float | `1` | 0–2 | **Twist.** How much the tunnel bends and rolls |
 | `rings` | float | `1` | 0.5–2 | **Ring density.** How close together the spectrum rings are |
 

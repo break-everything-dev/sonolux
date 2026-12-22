@@ -103,8 +103,10 @@ All constants live next to the code they tune (`src/analyzer/*.rs`).
    snare crossing on its first rising hop while the kick band rises waits
    one hop and counts only if the band still rises by 60 % of it (a
    snare ≈ 1, a click ≈ 0.3); one already rising for two hops counts at
-   once. Each hit sets a pulse to 0.4–1 by its
-   height over the threshold, decaying with 110 / 140 / 50 ms. On
+   once. Each hit sets a pulse to 0.4–1 by its height over the threshold,
+   and always at least 0.35 above the pulse it replaces (up to 1), so every
+   hit is a jump presets can find, also a soft hit right after a loud one;
+   it decays with 110 / 140 / 50 ms. On
    `tools/gen_test_song.py`'s song: kick 95 % found, 88 % real (the rest are
    bass notes), 23 ms; snare 96 %, 100 %, 19 ms; hat 98 %, 100 %, 10 ms
    (`examples/drums.rs`). Off-beat bass notes can count as kicks, and bright
@@ -117,13 +119,15 @@ All constants live next to the code they tune (`src/analyzer/*.rs`).
    of the band's top 10 % of bins, and those bins must hold at least 45 %
    of the band's rise. A note fires on the upward crossing of median +
    2·MAD (as a std) of the last second, above a floor of 0.08 and an echo
-   of the previous note (50 %, 60 ms), at least 60 ms apart; lasting noise
+   of the previous note (50 %, 60 ms), at least 60 ms apart, on the first
+   hop of a run above the threshold where the concentration holds (within
+   two hops: a loud attack spreads its rise for a hop); lasting noise
    raises the bar (×(1 + 1.5·noise)), because noise makes a few random
    bins rise sharply too. Pitch: the lowest spectral peak that rose by at
    least half the largest peak rise (usually the fundamental), refined
-   between bins. The pulse decays with 150 ms. On
+   between bins. The pulse jumps like a drum's and decays with 150 ms. On
    `tools/gen_test_song.py`'s breakdown arpeggio (a note every 125 ms):
-   64 % found while the riser is quiet and none false
+   75 % found and none false
    (`examples/notes.rs`); misses are mostly a note an octave below the one
    before it, whose harmonics were already sounding. The noise level is
    the spectral flatness of 1–12 kHz (0.12 → 0, 0.45 → 1) times that

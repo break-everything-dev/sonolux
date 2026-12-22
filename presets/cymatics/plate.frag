@@ -8,13 +8,13 @@
 //   5: note: pulse last frame, seconds since the last note, its strength,
 //      its pitch (spectrum x)
 //   6: drums envelope, riser build 0..1, drop 0..1, riser steps taken
-//   7: morph rate (1 / seconds), -, -, -
+//   7: morph rate (1 / seconds); the note before the latest: seconds since,
+//      strength, pitch (its tap fades on its own)
 //
-// Each note picks the mode for its pitch, so every key re-forms the figure
-// (a different key, a different figure). Without notes the loudest tone
-// picks it, slowly, so chords do not flicker. A riser climbs to ever more
-// intricate modes step by step; the drop's first kick throws the sand into
-// a new figure.
+// The loudest tone picks the mode, slowly, so the figure holds clean
+// between notes and chords do not flicker; notes only tap the plate where
+// their pitch sits. A riser climbs to ever more intricate modes step by step;
+// the drop's first kick throws the sand into a new figure.
 #include "cymatics.glsl"
 
 // Spectrum x of the most prominent tonal peak between ~90 Hz and ~5 kHz;
@@ -81,7 +81,7 @@ void main() {
     vec4 s4 = cymState(CYM_HAT);
     vec4 s5 = cymState(CYM_NOTE);
     vec4 s6 = cymState(CYM_SECTION);
-    vec4 s7 = cymState(7);
+    vec4 s7 = cymState(CYM_PREV_NOTE);
     float dt = min(uDelta, 0.1);
     if (uFrame < 0.5) {
         int start = int(floor(uSeed * 5.0)) + 2;
@@ -92,7 +92,7 @@ void main() {
         s4 = s2;
         s5 = vec4(0.0, 100.0, 0.0, 0.4);
         s6 = vec4(0.0);
-        s7 = vec4(1.0 / 0.9, 0.0, 0.0, 0.0);
+        s7 = vec4(1.0 / 0.9, 100.0, 0.0, 0.4);
     }
     float alive = 1.0 - uSilence;
     float topMode = float(CYM_MODES - 1);
@@ -103,6 +103,8 @@ void main() {
     vec4 hat = track(s4, uHat, dt, hatHit);
     vec4 note = track(s5, uNote, dt, noteHit);
     note.a = noteHit ? uNotePitch : s5.a;
+    // The note before the latest one.
+    vec3 prevNote = noteHit ? vec3(s5.g, s5.b, s5.a) : vec3(min(s7.g + dt, 100.0), s7.b, s7.a);
 
     // Sections. Drums: an envelope that each kick tops up. A riser is
     // lasting noise with no drums under it; it builds a step at a time and
@@ -128,12 +130,12 @@ void main() {
     float candT = s1.g;
     float rate = s7.r;
 
-    // The register: louder sections, a drop and a riser's steps all move
-    // the figures towards higher, more intricate modes (and so does the
-    // `complexity` setting, as it does for the loudest tone).
-    float reg = 3.0 * inten + 2.5 * drop + steps + (p_complexity - 0.5) * 6.0;
+    // The tone picks the mode within a range set by the intensity: quiet
+    // passages keep to low, simple modes, loud ones to higher, busier ones
+    // (a range wide enough that a drop's melody still moves the figure).
+    // A drop and a riser's steps lift it further.
     vec2 tone = dominantTone();
-    int lo = int(inten * 9.0);
+    int lo = int(inten * 6.0);
     int hi = min(5 + int(inten * 13.0), CYM_MODES - 1);
     float toneMode = clamp(float(clamp(nearestMode(tone.x), lo, hi)) + steps + floor(2.0 * drop + 0.5), 0.0, topMode);
 
@@ -146,15 +148,6 @@ void main() {
             next = stepMode(cur, -2.0);
         }
         nextRate = 1.0 / 0.15;
-    } else if (noteHit) {
-        // Each key its own figure: low keys simple, high keys intricate. A
-        // different key that lands on the same mode steps one mode its way.
-        next = clamp(floor((uNotePitch - 0.34) * 40.0 + reg + 0.5), 0.0, topMode);
-        float dp = uNotePitch - s5.a;
-        if (abs(next - cur) < 0.5 && abs(dp) > 0.012) {
-            next = stepMode(cur, dp > 0.0 ? 1.0 : -1.0);
-        }
-        nextRate = 1.0 / 0.1;
     } else if (steps > stepsPrev) {
         // Each step of a riser climbs one mode.
         next = stepMode(cur, 1.0);
@@ -169,8 +162,7 @@ void main() {
                 candT = 0.0;
             }
         }
-        // Notes hold the plate for a moment; then the tone may move it.
-        if (abs(cand - cur) > 0.5 && candT > 0.3 && held > 1.4 && morph >= 1.0 && note.g > 0.8) {
+        if (abs(cand - cur) > 0.5 && candT > 0.3 && held > 1.4 && morph >= 1.0) {
             next = cand;
             nextRate = 1.0 / 0.9;
         }
@@ -182,7 +174,7 @@ void main() {
         held = 0.0;
         rate = nextRate;
     }
-    if (noteHit || dropHit) {
+    if (dropHit) {
         cand = cur;
         candT = 0.0;
     }
@@ -210,7 +202,7 @@ void main() {
     } else if (texel == CYM_SECTION) {
         outv = vec4(drums, riser, drop, steps);
     } else {
-        outv = vec4(rate, 0.0, 0.0, 0.0);
+        outv = vec4(rate, prevNote);
     }
     fragColor = outv;
 }

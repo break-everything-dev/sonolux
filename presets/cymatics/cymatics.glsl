@@ -3,11 +3,11 @@
 // A square plate (-1..1) with free edges, driven at its centre. Its standing
 // waves are psi = cos(n pi x) cos(m pi y) + cos(m pi x) cos(n pi y) (only this
 // symmetric combination couples to a central drive), with resonant frequency
-// proportional to n^2 + m^2. Each note of a melody picks the mode for its
-// pitch (without notes, the loudest tone does); sand is thrown off the moving
-// parts and settles on the nodal lines (psi = 0). Drums strike the plate:
-// the kick from the centre bolt (a ring wave runs out to the rim), the snare
-// rattles it all at once.
+// proportional to n^2 + m^2. The loudest tone picks the mode whose
+// resonance lies closest to it; sand is thrown off the moving parts and
+// settles on the nodal lines (psi = 0). Drums strike the plate: the kick
+// from the centre bolt (a ring wave runs out to the rim), the snare rattles
+// it all at once. Each note taps it where its pitch sits.
 
 const int CYM_MODES = 17;
 const ivec2 CYM_MODE[CYM_MODES] = ivec2[](
@@ -21,6 +21,7 @@ const int CYM_SNARE = 3;
 const int CYM_HAT = 4;
 const int CYM_NOTE = 5;
 const int CYM_SECTION = 6;
+const int CYM_PREV_NOTE = 7;
 
 // Plate half-size in screen units (y -1..1): a rectangular plate that fills
 // the frame, whatever its aspect. The square-plate modes are stretched to
@@ -95,9 +96,41 @@ float cymDrop() {
     return cymState(CYM_SECTION).b;
 }
 
-// Pitch of the latest note as 0 (low) .. 1 (high) over a melody's range.
-float cymPitch() {
-    return clamp((cymState(CYM_NOTE).a - 0.33) / 0.22, 0.0, 1.0);
+// A note's pitch (spectrum x) as 0 (low) .. 1 (high) over a melody's range.
+float cymPitchT(float pitchX) {
+    return clamp((pitchX - 0.33) / 0.22, 0.0, 1.0);
+}
+
+// A note's colour: deep for low keys, pale for high ones.
+vec3 cymNoteColor(float pitchX) {
+    return palette(0.42 + 0.55 * cymPitchT(pitchX));
+}
+
+// Where a note taps the plate, in screen units: low notes low on the left,
+// high notes high on the right, like keys, so a run of notes walks across.
+vec2 cymTapPoint(float pitchX) {
+    float t = cymPitchT(pitchX);
+    return vec2(mix(-0.8, 0.8, t), mix(-0.4, 0.4, t)) * cymPlate();
+}
+
+// One note's tap at screen point s (note state: g = seconds since, b =
+// strength, a = pitch): its strength, decaying over `tau`, near its spot.
+float cymTapAt(vec2 s, vec4 n, float tau) {
+    vec2 d = s - cymTapPoint(n.a);
+    return n.b * exp(-n.g / tau) * exp(-dot(d, d) / 0.07);
+}
+
+// The taps of the latest note and the one before it (which fades on its
+// own rather than vanishing when the next note comes).
+float cymTap(vec2 s, float tau) {
+    return cymTapAt(s, cymState(CYM_NOTE), tau) + cymTapAt(s, cymState(CYM_PREV_NOTE), tau);
+}
+
+// The taps' colour weighted by their strength (divide by cymTap for the hue).
+vec3 cymTapLight(vec2 s, float tau) {
+    vec4 a = cymState(CYM_NOTE);
+    vec4 b = cymState(CYM_PREV_NOTE);
+    return cymNoteColor(a.a) * cymTapAt(s, a, tau) + cymNoteColor(b.a) * cymTapAt(s, b, tau);
 }
 
 // The kick's ring wave at screen point s (plate centre at 0): 0..~1 on its

@@ -42,7 +42,7 @@ scenery = true
 
 <img class="sx-thumb" src="../_static/thumbs/cymatics.jpg" width="384" height="216" alt="Thumbnail of the Cymatics visualization">
 
-Glowing sand on a vibrating Chladni plate that the music plays. Each note of a melody rings the plate in the mode for its pitch (low keys simple figures, high keys intricate ones), so the sand leaps and flows into a new figure, tinted with the note's colour. Each kick strikes the plate at its centre and a ring wave runs out to the rim, throwing the sand outward as it passes; each snare rattles the whole plate so the figure shivers into pale, glittering dust and snaps back; hi-hats make a few grains glint. A riser shakes the plate harder step by step: the figures climb to ever more intricate modes, the sand trembles and the plate glows between the lines, until the drop's first kick throws the sand into a new figure; after a drop the figures stay busier and hotter for a while. Without a melody, the loudest tone picks the figure.
+Glowing sand on a vibrating Chladni plate that the music plays. The loudest tone picks the plate's resonant mode and the grains dance onto its nodal lines; each note of a melody taps the plate where its pitch sits (low notes low on the left, high notes high on the right, like keys), so the sand there hops and glows in the note's colour and a melody walks across a clean figure. Each kick strikes the plate at its centre and a ring wave runs out to the rim, throwing the sand outward as it passes; each snare rattles the whole plate so the figure shivers into pale, glittering dust and snaps back; hi-hats make a few grains glint. A riser shakes the plate harder step by step: the figures climb to ever more intricate modes, the sand trembles, loose sand dances round the edges and the plate glows between the lines, until the drop's first kick throws the sand into a new figure; after a drop the figures stay busier and hotter for a while.
 
 - **Id:** `cymatics`
 - **Category:** Modern
@@ -55,7 +55,7 @@ Glowing sand on a vibrating Chladni plate that the music plays. Each note of a m
 |---|---|---|---|---|
 | `grains` | int | `24000` | 4000–32768 | **Grains.** Number of sand grains |
 | `vibration` | float | `1` | 0.2–2.5 | **Vibration.** How hard the plate shakes the sand, between hits and as a riser builds |
-| `complexity` | float | `0.5` | 0–1 | **Complexity.** Shifts the plate's tuning: higher favours intricate, high-order figures for notes and tones alike |
+| `complexity` | float | `0.5` | 0–1 | **Complexity.** Shifts the plate's tuning: higher favours intricate, high-order figures |
 
 Change them live with `sonolux param <name> <value>`, or set defaults in your config:
 

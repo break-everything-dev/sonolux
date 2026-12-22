@@ -1,12 +1,16 @@
 // Warp Bloom, composite. The trails with a prism-like radial colour
-// separation (red sampled a little inside, blue a little outside, more
-// when the music is loud), rolled off on the brightest channel so dense
+// separation (red sampled a little inside, blue a little outside: more
+// when the music is loud, flaring with each kick, widening as a riser
+// builds and after a drop), rolled off on the brightest channel so dense
 // light stays saturated, over a faint dark tint of the palette.
 #include "warp.glsl"
+#include "music.glsl"
 
 void main() {
     vec2 p = centered(vUv);
-    float ca = p_dispersion * (0.006 + 0.01 * uEnergy);
+    vec4 rs = musicAt(T_RISER);
+    float kick = hitEnv(musicAt(T_KICK), 0.15);
+    float ca = p_dispersion * (0.006 + 0.01 * uEnergy + 0.008 * kick + 0.02 * riserWind(rs) + 0.006 * dropOpen(rs));
     vec3 light;
     light.r = texture(trail, toUv(p * (1.0 - ca))).r;
     light.g = texture(trail, vUv).g;

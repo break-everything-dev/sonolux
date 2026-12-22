@@ -135,7 +135,7 @@ ribbon = 1.0
 
 <img class="sx-thumb" src="../_static/thumbs/warp-bloom.jpg" width="384" height="216" alt="Thumbnail of the Warp Bloom visualization">
 
-Psychedelic light trails bent by ever-changing warp fields, with bright spark sprays on every onset.
+Psychedelic light trails bent by a warp field the music plays. Each kick blooms it outward from a new spot in a white-gold ring of sparks and hands the trails to a new swirl (a breathing ripple, a vortex, eddies or a pull), each snare twists everything round and throws a bright cyan bar of sparks that swings round with it, hi-hats glitter on the lines, and each note of a melody pinches the two light lines where its pitch sits (low notes on the left, high on the right), tilts them by its pitch and rings a ring in its colour. Without drums the field calms so a melody plays on clear lines. A riser coils the trails into a tightening spiral that spins faster and faster as sparks stream in from the edges, until the drop's first kick blows it all out in a burst; after a drop the lines turn gold and the blooms come bigger.
 
 - **Id:** `warp-bloom`
 - **Category:** Retro
@@ -146,8 +146,8 @@ Psychedelic light trails bent by ever-changing warp fields, with bright spark sp
 
 | Parameter | Type | Default | Range | What it does |
 |---|---|---|---|---|
-| `warp` | float | `1` | 0–2.5 | **Warp strength.** How strongly the light trails are bent and swirled |
-| `sparks` | float | `1` | 0–2 | **Sparks.** How many sparks each onset sprays out |
+| `warp` | float | `1` | 0–2.5 | **Warp strength.** How strongly the music bends and swirls the light trails: kick blooms, snare twists and a riser's spiral |
+| `sparks` | float | `1` | 0–2 | **Sparks.** How many sparks the kick, snare, hi-hats, notes and a riser throw out |
 | `trails` | float | `0.7` | 0–1 | **Trails.** How long the light trails linger |
 | `dispersion` | float | `0.6` | 0–1.5 | **Colour fringes.** Prism-like colour separation of the trails |
 

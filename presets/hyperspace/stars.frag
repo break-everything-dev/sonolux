@@ -6,6 +6,7 @@ flat in float vHalfW;
 flat in float vGlow;
 flat in vec3 vColor;
 flat in float vBright;
+flat in float vBody;
 
 void main() {
     float x = clamp(vLocal.x, 0.0, vLen);
@@ -19,7 +20,8 @@ void main() {
     float glow = glowFalloff(max(d - w, 0.0), vGlow * 0.35) * smoothstep(vGlow + w, w, d) * 0.35;
 
     vec3 hot = mix(vColor, vec3(1.0), 0.55 * smoothstep(0.7, 1.0, along));
-    float k = vBright * tailFade;
+    float headMask = exp(-(vLen - x) / (6.0 + 2.0 * vHalfW));
+    float k = vBright * tailFade * mix(vBody, 1.0, headMask);
     vec3 rgb = (hot * core + vColor * glow) * k;
     // Alpha follows the light (a star is light, not paint), so dim stars and
     // glows add a glint rather than a grey film over light wallpapers.

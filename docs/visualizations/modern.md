@@ -345,7 +345,7 @@ core = 1.0
 
 <img class="sx-thumb" src="../_static/thumbs/hyperspace.jpg" width="384" height="216" alt="Thumbnail of the Hyperspace visualization">
 
-A starfield rushing towards you: speed follows the music, strong beats stretch the stars into light-speed streaks.
+A starfield rushing towards you, faster as the music gets louder. Each kick lurches the flight forward and stretches the stars into light-speed streaks, each snare twists the field so the streaks sweep round into a pinwheel and lights a scatter of stars in hot colours, hi-hats make a few stars glint, and each note of a melody lights a beacon star at the height of its pitch (low notes below the centre, high ones above) that the flight carries past you. A riser stretches the stars further and further and makes them glitter, until the drop's first kick makes the jump with a ring of light; after a riser the flight runs faster and corkscrews for a while.
 
 - **Id:** `hyperspace`
 - **Category:** Modern
@@ -357,8 +357,8 @@ A starfield rushing towards you: speed follows the music, strong beats stretch t
 | Parameter | Type | Default | Range | What it does |
 |---|---|---|---|---|
 | `stars` | int | `2500` | 300–8000 | **Stars.** Number of stars |
-| `speed` | float | `1` | 0.2–3 | **Speed.** Cruising speed |
-| `warp` | float | `1` | 0–2 | **Warp.** How far strong beats stretch the stars |
+| `speed` | float | `1` | 0.2–3 | **Speed.** Cruising speed (loud music, kicks and risers still speed you up) |
+| `warp` | float | `1` | 0–2 | **Warp.** How far each kick (and a riser) stretches the stars into streaks |
 | `backdrop` | bool | `on` | on / off | **Backdrop.** Deep-space glow behind the stars (window and full-screen modes only) |
 | `steer` | float | `0.6` | 0–1.5 | **Follow the sound.** How far the flight turns towards the speaker the sound comes from (0 = straight ahead) |
 

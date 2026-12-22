@@ -182,7 +182,7 @@ drift = 0.5
 
 <img class="sx-thumb" src="../_static/thumbs/edge-string.jpg" width="384" height="216" alt="Thumbnail of the Edge String visualization">
 
-A fine line round the edges of the screen, for films and games: a plain, calm rectangle when it is quiet. The music plucks it like a string, and the waves run round the frame and settle: each kick plucks the bottom edge deep and wide, each snare snaps a sharp kink into both sides, hi-hats tick near the top corners, each note of a melody plucks the top edge where its pitch sits (low left, high right) and lights it in its colour, and a riser pulls the string taut until it hums and glows; the drop's first kick releases it all round the frame.
+A fine line round the edges of the screen, for films and games: a plain, calm rectangle when it is quiet that breathes gently with a soft pad. The music plucks it like a string, and the waves run round the frame and settle: each kick plucks the bottom edge deep and wide, each snare snaps a sharp kink into both sides, hi-hats tick near the top corners, each note of a melody plucks the top edge where its pitch sits (low left, high right) and lights it in its colour, and a riser pulls the string taut until a fine ripple races round it and it glows; the drop's first kick releases it all round the frame.
 
 - **Id:** `edge-string`
 - **Category:** Modern

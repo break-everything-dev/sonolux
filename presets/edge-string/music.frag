@@ -47,8 +47,9 @@ vec4 riser(vec4 kick) {
     target *= smoothstep(0.6, 1.5, sinceDrop);
     float tau = target > st.r ? 0.25 : (sinceDrop < 0.6 ? 0.04 : (kick.r < 0.3 ? 0.08 : 0.3));
     float build = mix(st.r, target, 1.0 - exp(-dt / tau));
-    // The hum quickens as the string tightens (2 to 7 swings a second).
-    float phase = mod(st.a + TAU * (2.0 + 5.0 * riserTension(st)) * dt, TAU);
+    // The hum's ripple runs faster as the string tightens (1 to 2.5 waves
+    // pass a point each second).
+    float phase = mod(st.a + TAU * (1.0 + 1.5 * riserTension(st)) * dt, TAU);
     if (uFrame < 0.5) {
         return vec4(0.0, 100.0, 0.0, 0.0);
     }

@@ -3,17 +3,19 @@
 // is divided by the slope's length so steep waves keep their thickness.
 // Excited parts glow brighter; drum glints flash white, a note lights the
 // top edge in its colour (by where it is, so by pitch), and each kick
-// brightens the whole line a moment. A riser pulls the string taut: it
-// hums with a fine standing wave that grows and quickens, and the line
+// brightens the whole line a moment. Quiet music (a soft pad) makes the
+// frame breathe gently with its level. A riser pulls the string taut: a
+// fine ripple runs round the frame, growing and quickening, and the line
 // thickens and brightens; after a drop the colours shift and the line
 // stays a little brighter. Pixels beyond the line's reach return at once.
 #include "string.glsl"
 
-// The riser's hum at t: a fine standing wave round the frame, a second,
-// finer one joining as the string tightens.
+// The riser's hum at t: a fine ripple running round the frame, a second,
+// finer one joining as the string tightens. Both travel at about the same
+// speed, so the hum flows smoothly rather than flickering in place.
 float hum(float t, float tension, float phase) {
-    return tension * (sin(TAU * 56.0 * t) * sin(phase)
-        + 0.5 * tension * sin(TAU * 91.0 * t + 1.3) * sin(2.0 * phase + 0.7));
+    return tension * (sin(TAU * 56.0 * t - phase)
+        + 0.5 * tension * sin(TAU * 91.0 * t - 2.0 * phase + 1.3));
 }
 
 void main() {
@@ -45,14 +47,18 @@ void main() {
     float light = clamp(w.b, 0.0, 1.0);
     float noteLight = clamp(w.a, 0.0, 1.0);
     float kickGlow = hitEnv(musicAt(S_KICK), 0.15);
-    float hw = 0.5 * p_thickness * k * (1.0 + 0.6 * light + 1.0 * noteLight + 0.5 * tension + 0.35 * open);
+    // Breathing: the level of quiet music, such as a soft pad; in louder
+    // music the hits take over.
+    float breath = smoothstep(0.0, 0.2, uEnergy) * (1.0 - smoothstep(0.3, 0.6, uEnergy));
+    float hw = 0.5 * p_thickness * k * (1.0 + 0.6 * light + 1.0 * noteLight + 0.5 * tension + 0.35 * open
+        + 0.3 * breath);
     float core = 1.0 - smoothstep(hw - 0.5, hw + 0.75, d);
     float glow = exp(-d / glowR) * p_glow;
 
     float excited = clamp(abs(h) * 1.5, 0.0, 1.0);
     float x = clamp(px.x / res.x, 0.0, 1.0);
     float side = mix(uEnergyL, uEnergyR, smoothstep(0.0, 1.0, x));
-    float level = (0.3 + 0.2 * uEnergy + 0.8 * excited + 0.2 * side + 0.5 * kickGlow
+    float level = (0.3 + 0.2 * uEnergy + 0.3 * breath + 0.8 * excited + 0.2 * side + 0.5 * kickGlow
         + 0.9 * light + 1.2 * noteLight + 0.5 * tension + 0.3 * open) * mix(1.0, 0.6, uSilence);
     float a = clamp((core + 0.45 * glow) * level, 0.0, 1.0);
     vec3 c = palette(e.y + 0.4 * excited + 0.01 * uTime + 0.5 * open);

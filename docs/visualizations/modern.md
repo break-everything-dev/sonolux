@@ -657,7 +657,7 @@ variety = 0.6
 
 <img class="sx-thumb" src="../_static/thumbs/ridgeline.jpg" width="384" height="216" alt="Thumbnail of the Ridgeline visualization">
 
-Stacked lines of recent spectra, newest at the front, each hiding the ones behind it: an homage to the classic pulsar plot.
+Stacked lines of recent spectra, newest at the front, each hiding the ones behind it: an homage to the classic pulsar plot. Each kick fires a white-hot pulse up the middle of the newest line and makes the range heave, a snare bursts jagged across the flanks, and hi-hats tick on the shoulders; each note raises a sharp peak at its pitch, so a melody climbs the stack as a trail of peaks; a riser crackles with static that spreads back step by step until the drop's first kick clears it. Every mark recedes with the line it landed on, and after a riser the pulses stand taller and the lines a shade brighter for a while.
 
 - **Id:** `ridgeline`
 - **Category:** Modern
@@ -669,7 +669,7 @@ Stacked lines of recent spectra, newest at the front, each hiding the ones behin
 | Parameter | Type | Default | Range | What it does |
 |---|---|---|---|---|
 | `lines` | int | `40` | 12–80 | **Lines.** Number of stacked lines |
-| `amplitude` | float | `1` | 0.3–2 | **Amplitude.** Height of the peaks |
+| `amplitude` | float | `1` | 0.3–2 | **Amplitude.** Height of the peaks, the kicks' pulses and the notes' peaks |
 | `thickness` | float | `1.4` | 0.8–3 | **Thickness.** Line thickness in pixels |
 | `width` | float | `0.7` | 0.3–1 | **Width.** Width of the plot as a fraction of the surface |
 

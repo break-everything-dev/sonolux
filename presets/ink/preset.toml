@@ -1,11 +1,11 @@
 id = "ink"
 name = "Ink"
-description = "Glowing ink in dark water: drops fall on the beat and bloom into curling plumes, while bass, mids and treble feed threads of their own colour that swirl and mix."
+description = "Glowing ink in dark water. Each kick drops a big drop of ink that plunges in and blooms into a curling plume, each snare spins up a whirl that winds a bright slash into an S, hi-hats glitter across the ink, and each note of a melody drops a bead of its own colour at the surface where its pitch sits (low notes on the left, high on the right), so a melody falls as strings of beads. Bass, mids and treble feed threads of their own colour that swirl and mix. A riser makes the tank boil step by step, with bubbles rising from ever higher up, until the drop's first kick plunges in and clears it; after a riser the drops come bigger and in the palette's light colours."
 category = "modern"
 tags = ["simulation", "fluid", "calm", "organic", "full-screen"]
 transparent = false
 cost = "high"
-thumbnail_time = 33.0
+thumbnail_time = 43.0
 
 [defaults]
 palette = "vapor"
@@ -20,7 +20,7 @@ default = 1.0
 min = 0.0
 max = 2.5
 step = 0.05
-description = "How strongly the water is stirred by the music"
+description = "How strongly the music stirs the water: the kicks' plunges, the snares' whirls, the notes' beads and a riser's boiling"
 
 [[param]]
 id = "drops"
@@ -30,7 +30,7 @@ default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "Size of the ink drops that fall on the beat"
+description = "Size of the ink drops that fall on each kick"
 
 [[param]]
 id = "threads"
@@ -59,6 +59,15 @@ max = 1.0
 step = 0.05
 description = "How long ink stays before the water clears"
 
+# Music state: kick, snare, hi-hat and note trackers, the riser, the last
+# note's pitch (layout in music.glsl).
+[[buffer]]
+id = "music"
+size = [8, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
 # Velocity (rg, centred units per second) on a coarse fixed grid.
 [[buffer]]
 id = "vel"
@@ -77,7 +86,8 @@ filter = "nearest"
 wrap = "clamp"
 persistent = true
 
-# Ink: absorbance per colour channel (Beer-Lambert), HDR.
+# Ink: rgb = glow (dark water) or absorbance per colour channel
+# (Beer-Lambert, milky water), HDR; a = light (glints, slashes, bubbles).
 [[buffer]]
 id = "dye"
 scale = 0.5
@@ -87,10 +97,16 @@ wrap = "clamp"
 persistent = true
 
 [[pass]]
+name = "music"
+fragment = "music.frag"
+target = "music"
+inputs = ["music"]
+
+[[pass]]
 name = "velocity"
 fragment = "velocity.frag"
 target = "vel"
-inputs = ["vel", "dye"]
+inputs = ["vel", "dye", "music"]
 
 [[pass]]
 name = "divergence"
@@ -116,9 +132,9 @@ inputs = ["vel", "pres"]
 name = "ink"
 fragment = "ink.frag"
 target = "dye"
-inputs = ["dye", "vel"]
+inputs = ["dye", "vel", "music"]
 
 [[pass]]
 name = "composite"
 fragment = "main.frag"
-inputs = ["dye"]
+inputs = ["dye", "music"]

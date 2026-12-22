@@ -19,5 +19,5 @@ void main() {
     if (c.y == 0 || c.y == size.y - 1) {
         v.y = 0.0;
     }
-    fragColor = vec4(clamp(v, vec2(-2.0), vec2(2.0)), 0.0, 1.0);
+    fragColor = vec4(clamp(v, vec2(-3.0), vec2(3.0)), 0.0, 1.0);
 }

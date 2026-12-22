@@ -378,7 +378,7 @@ steer = 0.6
 
 <img class="sx-thumb" src="../_static/thumbs/ink.jpg" width="384" height="216" alt="Thumbnail of the Ink visualization">
 
-Glowing ink in dark water: drops fall on the beat and bloom into curling plumes, while bass, mids and treble feed threads of their own colour that swirl and mix.
+Glowing ink in dark water. Each kick drops a big drop of ink that plunges in and blooms into a curling plume, each snare spins up a whirl that winds a bright slash into an S, hi-hats glitter across the ink, and each note of a melody drops a bead of its own colour at the surface where its pitch sits (low notes on the left, high on the right), so a melody falls as strings of beads. Bass, mids and treble feed threads of their own colour that swirl and mix. A riser makes the tank boil step by step, with bubbles rising from ever higher up, until the drop's first kick plunges in and clears it; after a riser the drops come bigger and in the palette's light colours.
 
 - **Id:** `ink`
 - **Category:** Modern
@@ -389,8 +389,8 @@ Glowing ink in dark water: drops fall on the beat and bloom into curling plumes,
 
 | Parameter | Type | Default | Range | What it does |
 |---|---|---|---|---|
-| `flow` | float | `1` | 0–2.5 | **Flow.** How strongly the water is stirred by the music |
-| `drops` | float | `1` | 0–2 | **Drops.** Size of the ink drops that fall on the beat |
+| `flow` | float | `1` | 0–2.5 | **Flow.** How strongly the music stirs the water: the kicks' plunges, the snares' whirls, the notes' beads and a riser's boiling |
+| `drops` | float | `1` | 0–2 | **Drops.** Size of the ink drops that fall on each kick |
 | `threads` | float | `1` | 0–2 | **Threads.** How much ink the music pours in as thin threads |
 | `paper` | bool | `off` | on / off | **Milky water.** Dark ink in bright, milky water instead of glowing ink in dark water |
 | `linger` | float | `0.5` | 0–1 | **Linger.** How long ink stays before the water clears |

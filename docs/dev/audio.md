@@ -92,17 +92,21 @@ All constants live next to the code they tune (`src/analyzer/*.rs`).
    in three bands: kick 35–150 Hz, snare 1.2–5 kHz, hi-hat 7–16 kHz. A hit
    fires on the upward crossing of a threshold: mean + 1.6·std of the last
    second for the kick (loud kicks lift the bar, so the bass note after a
-   kick does not count), median + k·(1.4826·MAD) for snare (k 4) and hat
-   (k 3), so quiet hats between loud kick clicks still count; above a floor
-   and a decaying echo of the previous hit. Snare and hat hits also need
-   the rise spread across the band (45 % and 35 % of its bins: noise, not a
-   note's harmonics). A kick's click rises across the snare band about as
-   much as a snare's first hop, so a snare crossing while the kick band
-   rises waits one hop and counts only if the band still rises by 60 % of
-   it (a snare ≈ 1, a click ≈ 0.3). Each hit sets a pulse to 0.4–1 by its
+   kick does not count), median + k·(1.4826·MAD) of the last half second
+   for snare (k 4) and hat (k 3), so quiet hats between loud kick clicks
+   still count and a riser's noise leaves the bar soon after a drop starts;
+   above a floor and a decaying echo of the previous hit. Snare and hat hits
+   also need the rise spread across the band (45 % and 35 % of its bins:
+   noise, not a note's harmonics); a hit fires on the first hop of a run
+   above the threshold where that holds, within two hops. A kick's click
+   rises across the snare band about as much as a snare's first hop, so a
+   snare crossing on its first rising hop while the kick band rises waits
+   one hop and counts only if the band still rises by 60 % of it (a
+   snare ≈ 1, a click ≈ 0.3); one already rising for two hops counts at
+   once. Each hit sets a pulse to 0.4–1 by its
    height over the threshold, decaying with 110 / 140 / 50 ms. On
    `tools/gen_test_song.py`'s song: kick 95 % found, 88 % real (the rest are
-   bass notes), 23 ms; snare 89 %, 100 %, 19 ms; hat 97 %, 100 %, 10 ms
+   bass notes), 23 ms; snare 96 %, 100 %, 19 ms; hat 98 %, 100 %, 10 ms
    (`examples/drums.rs`). Off-beat bass notes can count as kicks, and bright
    synth plucks as hats.
    **Notes and noise** (`analyzer/notes.rs`, same hop, own window). A

@@ -20,7 +20,8 @@
 //! snare band about as much as a snare does in its first hop. So a snare
 //! that starts with a kick (as on beats 2 and 4 of four-on-the-floor) is
 //! confirmed one hop later, if its band is still rising: a snare's noise
-//! lasts, a click has gone. Those snares show ~10 ms later; a snare on its
+//! lasts, a click has gone (one that has already risen for two hops counts
+//! at once). Those snares show ~10 ms later; a snare on its
 //! own shows at once. Presets read the pulses as `uKick`,
 //! `uSnare` and `uHat`: something to punch, flash and sparkle with.
 //!
@@ -106,8 +107,15 @@ const KICK_STARTING: f32 = 0.5;
 /// click about 0.3).
 const CONFIRM_SHARE: f32 = 0.6;
 
-/// Seconds of flux history for a band's threshold.
+/// Seconds of flux history for a band's threshold (the kick)...
 const HISTORY_SECS: f32 = 1.0;
+/// ...and for the median-based bands (snare, hat): shorter, so that after a
+/// riser or other lasting noise stops (typically at a drop), its spread
+/// leaves the threshold within half a second instead of hiding the drop's
+/// first hits.
+const ROBUST_HISTORY_SECS: f32 = 0.5;
+/// A hit may fire within this many hops of its flux crossing the threshold.
+const RUN_HOPS: u32 = 2;
 /// A bin counts towards the spread when it rose at least this share of the
 /// band's largest rise in the same hop...
 const SPREAD_SHARE: f32 = 0.3;
@@ -123,7 +131,12 @@ pub(super) struct Drum {
     history: Vec<f32>,
     pos: usize,
     filled: usize,
-    was_above: bool,
+    /// Hops the flux has been above the threshold (0 below it).
+    above_for: u32,
+    /// Whether this run above the threshold already gave a hit.
+    fired: bool,
+    /// The previous hop's flux.
+    last_flux: f32,
     since_hit: u32,
     last_strength: f32,
     min_spacing: u32,
@@ -147,14 +160,17 @@ impl Drum {
         let top = n_bins.saturating_sub(1).max(1);
         let lo = ((band.lo_hz / df).round() as usize).clamp(1, top);
         let hi = ((band.hi_hz / df).round() as usize).clamp(lo, top);
-        let len = ((HISTORY_SECS * frame_rate) as usize).max(8);
+        let secs = if band.robust { ROBUST_HISTORY_SECS } else { HISTORY_SECS };
+        let len = ((secs * frame_rate) as usize).max(8);
         Self {
             band,
             bins: (lo, hi),
             history: vec![0.0; len],
             pos: 0,
             filled: 0,
-            was_above: false,
+            above_for: 0,
+            fired: false,
+            last_flux: 0.0,
             since_hit: u32::MAX,
             last_strength: 0.0,
             min_spacing: (band.min_spacing * frame_rate).round() as u32,
@@ -199,19 +215,35 @@ impl Drum {
             self.level = flux / threshold.max(1e-6);
             let above = flux > threshold;
             let spread_ok = band_spread >= self.band.min_spread;
-            let crossing =
-                above && !self.was_above && spread_ok && allowed && self.since_hit >= self.min_spacing;
+            // A hit fires once per run above the threshold, on the first hop
+            // where everything holds, within the run's first two hops: the
+            // rise can cross a hop before it has spread across the band.
+            self.above_for = if above { self.above_for.saturating_add(1) } else { 0 };
+            if !above {
+                self.fired = false;
+            }
+            let crossing = above
+                && self.above_for <= RUN_HOPS
+                && !self.fired
+                && spread_ok
+                && allowed
+                && self.since_hit >= self.min_spacing;
             if let Some(first) = self.pending.take() {
                 if allowed && flux >= CONFIRM_SHARE * first {
                     self.hit(first.max(flux), mean, threshold);
                 }
-            } else if crossing && defer {
+            } else if crossing && defer && self.last_flux < CONFIRM_SHARE * flux {
+                // Rising for the first hop: wait one more to tell a snare
+                // from a click. (Already rising for two hops: a click has
+                // gone by then, so it counts at once.)
                 self.pending = Some(flux);
+                self.fired = true;
             } else if crossing {
                 self.hit(flux, mean, threshold);
+                self.fired = true;
             }
-            self.was_above = above;
         }
+        self.last_flux = flux;
         self.history[self.pos] = flux;
         self.pos = (self.pos + 1) % self.history.len();
         self.filled = (self.filled + 1).min(self.history.len());

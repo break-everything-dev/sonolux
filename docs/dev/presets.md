@@ -391,13 +391,22 @@ and clamps instance counts from parameters to the per-draw limit.
    should not react (e.g. a very slow hue drift).
 2. **Bass = size/weight, mids = shape/colour, treble = sparkle/detail,
    `uBeat` = punch.** Map each to something visible and distinct.
-3. **Always alive, never frantic.** At silence (`uSilence` -> 1) fade or calm
+3. **Every audible change shows.** Each drum in its own way (`uKick`,
+   `uSnare`, `uHat`), melody notes (`uNote`, placed or coloured by
+   `uNotePitch`), swells (`uNoise`), sections (`uEnergy`). A drumless
+   passage where nothing reacts reads as broken.
+4. **Hits make the visual do its own thing.** A beat should change the
+   preset's structure (a fractal bursts, a stone drops); a glow alone does
+   not read as a response. Glow on top for big hits is welcome.
+5. **Keep the character.** Calming everything so the hits stand out can
+   leave a preset dull; slow only the motion that does not follow the music.
+6. **Always alive, never frantic.** At silence (`uSilence` -> 1) fade or calm
    down gracefully; at full energy, stay readable.
-4. **No strobing.** Never flip large areas between dark and bright more than ~3
+7. **No strobing.** Never flip large areas between dark and bright more than ~3
    times per second. Beats should *pulse* (ease out), not flash.
-5. **Palette-driven colour.** Take colours from `palette()` so users can
+8. **Palette-driven colour.** Take colours from `palette()` so users can
    re-theme; hard-code only accents that define the preset's identity.
-6. **Budget.** `cost = "low"`: a handful of texture reads per pixel; `medium`:
+9. **Budget.** `cost = "low"`: a handful of texture reads per pixel; `medium`:
    fbm / a few dozen steps; `high`: raymarching or simulations (prefer reduced
    `scale` buffers and let the final pass upsample).
 
@@ -432,3 +441,29 @@ Both tools fail (non-zero exit) when the named preset does not load, and
 print why (the manifest or validation error). `--dump-shaders` without
 `--preset` and `tools/check-shaders.sh` also fail when *any* preset in the
 directory fails to load, or when no shader file was written at all.
+
+## Reviewing a change: can you see the music?
+
+`tools/review_packet.py` turns renders of the test song into a packet that
+shows what a preset does at each musical event, for a reviewer who cannot
+watch the video with its sound: a timeline of how much the picture changes
+per frame with every kick, snare, hi-hat, note and the riser drawn under it,
+frame strips around a moment in each part of the song, an overview, and
+response numbers per kind of event. Render each version over the first 42 s
+(add `@1` to a video from a build before frames were timed to their music):
+
+```bash
+python3 tools/gen_test_song.py --rate 48000 --out tools/out/test-song.wav  # also writes test-song.json with every event
+sonolux render --preset ripples --audio tools/out/test-song.wav --duration 42 \
+    --fps 30 --size 640x360 --gpu software --out tools/out/ripples-new.mp4
+tools/review_packet.py --markers tools/out/test-song.json \
+    --video A=tools/out/ripples-new.mp4 --video B=tools/out/ripples-main.mp4 \
+    --out tools/out/review-ripples/
+```
+
+The `visual-reviewer` agent (`.claude/agents/visual-reviewer.md`) reads such a
+packet and reviews the preset as an ordinary viewer would: does every
+audible change show, do hits make the visual do its own thing, did it keep
+its character. Give it neutral labels so it does not know which version is
+new. It cannot judge smoothness, timing feel or real music with vocals, so a
+person still watches the result live before a change ships.

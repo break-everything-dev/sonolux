@@ -351,5 +351,8 @@ pub(super) fn pulse_at_hit(pulse: f32, accent: f32) -> f32 {
     (0.4 + 0.6 * accent.clamp(0.0, 1.0)).max((pulse + HIT_JUMP).min(1.0))
 }
 
-/// The least a pulse jumps at a hit (unless it is already near 1).
-pub(super) const HIT_JUMP: f32 = 0.35;
+/// The least a pulse jumps at a hit (unless it is already near 1). At 30
+/// frames a second a frame can land up to 33 ms after a hit, by when the
+/// note pulse has decayed by a fifth: 0.5 keeps the jump between frames
+/// above 0.3 for notes 125 ms apart.
+pub(super) const HIT_JUMP: f32 = 0.5;

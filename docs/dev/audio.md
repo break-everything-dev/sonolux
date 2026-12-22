@@ -104,7 +104,7 @@ All constants live next to the code they tune (`src/analyzer/*.rs`).
    one hop and counts only if the band still rises by 60 % of it (a
    snare ≈ 1, a click ≈ 0.3); one already rising for two hops counts at
    once. Each hit sets a pulse to 0.4–1 by its height over the threshold,
-   and always at least 0.35 above the pulse it replaces (up to 1), so every
+   and always at least 0.5 above the pulse it replaces (up to 1), so every
    hit is a jump presets can find, also a soft hit right after a loud one;
    it decays with 110 / 140 / 50 ms. On
    `tools/gen_test_song.py`'s song: kick 95 % found, 88 % real (the rest are

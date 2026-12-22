@@ -364,3 +364,59 @@ fn a_hit_always_raises_its_pulse() {
     }
     assert!(pulse_at_hit(0.0, 1.0) > pulse_at_hit(0.0, 0.0));
 }
+
+/// At 30 frames a second, a steady run of notes 125 ms apart (so that each
+/// note barely clears the detector's adaptive bar) makes the note pulse jump
+/// by more than 0.2 from one frame to the next at nearly every note found,
+/// wherever the frames fall between the notes.
+#[test]
+fn notes_jump_between_frames_at_30_fps() {
+    let secs = 8.0f32;
+    let mut mono: Vec<f32> = (0..(secs * RATE as f32) as usize)
+        .map(|i| 0.03 * (TAU * 220.0 * i as f32 / RATE as f32).sin())
+        .collect();
+    let mut starts = Vec::new();
+    for k in 0..48 {
+        let start = 1.5 + k as f32 * 0.125;
+        starts.push(start);
+        let i0 = (start * RATE as f32) as usize;
+        let gain = 0.25;
+        for (j, v) in pluck([69.0, 72.0, 76.0, 79.0][k % 4], 0.25).iter().enumerate() {
+            if let Some(m) = mono.get_mut(i0 + j) {
+                *m += gain * v;
+            }
+        }
+    }
+    let stereo = interleave(&mono, &mono);
+    // Frames 1/30 s apart, offset from the notes by a third of a frame.
+    let per = (RATE as f32 / 30.0) as usize;
+    let mut a = Analyzer::new(&AnalysisConfig::default(), RATE);
+    a.push_interleaved(&stereo[..per / 3 * 2], 2);
+    let mut prev = 0.0f32;
+    let mut jumps = Vec::new();
+    for (n, chunk) in stereo[per / 3 * 2..].chunks_exact(per * 2).enumerate() {
+        a.push_interleaved(chunk, 2);
+        let note = a.update(1.0 / 30.0).features.note;
+        let t = (per / 3 + (n + 1) * per) as f32 / RATE as f32;
+        if note > prev + 0.2 {
+            jumps.push(t);
+        }
+        prev = note;
+    }
+    // The analyzer's own note count over the scored run, from 10 ms steps.
+    let hits = note_hits(&note_track(&mono));
+    let scored = |t: f32| (3.0..7.5).contains(&t);
+    let detected = starts
+        .iter()
+        .filter(|&&s| scored(s) && hits.iter().any(|&(t, _)| t - s >= -0.01 && t - s <= 0.05))
+        .count();
+    let jumped = starts
+        .iter()
+        .filter(|&&s| scored(s) && jumps.iter().any(|&t| t - s >= -0.01 && t - s <= 0.07))
+        .count();
+    assert!(detected >= 20, "only {detected} notes detected");
+    assert!(
+        jumped as f32 >= 0.95 * detected as f32,
+        "{jumped} of {detected} detected notes jumped between 30 fps frames"
+    );
+}

@@ -1,6 +1,6 @@
 id = "waterfall"
 name = "Waterfall"
-description = "A classic scrolling spectrogram coloured like heat: new sound appears along the top and flows down. Each kick makes the waterfall lurch forward and burns its rows hot across the bass, a snare burns across the middle and hi-hats glitter at the treble end; each note sparks at its pitch and leaves a bead, so a melody falls as a string of beads; a riser makes the newest edge glow and shimmer until the drop's first kick clears it. Add perspective to lay it out as a glowing plane."
+description = "A classic scrolling spectrogram coloured like heat: new sound appears along the top and flows down. Each kick makes the waterfall lurch forward and burns its rows hot across the bass, a snare flashes the newest edge white across its whole width and burns across the middle, and hi-hats glitter at the treble end; each note sparks at its pitch and leaves a bead, so a melody falls as a string of beads; a riser makes the newest edge glow and shimmer where it sounds until the drop's first kick clears it. Add perspective to lay it out as a glowing plane."
 category = "classic"
 tags = ["spectrum", "spectrogram", "history", "desktop"]
 transparent = true
@@ -59,12 +59,15 @@ format = "rgba32f"
 filter = "nearest"
 persistent = true
 
-# Marks per history row, newest first (see rows.frag).
+# Marks per history row, newest first (see rows.frag). Linear filtering
+# blends neighbouring rows of the drum marks; the note row is read with
+# texelFetch, which never blends.
 [[buffer]]
 id = "rows"
 size = [256, 3]
 format = "rgba32f"
-filter = "nearest"
+filter = "linear"
+wrap = "clamp"
 
 [[pass]]
 name = "hits"

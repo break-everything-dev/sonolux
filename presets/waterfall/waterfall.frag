@@ -6,14 +6,15 @@
 //
 // The music marks the history where it was heard (rows.frag), so every
 // mark falls with its own sound. A kick makes the waterfall lurch forward
-// and the rows it lands on burn hot across the bass; a snare burns across
-// the middle and a hi-hat glitters at the treble end, each with a white-hot
-// rim where it landed. Each note strikes a white spark at its pitch as the
-// key is pressed and leaves a bead on that row, so a melody falls as a
-// string of beads. A riser makes the newest edge glow and shimmer,
-// deeper and hotter as it builds; the drop's first kick clears it and
-// cools the history from before the drop, and for a while after a riser
-// the picture burns hotter and the beats lurch harder.
+// and the rows it lands on burn hot across the bass; a snare flashes the
+// newest edge white across its whole width and burns across the middle; a
+// hi-hat glitters at the treble end. Each note strikes a white spark at its
+// pitch as the key is pressed and leaves a bead on that row, so a melody
+// falls as a string of beads. A riser makes the newest edge glow and
+// shimmer where the riser sounds, deeper and hotter as it builds; the
+// drop's first kick clears it and cools the history from before the drop,
+// and for a while after a riser the picture burns hotter and the beats
+// lurch harder.
 #include "waterfall.glsl"
 
 // Level of bin u (0..1 across the plane) at age a, shaped for display.
@@ -24,13 +25,10 @@ float level(float u, float a) {
 }
 
 // Row `line` of the row buffer (0: the drum marks and the drop's cooling,
-// 2: their slope) at history row jp (0 = newest, fractional),
-// interpolated between rows.
+// 2: their slope) at history row jp (0 = newest, fractional), blended
+// between rows by the buffer's linear filter.
 vec4 marksAt(float jp, int line) {
-    float j0 = floor(jp);
-    int i0 = int(clamp(j0, 0.0, HISTORY_SPAN));
-    int i1 = int(clamp(j0 + 1.0, 0.0, HISTORY_SPAN));
-    return mix(texelFetch(rows, ivec2(i0, line), 0), texelFetch(rows, ivec2(i1, line), 0), jp - j0);
+    return texture(rows, vec2((clamp(jp, 0.0, HISTORY_SPAN) + 0.5) / 256.0, (float(line) + 0.5) / 3.0));
 }
 
 // Where each drum marks a row across the spectrum (weights for the kick,
@@ -133,10 +131,15 @@ void main() {
     // A riser: the newest edge glows and shimmers, deeper, hotter and
     // livelier as it builds (the shimmer rises towards the edge).
     float ageSec = jp / ROWS_PER_SEC;
+    // Only where the riser sounds: it is noise in the upper half of the
+    // spectrum, so the glow follows the live spectrum there and leaves the
+    // empty low end dark. It warms towards the top of the palette but
+    // never past it, so it does not white out.
     if (build > 0.02) {
+        float where = smoothstep(0.3, 0.7, u) * smoothstep(0.02, 0.3, spectrum(u * SPAN));
         float shimmer = 1.0 + (0.25 + 0.5 * build) * noise(vec2(u * 24.0, ageSec * 9.0 + slow.w));
-        float haze = smoothstep(0.02, 0.6, build) * exp(-ageSec / (0.1 + 0.5 * build)) * shimmer;
-        heat += 0.75 * haze * (1.0 - 0.5 * clamp(heat, 0.0, 1.0));
+        float haze = where * smoothstep(0.02, 0.6, build) * exp(-ageSec / (0.1 + 0.5 * build)) * shimmer;
+        heat += 0.9 * haze * max(1.0 - heat, 0.0);
     }
 
     // Notes: a white-hot bead with a soft glow where each key was struck
@@ -154,23 +157,26 @@ void main() {
     heat += 0.5 * bead;
     // The moment a key is struck, a white spark flares at its pitch just
     // under the newest edge (a streak across, a shorter one down) and falls
-    // with the row, fading within a fraction of a second. Only the last
-    // three notes can still be sparking.
+    // with the row, fading within a fraction of a second; during a riser
+    // it is bigger and lasts longer, so it shows through the riser's
+    // light. Only the last three notes can still be sparking.
     float spark = 0.0;
-    if (ageSec < 0.6) {
+    if (ageSec < 0.8) {
+        float life0 = 0.22 + 0.2 * build;
+        float rs = rb * (1.0 + 0.4 * build);
         float count = texelFetch(hits, ivec2(H_NOTE, 0), 0).a;
         for (int k = 0; k < 3; k++) {
             int si = H_NOTES + int(mod(count - float(k) + float(N_NOTES), float(N_NOTES)));
             vec4 sn = texelFetch(hits, ivec2(si, 0), 0);
-            float life = exp(-sn.x / 0.2);
+            float life = exp(-sn.x / life0);
             if (sn.y <= 0.0 || life < 0.02) {
                 continue;
             }
             float dx = (u - sn.z / SPAN) * pxU;
             float dy = (jp - sn.x * ROWS_PER_SEC - 3.0) * pxRow;
-            float across = exp(-abs(dx) / (8.0 * rb)) * exp(-pow(dy / (0.45 * rb), 2.0));
-            float down = exp(-abs(dy) / (3.0 * rb)) * exp(-pow(dx / (0.45 * rb), 2.0));
-            float core = exp(-(dx * dx + dy * dy) / (4.5 * rb * rb));
+            float across = exp(-abs(dx) / (11.0 * rs)) * exp(-pow(dy / (0.6 * rs), 2.0));
+            float down = exp(-abs(dy) / (4.5 * rs)) * exp(-pow(dx / (0.6 * rs), 2.0));
+            float core = exp(-(dx * dx + dy * dy) / (8.0 * rs * rs));
             spark = max(spark, (0.6 + 0.4 * sn.y) * life * max(max(across, down), core));
         }
     }
@@ -221,6 +227,15 @@ void main() {
         * (0.35 + 0.65 * clamp(nowLevel, 0.0, 1.0)) * (1.0 + 0.6 * build);
     col = mix(col, mix(palette(0.88), vec3(1.0), 0.45), clamp(front, 0.0, 1.0));
     a = max(a, clamp(front, 0.0, 1.0));
+
+    // Snare: the newest edge flashes white across its whole width, a
+    // bright line with a short glow below it that fades in ~0.15 s (the
+    // kick's look is the lurch; this one is the snare's own).
+    vec4 sn = texelFetch(hits, ivec2(H_SNARE, 0), 0);
+    float crack = (0.6 + 0.4 * sn.b) * exp(-sn.r / 0.12);
+    float flare = crack * (0.95 * exp(-edgePx / max(0.012 * top, 1.0)) + 0.4 * exp(-edgePx / (0.045 * top)));
+    col = mix(col, mix(hot, vec3(1.0), 0.5), clamp(flare, 0.0, 1.0));
+    a = max(a, clamp(flare, 0.0, 1.0));
 
     float k = sides * far * mix(1.0, 0.4, uSilence);
     vec3 rgb = col * a * k;

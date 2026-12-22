@@ -188,7 +188,7 @@ size = 1.0
 
 <img class="sx-thumb" src="../_static/thumbs/waterfall.jpg" width="384" height="216" alt="Thumbnail of the Waterfall visualization">
 
-A classic scrolling spectrogram coloured like heat: new sound appears along the top and flows down. Each kick makes the waterfall lurch forward and burns its rows hot across the bass, a snare burns across the middle and hi-hats glitter at the treble end; each note sparks at its pitch and leaves a bead, so a melody falls as a string of beads; a riser makes the newest edge glow and shimmer until the drop's first kick clears it. Add perspective to lay it out as a glowing plane.
+A classic scrolling spectrogram coloured like heat: new sound appears along the top and flows down. Each kick makes the waterfall lurch forward and burns its rows hot across the bass, a snare flashes the newest edge white across its whole width and burns across the middle, and hi-hats glitter at the treble end; each note sparks at its pitch and leaves a bead, so a melody falls as a string of beads; a riser makes the newest edge glow and shimmer where it sounds until the drop's first kick clears it. Add perspective to lay it out as a glowing plane.
 
 - **Id:** `waterfall`
 - **Category:** Classic

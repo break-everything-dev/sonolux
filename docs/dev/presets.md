@@ -292,7 +292,10 @@ the same values on every GPU. Helpers that need `gl_FragCoord` or derivatives
   persistent buffer before moving anything large with it (Hyperspace steers
   over 0.6 s).
 * **Drums**: `uKick`, `uSnare` and `uHat` jump to 0.4..1 (louder hits
-  higher) within about 10 ms of a hit and decay quickly, from flux at
+  higher) within about 10 ms of a hit and decay quickly. Every hit raises
+  the pulse by at least 0.35 (or to 1), so find hits as a jump of more than
+  0.2 since the previous frame (as `presets/ripples/drums.frag` does), even a
+  soft hit right after a loud one. They are computed from flux at
   35-150 Hz, a noisy rise across 1.2-5 kHz and one across 7-16 kHz. They
   need no tempo, so they also follow fills and broken beats, unlike
   `uBeat`, which follows the main pulse and skips off-grid onsets. A bass

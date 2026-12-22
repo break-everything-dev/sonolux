@@ -53,7 +53,9 @@ pub struct AudioFeatures {
     /// Onset strength (normalised spectral flux), 0..1.
     pub onset: f32,
     /// Kick drum pulse: 0.4..1 at a hit (louder hits higher), decaying to 0
-    /// in about 0.25 s. From flux at 35-150 Hz; a bass note can count too.
+    /// in about 0.25 s. Every hit raises it by at least 0.35 (or to 1), so
+    /// a hit can be found as a jump, even a soft one right after a loud one.
+    /// From flux at 35-150 Hz; a bass note can count too.
     pub kick: f32,
     /// Snare or clap pulse, like `kick`: a noisy rise across 1.2-5 kHz,
     /// decaying in about 0.3 s.

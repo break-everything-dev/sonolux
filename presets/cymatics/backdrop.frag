@@ -1,5 +1,6 @@
 // Cymatics backdrop: a dark brushed-bronze plate on its centre post, lit by
-// a soft overhead light, with a faint shimmer where the plate moves most.
+// a soft overhead light, with a faint shimmer where the plate moves most:
+// brighter as each note rings it, a riser builds or the kick's wave passes.
 #include "cymatics.glsl"
 
 void main() {
@@ -27,12 +28,21 @@ void main() {
     vec3 metal = palette(0.13) * (0.38 + 0.25 * brush) + palette(0.32) * (0.12 + 0.12 * inten) * pool;
 
     // Standing-wave shimmer: light catches the slope of the vibrating plate.
+    // Each note rings the plate in its new mode, so its figure shows in the
+    // metal while the sand flows onto it.
+    float alive = 1.0 - uSilence;
+    float note = cymHit(CYM_NOTE, 0.1) * alive;
+    float riser = cymRiser();
     vec3 sh = cymShape(clamp(p, -1.0, 1.0));
     float slope = length(sh.yz) / 25.0;
-    float shimmer = slope * drive * (0.55 + 0.45 * sin(uMusicTime * 2.3));
-    metal += palette(0.45) * 0.10 * shimmer;
-    // Faint antinode haze: where the sand has fled, the plate glows a touch.
-    metal += palette(0.6) * 0.025 * abs(sh.x) * drive;
+    float shimmer = slope * drive * (0.55 + 0.45 * sin(uMusicTime * 2.3) + 2.5 * note);
+    vec3 noteCol = cymTinted(palette(0.45), palette(0.42 + 0.55 * cymPitch()), note);
+    metal += noteCol * 0.10 * shimmer;
+    // Antinode haze: where the sand has fled, the plate glows a touch; a
+    // riser makes it glow more and more.
+    metal += palette(0.6) * (0.025 + 0.09 * riser) * abs(sh.x) * (drive + 0.3 * riser);
+    // The kick's ring wave catches the light as it runs across the plate.
+    metal += palette(0.55) * 0.14 * cymKickFront(s) * alive;
 
     // Centre bolt.
     float boltMask = aaFill(length(s) - 0.033);

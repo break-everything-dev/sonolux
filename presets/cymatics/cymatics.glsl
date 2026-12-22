@@ -3,15 +3,24 @@
 // A square plate (-1..1) with free edges, driven at its centre. Its standing
 // waves are psi = cos(n pi x) cos(m pi y) + cos(m pi x) cos(n pi y) (only this
 // symmetric combination couples to a central drive), with resonant frequency
-// proportional to n^2 + m^2. The loudest tone picks the mode whose resonance
-// lies closest to it; sand is thrown off the moving parts and settles on the
-// nodal lines (psi = 0).
+// proportional to n^2 + m^2. Each note of a melody picks the mode for its
+// pitch (without notes, the loudest tone does); sand is thrown off the moving
+// parts and settles on the nodal lines (psi = 0). Drums strike the plate:
+// the kick from the centre bolt (a ring wave runs out to the rim), the snare
+// rattles it all at once.
 
 const int CYM_MODES = 17;
 const ivec2 CYM_MODE[CYM_MODES] = ivec2[](
     ivec2(2, 1), ivec2(3, 1), ivec2(3, 2), ivec2(4, 1), ivec2(4, 2), ivec2(4, 3),
     ivec2(5, 1), ivec2(5, 2), ivec2(5, 3), ivec2(6, 1), ivec2(5, 4), ivec2(6, 3),
     ivec2(7, 2), ivec2(7, 4), ivec2(8, 3), ivec2(8, 5), ivec2(9, 4));
+
+// Plate state texels (written by plate.frag, see there).
+const int CYM_KICK = 2;
+const int CYM_SNARE = 3;
+const int CYM_HAT = 4;
+const int CYM_NOTE = 5;
+const int CYM_SECTION = 6;
 
 // Plate half-size in screen units (y -1..1): a rectangular plate that fills
 // the frame, whatever its aspect. The square-plate modes are stretched to
@@ -46,9 +55,13 @@ vec3 cymMode(int k, vec2 p) {
     return vec3(psi, dx, dy);
 }
 
+vec4 cymState(int texel) {
+    return texelFetch(plate, ivec2(texel, 0), 0);
+}
+
 // Current (morphing) plate shape from the plate state.
 vec3 cymShape(vec2 p) {
-    vec4 st = texelFetch(plate, ivec2(0, 0), 0);
+    vec4 st = cymState(0);
     float w = smoothstep(0.0, 1.0, st.b);
     vec3 a = cymMode(int(st.g + 0.5), p);
     vec3 b = cymMode(int(st.r + 0.5), p);
@@ -57,21 +70,52 @@ vec3 cymShape(vec2 p) {
 
 // Vibration amplitude 0..~1.5 (smoothed drive from the plate state).
 float cymDrive() {
-    return texelFetch(plate, ivec2(1, 0), 0).b;
+    return cymState(1).b;
 }
 
 // Slow musical intensity 0..1 (seconds-scale): quiet intros are sparse,
 // dim and use low modes; drops are bright, busy and use high modes.
 float cymIntensity() {
-    return texelFetch(plate, ivec2(1, 0), 0).a;
+    return cymState(1).a;
 }
 
-// Eased beat swell: 0 on the beat frame, peaks ~90 ms later, gone by 250 ms
-// (uBeat = (1 - age / 0.25 s)^2), so beat hops never flash.
-float beatSwell() {
-    if (uBeat <= 0.0) {
+// A hit's envelope: its strength, decaying over `tau` seconds since it.
+float cymHit(int texel, float tau) {
+    vec4 h = cymState(texel);
+    return h.b * exp(-h.g / tau);
+}
+
+// How far a riser has built, 0..1 (cleared by the drop's first kick).
+float cymRiser() {
+    return cymState(CYM_SECTION).g;
+}
+
+// 1 just after a riser's drop, fading over a few tens of seconds.
+float cymDrop() {
+    return cymState(CYM_SECTION).b;
+}
+
+// Pitch of the latest note as 0 (low) .. 1 (high) over a melody's range.
+float cymPitch() {
+    return clamp((cymState(CYM_NOTE).a - 0.33) / 0.22, 0.0, 1.0);
+}
+
+// The kick's ring wave at screen point s (plate centre at 0): 0..~1 on its
+// front, which runs from the centre bolt to the corners in about 0.3 s.
+float cymKickFront(vec2 s) {
+    vec4 k = cymState(CYM_KICK);
+    float age = k.g;
+    if (age > 0.45) {
         return 0.0;
     }
-    float a = 1.0 - sqrt(clamp(uBeat, 0.0, 1.0));
-    return sin(PI * a) * (1.0 - a) * 1.55;
+    float radius = 0.05 + age * 6.5;
+    float width = 0.08 + 0.3 * age;
+    float d = (length(s) - radius) / width;
+    return k.b * exp(-d * d) * (1.0 - smoothstep(0.25, 0.45, age));
+}
+
+// Colour change at equal brightness (keeps the figure's light steady).
+vec3 cymTinted(vec3 c, vec3 tint, float amount) {
+    const vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
+    return mix(c, tint * (dot(c, lumaW) / max(dot(tint, lumaW), 1e-3)), amount);
 }

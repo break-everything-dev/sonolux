@@ -1,11 +1,11 @@
 id = "warp-bloom"
 name = "Warp Bloom"
-description = "Psychedelic light trails bent by ever-changing warp fields, with bright spark sprays on every onset."
+description = "Psychedelic light trails bent by a warp field the music plays. Each kick blooms it outward from a new spot in a white-gold ring of sparks and hands the trails to a new swirl (a breathing ripple, a vortex, eddies or a pull), each snare twists everything round and flings a cyan pinwheel, hi-hats glint on the lines, and each note of a melody pinches the two light lines where its pitch sits (low notes on the left, high on the right), tilts them by its pitch and rings a small ring in its colour. Without drums the field calms so a melody plays on clear lines. A riser coils the trails into a tightening spiral as sparks stream in from the edges, until the drop's first kick blows it all out in a burst; after a drop the lines turn gold and the blooms come bigger."
 category = "retro"
 tags = ["feedback", "particles", "psychedelic", "energetic", "colourful", "full-screen"]
 transparent = false
 cost = "medium"
-thumbnail_time = 38.5
+thumbnail_time = 40.6
 
 [defaults]
 palette = "neon-noir"
@@ -20,7 +20,7 @@ default = 1.0
 min = 0.0
 max = 2.5
 step = 0.05
-description = "How strongly the light trails are bent and swirled"
+description = "How strongly the music bends and swirls the light trails: kick blooms, snare twists and a riser's spiral"
 
 [[param]]
 id = "sparks"
@@ -30,7 +30,7 @@ default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "How many sparks each onset sprays out"
+description = "How many sparks the kick, snare, hi-hats, notes and a riser throw out"
 
 [[param]]
 id = "trails"
@@ -52,11 +52,21 @@ max = 1.5
 step = 0.05
 description = "Prism-like colour separation of the trails"
 
-# Spark state, one texel per spark (2048):
-# r = birth time (uTime), g/b = emitter position, a = seed (0 = never born).
+# Music state (layout in music.glsl): hit trackers for kick, snare,
+# hi-hat and note, the riser and drop, the lines' angle, the last four notes.
+[[buffer]]
+id = "music"
+size = [10, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
+# Spark state, two texels per spark (2048): rows 0-31 r = birth time
+# (uTime), g/b = emitter position, a = kind + seed (0 = never born); rows
+# 32-63 velocity, lifetime and palette position.
 [[buffer]]
 id = "sparks"
-size = [64, 32]
+size = [64, 64]
 format = "rgba32f"
 filter = "nearest"
 persistent = true
@@ -71,16 +81,22 @@ wrap = "mirror"
 persistent = true
 
 [[pass]]
+name = "music"
+fragment = "music.frag"
+target = "music"
+inputs = ["music"]
+
+[[pass]]
 name = "spawn"
 fragment = "spawn.frag"
 target = "sparks"
-inputs = ["sparks"]
+inputs = ["sparks", "music"]
 
 [[pass]]
 name = "warp"
 fragment = "warp.frag"
 target = "trail"
-inputs = ["trail"]
+inputs = ["trail", "music"]
 
 # Sparks drawn into the trails (soft, they smear into light streaks)...
 [[pass]]
@@ -96,7 +112,7 @@ blend = "add"
 [[pass]]
 name = "composite"
 fragment = "main.frag"
-inputs = ["trail"]
+inputs = ["trail", "music"]
 
 # ...and once more on top at full resolution, so the newest sparks are crisp.
 [[pass]]

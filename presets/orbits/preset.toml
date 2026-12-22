@@ -1,6 +1,6 @@
 id = "orbits"
 name = "Orbits"
-description = "A minimalist orrery: eight planets, one per frequency band, circle a breathing sun and trace fading trails."
+description = "A minimalist orrery: eight planets, one per frequency band, circle a breathing sun and trace fading trails. Each kick punches the sun and sends a gravity wave out that pushes the orbits outwards as it passes, the snare whips the planets forward so their trails flare, hi-hats glint on the small inner planets, each note rings the planet for its pitch like a bell (low notes the outer giants, high notes the planets near the sun), and a riser winds the orrery up (the orbits draw in, the planets race, the trails close into rings) until the drop's first kick releases it, wider and brighter for the drop."
 category = "modern"
 tags = ["space", "minimal", "calm", "desktop"]
 transparent = true
@@ -39,7 +39,7 @@ default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "Length of the planets' fading trails"
+description = "Length of the planets' fading trails (they flare on the snare and lengthen as a riser builds)"
 
 [[param]]
 id = "lines"
@@ -49,13 +49,13 @@ default = 0.5
 min = 0.0
 max = 1.0
 step = 0.05
-description = "Brightness of the faint orbit circles"
+description = "Brightness of the faint orbit circles (they light up as a kick's wave passes and as a riser builds)"
 
-# One texel per planet: r = orbital angle, g = music time last frame,
-# b = smoothed band level, a = seconds since the last beat.
+# Orrery state (layout in orbits.glsl): per-planet motion, per-planet note
+# bells and hi-hat glints, and the hit trackers and riser.
 [[buffer]]
 id = "sky"
-size = [8, 1]
+size = [8, 3]
 format = "rgba32f"
 filter = "nearest"
 persistent = true

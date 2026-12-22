@@ -502,7 +502,7 @@ height = 1.0
 
 <img class="sx-thumb" src="../_static/thumbs/orbits.jpg" width="384" height="216" alt="Thumbnail of the Orbits visualization">
 
-A minimalist orrery: eight planets, one per frequency band, circle a breathing sun and trace fading trails.
+A minimalist orrery: eight planets, one per frequency band, circle a breathing sun and trace fading trails. Each kick punches the sun and sends a gravity wave out that pushes the orbits outwards as it passes, the snare whips the planets forward so their trails flare, hi-hats glint on the small inner planets, each note rings the planet for its pitch like a bell (low notes the outer giants, high notes the planets near the sun), and a riser winds the orrery up (the orbits draw in, the planets race, the trails close into rings) until the drop's first kick releases it, wider and brighter for the drop.
 
 - **Id:** `orbits`
 - **Category:** Modern
@@ -515,8 +515,8 @@ A minimalist orrery: eight planets, one per frequency band, circle a breathing s
 |---|---|---|---|---|
 | `speed` | float | `1` | 0.2–3 | **Speed.** How fast the planets orbit |
 | `tilt` | float | `64` | 0–80 | **Tilt.** Viewing angle of the orbital plane in degrees (0 = from above) |
-| `trails` | float | `1` | 0–2 | **Trails.** Length of the planets' fading trails |
-| `lines` | float | `0.5` | 0–1 | **Orbit lines.** Brightness of the faint orbit circles |
+| `trails` | float | `1` | 0–2 | **Trails.** Length of the planets' fading trails (they flare on the snare and lengthen as a riser builds) |
+| `lines` | float | `0.5` | 0–1 | **Orbit lines.** Brightness of the faint orbit circles (they light up as a kick's wave passes and as a riser builds) |
 
 Change them live with `sonolux param <name> <value>`, or set defaults in your config:
 

@@ -533,7 +533,7 @@ lines = 0.5
 
 <img class="sx-thumb" src="../_static/thumbs/phosphor.jpg" width="384" height="216" alt="Thumbnail of the Phosphor visualization">
 
-A stereo vector scope: the left and right channels steer a glowing beam that leaves fading phosphor trails, like an old oscilloscope.
+A stereo vector scope: the left and right channels steer a glowing beam that leaves fading phosphor trails, like an old oscilloscope. Each kick punches the scope's gain so the trace swells out, each snare splits the beam into two amber traces that slide back together, and hi-hats glint along the trace. Each note moves and tilts the trace towards its pitch, colours it (low notes bluer, high notes greener) and parks the beam for an instant on a dial round the scope, so a melody leaves a trail of dots. A riser grows, spins and brightens the trace into a glowing disc while the graticule lights up, until the drop's first kick wipes the screen; after a riser the trace stays larger, with longer trails, for a while.
 
 - **Id:** `phosphor`
 - **Category:** Modern
@@ -545,8 +545,8 @@ A stereo vector scope: the left and right channels steer a glowing beam that lea
 | Parameter | Type | Default | Range | What it does |
 |---|---|---|---|---|
 | `spread` | int | `32` | 0–96 | **Loop spread.** Delay (in samples) between the two axes: 0 is a true XY scope, more opens the trace into loops |
-| `persistence` | float | `0.4` | 0–1 | **Persistence.** How long the phosphor keeps glowing after the beam has passed |
-| `brightness` | float | `1` | 0.2–3 | **Beam brightness.** Intensity of the beam |
+| `persistence` | float | `0.4` | 0–1 | **Persistence.** How long the phosphor keeps glowing after the beam has passed (a riser and the drop make it glow longer) |
+| `brightness` | float | `1` | 0.2–3 | **Beam brightness.** Intensity of the beam and of its flares on the beat |
 | `size` | float | `1` | 0.4–1.5 | **Size.** Size of the scope relative to the surface |
 
 Change them live with `sonolux param <name> <value>`, or set defaults in your config:

@@ -18,6 +18,7 @@ void main() {
     vec4 mo = hsState(S_MOTION);
     vec4 bc = hsState(S_BEACONS + i);
     float build = mo.y;
+    float open = mo.z;
 
     // Bright as the key is struck, then a dimmer afterglow, so each note of
     // a fast run shows on its own; gone before its slot is reused. In a
@@ -25,8 +26,8 @@ void main() {
     float amp = bc.w * (0.75 * exp(-bc.z / 0.12) + 0.4 * exp(-bc.z / (0.45 + 0.6 * build)));
     amp *= 1.0 - smoothstep(0.75, 0.98, bc.z);
 
-    // Depth: the beacon hangs where it was lit; the flight brings it closer.
-    float z = mod(bc.x - st.x + 0.5 * HS_DEPTH, HS_DEPTH) - 0.5 * HS_DEPTH;
+    // Depth: lit a little ahead, it drifts closer with the cruising speed.
+    float z = bc.x - bc.z * 0.6 * min(st.z, 2.5);
     float side = (i & 1) == 0 ? -1.0 : 1.0;
     // Placed by pitch whatever the field's roll, so heights stay readable.
     vec2 q = vec2(side * 1.1, mix(-1.3, 1.3, bc.y));
@@ -35,11 +36,13 @@ void main() {
 
     // Fade out as it rushes past.
     amp *= smoothstep(HS_NEAR, HS_NEAR + 0.5, z);
-    // Brighter as a riser builds, so they show through its streaks.
-    amp *= (1.0 + 0.8 * build) * mix(1.0, 0.5, uSilence);
+    // Brighter and bigger as a riser builds and after one, so they show
+    // through the long streaks of a riser and a drop.
+    float boost = max(build, open);
+    amp *= (1.0 + 1.2 * boost) * mix(1.0, 0.5, uSilence);
 
     float pxs = uResolution.y / 540.0;
-    vSize = (11.0 + 9.0 / max(z, 0.5)) * pxs;
+    vSize = (11.0 + 9.0 / max(z, 0.5)) * pxs * (1.0 + 0.45 * boost);
     vRay = (60.0 + 110.0 * clamp(amp, 0.0, 1.5)) * pxs;
 
     // Colour by pitch from the palette, at an even brightness, so low and

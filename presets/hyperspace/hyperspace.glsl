@@ -17,9 +17,9 @@ const float HS_NEAR = 0.25;
 //     openness after a riser 0..1; how much riser the last kick released)
 // 2-5: kick, snare, hi-hat and note trackers: (seconds since the last hit,
 //      the pulse last frame, strength of the last hit, hits so far)
-// 6: (slow energy, slow bass, 0, 0)
-// 7..: one beacon per recent note: (where along the flight it hangs, place
-//      on the keyboard 0..1, seconds since the note, its strength)
+// 6: (slow energy, slow bass, which way the latest snare twists, 0)
+// 7..: one beacon per recent note: (its depth when struck, place on the
+//      keyboard 0..1, seconds since the note, its strength)
 const int S_FLIGHT = 0;
 const int S_MOTION = 1;
 const int S_KICK = 2;
@@ -50,11 +50,16 @@ float hsHit(vec4 tr, float tau) {
 }
 
 // The kick's warp: how far each kick stretches the stars towards the
-// vanishing point (0 = round points), a little more for a while after a
-// riser. The kick that releases a riser jumps further, but only for an
-// instant, so the drop's next beats land on a clear field.
+// vanishing point (0 = round points), more for a while after a riser (the
+// drop hits harder). The kick that releases a riser jumps further, but
+// only for an instant, so the drop's next beats land on a clear field.
 float hsWarp(vec4 kick, vec4 motion) {
-    return p_warp * (hsHit(kick, 0.13) * (1.4 + 0.4 * motion.z) + hsHit(kick, 0.07) * 3.0 * motion.w);
+    return p_warp * (hsHit(kick, 0.13) * (1.4 + 1.0 * motion.z) + hsHit(kick, 0.07) * 3.0 * motion.w);
+}
+
+// Which way the latest snare twists the field: 1 or -1.
+float hsSnareDir() {
+    return hsState(S_LEVELS).z;
 }
 
 // Where a note sits on the keyboard (0 low .. 1 high): about 200 Hz to

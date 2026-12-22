@@ -1,6 +1,6 @@
 id = "hyperspace"
 name = "Hyperspace"
-description = "A starfield rushing towards you, faster as the music gets louder. Each kick lurches the flight forward and stretches the stars into light-speed streaks, each snare twists the field so the streaks sweep round into a pinwheel and lights a scatter of stars in hot colours, hi-hats make a few stars glint, and each note of a melody lights a beacon star at the height of its pitch (low notes below the centre, high ones above) that the flight carries past you. A riser stretches the stars further and further and makes them glitter, until the drop's first kick makes the jump with a ring of light; after a riser the flight runs faster and corkscrews for a while."
+description = "A starfield rushing towards you, faster as the music gets louder. Each kick lurches the flight forward and stretches the stars into light-speed streaks, and big hits swell the bright centre; each snare twists the field so the streaks sweep round into a pinwheel and lights a scatter of stars in hot colours, hi-hats make a few stars glint, and each note of a melody lights a beacon star at the height of its pitch (low notes below the centre, high ones above) that the flight carries past you. A riser stretches the stars further and further and makes them glitter, until the drop's first kick makes the jump with a ring of light; after a riser the flight runs faster, the centre burns brighter, the kicks hit harder and the field corkscrews for a while."
 category = "modern"
 tags = ["space", "particles", "energetic", "desktop"]
 transparent = true

@@ -60,7 +60,7 @@ void main() {
     // Cruising speed follows the loudness, smoothed so it does not jitter;
     // each kick lurches forward on top, at once.
     float cruiseTarget = ((0.25 + 1.5 * energy * energy + 0.5 * bass) * alive + 0.12) * p_speed
-                       + (2.2 * build + 0.3 * open) * p_speed;
+                       + (2.2 * build + 1.0 * open) * p_speed;
     float cruise = mix(f0.z, cruiseTarget, 1.0 - exp(-dt / 0.35));
     float lurch = 6.0 * hsWarp(kick, vec4(0.0, 0.0, open, release));
     float speed = cruise + lurch;
@@ -68,8 +68,13 @@ void main() {
 
     // The field turns slowly with the music, and faster for a while after a
     // riser (the flight corkscrews); each snare twists it a little, one way
-    // and then the other.
-    float sDir = mod(snare.a, 2.0) < 0.5 ? 1.0 : -1.0;
+    // and then the other, or after a riser always the way it corkscrews (so
+    // a snare never undoes the spiral). The way is chosen as the snare
+    // lands and kept until the next one.
+    float sDir = lv.z == 0.0 ? 1.0 : lv.z;
+    if (snare.r == 0.0) {
+        sDir = open > 0.15 ? 1.0 : (mod(snare.a, 2.0) < 0.5 ? 1.0 : -1.0);
+    }
     float twistRate = sDir * 1.4 * hsHit(snare, 0.15);
     float roll = mod(f0.w + dt * (0.015 * uMusicRate * alive + 0.08 * mo.z + twistRate), TAU);
 
@@ -99,15 +104,15 @@ void main() {
     } else if (i == S_NOTE) {
         fragColor = note;
     } else if (i == S_LEVELS) {
-        fragColor = vec4(energy, bass, 0.0, 0.0);
+        fragColor = vec4(energy, bass, uFrame < 0.5 ? 1.0 : sDir, 0.0);
     } else {
-        // Beacons: each note takes the next slot. The beacon hangs a little
-        // ahead (further at speed, so it does not rush past at once) and
-        // stays there, so the flight carries it towards you.
+        // Beacons: each note takes the next slot. The beacon is lit a little
+        // ahead and drifts towards you with the cruise (beacons.vert), not
+        // with the kicks' lurches, so a melody is not flung off the screen.
         vec4 b = hsState(i);
         b.z = min(b.z + dt, 100.0);
         if (note.r == 0.0 && i - S_BEACONS == int(mod(note.a, float(BEACONS)))) {
-            b = vec4(mod(travel + 1.7 + 0.15 * cruise, HS_DEPTH), hsKey(uNotePitch), 0.0, note.b);
+            b = vec4(1.8, hsKey(uNotePitch), 0.0, note.b);
         }
         if (uFrame < 0.5) {
             b = vec4(0.0, 0.0, 100.0, 0.0);

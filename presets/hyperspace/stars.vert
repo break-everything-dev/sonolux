@@ -9,7 +9,7 @@
 // riser stretches the streaks further and further, whitens their heads and
 // makes the field glitter as it builds, until the drop's first kick makes
 // the jump. After a riser the streaks run longer, paler and in a gentle
-// spiral for a while.
+// spiral for a while, and each snare twists it further the same way.
 #include "hyperspace.glsl"
 
 out vec2 vLocal;          // pixels: x along the streak from the tail, y across
@@ -37,8 +37,7 @@ void main() {
     // Snare: the field twists; streak tails lag behind round the axis, so
     // for a moment the streaks sweep into a pinwheel. After a riser the
     // flight corkscrews for a while, so the streaks keep a gentle spiral.
-    float sDir = mod(snare.a, 2.0) < 0.5 ? 1.0 : -1.0;
-    float tilt = sDir * 0.6 * hsHit(snare, 0.12) + 0.12 * open;
+    float tilt = hsSnareDir() * 0.6 * hsHit(snare, 0.12) + 0.18 * open;
 
     // Lateral position: uniform-ish over a disc, never on the axis itself.
     float ang = h0 * TAU + st.w;
@@ -50,7 +49,7 @@ void main() {
     // Streak: where the star was a shutter ago, stretched towards the
     // vanishing point by the kick's warp and a riser's build-up.
     float speed = st.y;
-    float stretch = hsWarp(kick, mo) + p_warp * (1.5 * build + 0.4 * build * build + 0.15 * st.z + 0.25 * open);
+    float stretch = hsWarp(kick, mo) + p_warp * (1.5 * build + 0.4 * build * build + 0.15 * st.z + 0.45 * open);
     float zt = min((z + speed * 0.035) * (1.0 + stretch), HS_DEPTH + HS_NEAR);
 
     vec2 headS = hsProject(q, z);
@@ -89,7 +88,7 @@ void main() {
     // Colour: palette, a little higher after a riser; heads whiten as a
     // riser builds. Snare sparks take the hot end of the palette and hi-hat
     // glints go white.
-    float t = mix(0.55, 0.95, h0 * 0.7 + 0.3 * build) + 0.06 * uMid + 0.12 * open;
+    float t = mix(0.55, 0.95, h0 * 0.7 + 0.3 * build) + 0.06 * uMid + 0.2 * open;
     vec3 c = palette(clamp(t, 0.0, 1.0));
     c = mix(c, mix(palette(1.0), vec3(1.0), 0.3), clamp(sAmp * 1.5, 0.0, 1.0));
     c = mix(c, vec3(1.0), clamp(hAmp * 1.5, 0.0, 0.8));

@@ -1,7 +1,7 @@
-// Hyperspace backdrop: deep space with a soft glow at the vanishing point
-// that swells with the bass, flares a little at each kick and grows as a
-// riser builds, when faint rays of light also start to rush out of it. On
-// the desktop only the glow (and the jump ring) is drawn.
+// Hyperspace backdrop: deep space with a bright glow at the vanishing point
+// that swells with the bass and on big hits and grows as a riser builds,
+// when faint rays of light also start to rush out of it. On the desktop
+// only the glow (and the jump ring) is drawn.
 #include "hyperspace.glsl"
 
 // A faint field of distant stars that drifts slowly outwards (two layers
@@ -31,14 +31,18 @@ void main() {
     vec4 mo = hsState(S_MOTION);
     float build = mo.y;
     float open = mo.z;
-    // The kick's flare rises a frame after the hit (the streaks carry the
-    // hit itself) and eases out.
+    // Big hits swell the bright centre: louder kicks (and a snare on top)
+    // more, and more after a riser. The swell rises over a couple of frames
+    // (the streaks carry the hit itself) and eases out over ~0.4 s.
     vec4 kick = hsState(S_KICK);
-    float flare = kick.b * exp(-kick.r / 0.25) * smoothstep(0.0, 0.08, kick.r);
+    vec4 snare = hsState(S_SNARE);
+    float swell = (kick.b * kick.b * exp(-kick.r / 0.4) * smoothstep(0.0, 0.07, kick.r)
+                 + 0.5 * hsHit(snare, 0.3) * smoothstep(0.0, 0.07, snare.r)) * (1.0 + 0.5 * open);
     vec2 d = s - hsCentre();
     float r = length(d);
-    float glow = glowFalloff(r, 0.08 + 0.05 * uBass + 0.05 * flare + 0.08 * build)
-               * (0.12 + 0.2 * uBass + 0.25 * flare + 0.3 * build + 0.12 * open);
+    // After a riser the centre burns brighter and wider for a while.
+    float glow = glowFalloff(r, 0.08 + 0.05 * uBass + 0.1 * swell + 0.08 * build + 0.05 * open)
+               * (0.12 + 0.2 * uBass + 0.4 * swell + 0.3 * build + 0.35 * open);
     glow *= 1.0 - 0.6 * uSilence;
     // The kick that releases a riser is the jump to light speed: a ring of
     // light bursts out of the vanishing point to the edges of the picture.

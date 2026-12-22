@@ -1,6 +1,6 @@
 id = "hyperspace"
 name = "Hyperspace"
-description = "A starfield rushing towards you: speed follows the music, strong beats stretch the stars into light-speed streaks."
+description = "A starfield rushing towards you, faster as the music gets louder. Each kick lurches the flight forward and stretches the stars into light-speed streaks, and big hits swell the bright centre; each snare twists the field so the streaks sweep round into a pinwheel and lights a scatter of stars in hot colours, hi-hats make a few stars glint, and each note of a melody lights a beacon star at the height of its pitch (low notes below the centre, high ones above) that the flight carries past you. A riser stretches the stars further and further and makes them glitter, until the drop's first kick makes the jump with a ring of light; after a riser the flight runs faster, the centre burns brighter, the kicks hit harder and the field corkscrews for a while."
 category = "modern"
 tags = ["space", "particles", "energetic", "desktop"]
 transparent = true
@@ -29,7 +29,7 @@ default = 1.0
 min = 0.2
 max = 3.0
 step = 0.05
-description = "Cruising speed"
+description = "Cruising speed (loud music, kicks and risers still speed you up)"
 
 [[param]]
 id = "warp"
@@ -39,7 +39,7 @@ default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "How far strong beats stretch the stars"
+description = "How far each kick (and a riser) stretches the stars into streaks"
 
 [[param]]
 id = "backdrop"
@@ -58,12 +58,12 @@ max = 1.5
 step = 0.05
 description = "How far the flight turns towards the speaker the sound comes from (0 = straight ahead)"
 
-# Flight state. Texel 0: r = distance travelled (wrapped), g = speed,
-# b = warp envelope, a = last uBeat (to detect new beats). Texel 1: r = the
-# stereo balance, slowly smoothed (where the flight is heading).
+# Flight state: distance travelled, speed and roll, the heading and a
+# riser's build-up, the kick, snare, hi-hat and note trackers, and one
+# beacon per recent note (layout in hyperspace.glsl).
 [[buffer]]
 id = "flight"
-size = [2, 1]
+size = [15, 1]
 format = "rgba32f"
 filter = "nearest"
 persistent = true
@@ -88,4 +88,14 @@ inputs = ["flight"]
 primitive = "triangle-strip"
 vertices = 4
 instances_param = "stars"
+blend = "premultiplied"
+
+[[pass]]
+name = "beacons"
+vertex = "beacons.vert"
+fragment = "beacons.frag"
+inputs = ["flight"]
+primitive = "triangle-strip"
+vertices = 4
+instances = 8
 blend = "premultiplied"

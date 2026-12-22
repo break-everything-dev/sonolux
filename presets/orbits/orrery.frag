@@ -81,7 +81,10 @@ void main() {
     float build = orbWind(rs);
     float open = orbOpen(rs);
     float kickEnv = orbEnv(kick, 0.18);
+    // The snare's whip: the trails shoot out (length eases back over
+    // ~0.2 s) and crack white-hot at the hit itself (~0.15 s).
     float whip = orbEnv(snare, 0.22);
+    float crack = orbEnv(snare, 0.15);
     // The kick's gravity wave runs out across the plane in about half a
     // second; the drop's first kick sends the biggest one.
     float shockR = 0.06 + 2.1 * kick.r;
@@ -117,22 +120,29 @@ void main() {
     shock *= shockA * smoothstep(0.08, 0.2, rho);
     planeCol += palette(0.85) * shock * 0.8;
     planeA += shock * 0.55;
+    // Note bells go on top of the trails, so a note still reads over a
+    // riser's long bright trails.
+    vec3 bellCol = vec3(0.0);
+    float bellA = 0.0;
 
     for (int k = 0; k < ORB_N; k++) {
         float r = orbit[k];
         vec3 c = palette(orbHue(k));
         // After a drop the trails burn a shade hotter.
         vec3 ct = palette(min(orbHue(k) + 0.12 * open, 1.0));
-        // Note bell: a ring that spreads from the planet across the plane.
+        // Note bell: a ring that springs from the planet across the plane
+        // and is gone in about a third of a second, so in a fast run each
+        // note reads on its own.
         float nt = bell[k].r;
-        if (nt < 0.9) {
+        if (nt < 0.4) {
             vec2 pk = vec2(cos(st[k].r), sin(st[k].r)) * r;
             float dn = length(g - pk);
-            float rn = 0.03 + 0.2 * (1.0 - exp(-nt * 6.0));
-            float wn = max(0.008 + 0.025 * nt, 1.2 * fw);
-            float chimeRing = bell[k].g * exp(-nt * 4.5) * exp(-pow((dn - rn) / wn, 2.0)) * alive;
-            planeCol += mix(c, vec3(1.0), 0.35) * chimeRing * 1.2;
-            planeA += chimeRing * 0.7;
+            float rn = 0.03 + 0.17 * (1.0 - exp(-nt * 10.0));
+            float wn = max(0.008 + 0.03 * nt + 0.006 * build, 1.3 * fw);
+            float chimeRing = bell[k].g * exp(-nt * 9.0) * exp(-pow((dn - rn) / wn, 2.0)) * alive;
+            chimeRing = clamp(chimeRing * (1.0 + 0.6 * build), 0.0, 1.0);
+            bellCol += mix(c, vec3(1.0), 0.5) * chimeRing;
+            bellA += chimeRing * 0.9;
         }
 
         float dpx = abs(rho - r) / fw;           // distance to the orbit, pixels
@@ -149,22 +159,24 @@ void main() {
         // stretches as a riser builds.
         float level = st[k].b;
         float omega = st[k].a;
-        float L = (0.5 + 1.8 * omega + 2.6 * whip * (0.4 + 0.6 * (1.0 - r0))) * (1.0 + 0.8 * build + 0.5 * open);
+        float L = (0.5 + 1.8 * omega + whip * (1.8 + 2.4 * (1.0 - r0))) * (1.0 + 0.8 * build + 0.5 * open);
         L = clamp(L * p_trails, 0.0, 5.8);
         float behind = mod(st[k].r - phi, TAU);  // radians behind the planet
         float age = L > 1e-3 ? behind / L : 2.0;
         float trail = 0.0;
         if (age < 1.0) {
             float f = 1.0 - age;
-            float w = mix(0.5, 0.9 + 2.5 * orbSize(k, level) / px * 0.25, f * f);
-            trail = clamp(w - dpx + 0.5, 0.0, 1.0) * f * f * (0.55 + 0.45 * level) * alive;
-            trail *= 1.0 + 0.9 * whip + 0.3 * build;
+            float w = mix(0.5, 0.9 + 2.5 * orbSize(k, level) / px * 0.25, f * f) + crack * 0.006 / px;
+            // On the snare the whole whipped-out trail burns, not just its head.
+            trail = clamp(w - dpx + 0.5, 0.0, 1.0) * mix(f * f, f, 0.7 * crack) * (0.55 + 0.45 * level) * alive;
+            trail *= 1.0 + 0.5 * whip + 0.8 * crack;
         }
-        planeCol += c * line + ct * trail * 1.1;
+        vec3 tc = mix(ct, vec3(1.0, 0.97, 0.9), 0.55 * crack);
+        planeCol += c * line + tc * trail * 1.1;
         planeA += line * 0.8 + trail * 0.9;
     }
     planeA = clamp(planeA, 0.0, 1.0);
-    vec4 acc = vec4(planeCol, planeA);
+    vec4 acc = over(vec4(bellCol, clamp(bellA, 0.0, 1.0)), vec4(planeCol, planeA));
     if (uTransparent < 0.5) {
         // Window / full screen: a quiet backdrop with a few far stars.
         float cs = 9.0 * uResolution.y / 540.0;
@@ -207,7 +219,9 @@ void main() {
         vec3 p3 = vec3(cos(st[k].r), sin(st[k].r), 0.0) * r;
         vec3 v = orbView(p3);
         vec2 ps = orbScreen(v);
-        float chime = bell[k].g * exp(-bell[k].r / 0.22);
+        // A ringing planet flares; brighter under a riser, so a note still
+        // stands out against the long bright trails.
+        float chime = bell[k].g * exp(-bell[k].r / 0.22) * (1.0 + 0.8 * build);
         float rad = orbSize(k, st[k].b) * (1.0 + 0.3 * chime) * ORB_CAM / v.z;
         vec4 pl = planet(k, s, v, ps, rad, sunV, st[k].b, chime);
         pl *= alive * 0.5 + 0.5;

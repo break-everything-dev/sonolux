@@ -1,11 +1,11 @@
 id = "ripples"
 name = "Ripples"
-description = "A moonlit pool: beats drop stones (placed by pitch), treble patters like rain, and the music's energy stirs a breeze; caustics dance on the floor below."
+description = "A moonlit pool: each kick drops a stone on the left, each snare splashes a ring in the middle, hi-hats patter like rain on the right, each note of a melody drops a pebble placed by its pitch like a key on a keyboard, and noise such as a riser builds into rain across the whole pool."
 category = "modern"
 tags = ["simulation", "water", "calm", "full-screen"]
 transparent = false
 cost = "high"
-thumbnail_time = 38.5
+thumbnail_time = 45.3
 
 [defaults]
 palette = "ocean"
@@ -20,7 +20,7 @@ default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "Size of the drops that fall on the beat"
+description = "Size of the stones the kick drops and the rings the snare splashes"
 
 [[param]]
 id = "rain"
@@ -30,7 +30,7 @@ default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "How much the treble patters on the surface"
+description = "How many raindrops each hi-hat sends, and how hard noise rains"
 
 [[param]]
 id = "wind"
@@ -40,7 +40,7 @@ default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "How much the music's energy ruffles the water"
+description = "How much a breeze ruffles the water while music plays"
 
 [[param]]
 id = "moon"
@@ -62,6 +62,15 @@ max = 1.0
 step = 0.05
 description = "Stones and raindrops fall nearer the speaker the sound comes from (0 = by pitch only)"
 
+# Hit tracker, one texel each for kick, snare, hi-hat and note: r = hits
+# so far, g = last pulse, b = strength of a hit on this frame.
+[[buffer]]
+id = "drums"
+size = [4, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
+
 # Water surface: r = height, g = previous height, b/a = slope of the
 # previous height (so the composite gets smooth normals from one filtered
 # read). 32-bit floats keep the wave equation clean over long runs.
@@ -74,18 +83,24 @@ wrap = "clamp"
 persistent = true
 
 [[pass]]
+name = "drums"
+fragment = "drums.frag"
+target = "drums"
+inputs = ["drums"]
+
+[[pass]]
 name = "waves-1"
 fragment = "waves.frag"
 target = "surface"
-inputs = ["surface"]
+inputs = ["surface", "drums"]
 
 [[pass]]
 name = "waves-2"
 fragment = "waves.frag"
 target = "surface"
-inputs = ["surface"]
+inputs = ["surface", "drums"]
 
 [[pass]]
 name = "composite"
 fragment = "main.frag"
-inputs = ["surface"]
+inputs = ["surface", "drums"]

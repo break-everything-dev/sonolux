@@ -44,8 +44,14 @@ pub(crate) struct FrameUniforms {
     pub energy_right: f32,
     pub balance: f32,
     pub width: f32,
+    pub kick: f32,
+    pub snare: f32,
+    pub hat: f32,
+    pub note: f32,
+    pub note_pitch: f32,
+    pub noise: f32,
     /// std140 rounds the block up to a multiple of 16 bytes.
-    pub _pad: [f32; 3],
+    pub _pad: f32,
 }
 
 /// GLSL member names and their byte offsets in [`FrameUniforms`].
@@ -81,6 +87,12 @@ pub(crate) const FRAME_FIELDS: &[(&str, usize)] = {
         ("uEnergyR", offset_of!(F, energy_right)),
         ("uBalance", offset_of!(F, balance)),
         ("uWidth", offset_of!(F, width)),
+        ("uKick", offset_of!(F, kick)),
+        ("uSnare", offset_of!(F, snare)),
+        ("uHat", offset_of!(F, hat)),
+        ("uNote", offset_of!(F, note)),
+        ("uNotePitch", offset_of!(F, note_pitch)),
+        ("uNoise", offset_of!(F, noise)),
     ]
 };
 
@@ -170,7 +182,7 @@ mod tests {
 
     #[test]
     fn layout_is_std140_compatible() {
-        assert_eq!(std::mem::size_of::<FrameUniforms>(), 128);
+        assert_eq!(std::mem::size_of::<FrameUniforms>(), 144);
         // vec2 members are 8-byte aligned, floats are packed after them.
         let offsets: Vec<usize> = FRAME_FIELDS.iter().map(|f| f.1).collect();
         assert_eq!(offsets[0], 0);

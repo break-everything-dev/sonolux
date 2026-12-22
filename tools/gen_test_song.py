@@ -10,8 +10,10 @@ The track exercises everything the analyzer and presets must handle:
     42-45 s  silence    digital silence (idle / fade-out handling)
     45-50 s  outro      plucks panned left/right (stereo checks)
 
-Writes a 16-bit stereo WAV plus a JSON file with section markers that review
-tools use to pick representative frames.
+Writes a 16-bit stereo WAV plus a JSON file with section markers and every
+musical event (each kick, snare, hi-hat, bass note, chord and melody note,
+and the riser), which review tools use to pick frames and to check that a
+visualization answers what can be heard.
 
 Usage: tools/gen_test_song.py [--out tools/out/test-song.wav] [--rate 44100]
 """
@@ -77,6 +79,12 @@ class Mixer:
         self.n = int(DURATION * rate)
         self.left = np.zeros(self.n)
         self.right = np.zeros(self.n)
+        self.events: list[dict] = []
+
+    def mark(self, start: float, kind: str, **extra: object) -> None:
+        """Record a musical event (for review tools; does not change the audio)."""
+        if start < DURATION:
+            self.events.append({"t": round(float(start), 4), "kind": kind, **extra})
 
     def add(self, start: float, signal: np.ndarray, gain: float = 1.0, pan: float = 0.0) -> None:
         i = int(start * self.rate)
@@ -159,7 +167,7 @@ def bass_note(m: Mixer, note: int, length: float) -> np.ndarray:
     return (sub * 0.8 + grit * 0.5) * env
 
 
-def render(rate: int) -> tuple[np.ndarray, np.ndarray]:
+def render(rate: int) -> tuple[np.ndarray, np.ndarray, list[dict]]:
     m = Mixer(rate)
     beats = np.arange(0.0, DURATION, BEAT)
 
@@ -181,32 +189,42 @@ def render(rate: int) -> tuple[np.ndarray, np.ndarray]:
         groove, drop = in_section(b, "groove"), in_section(b, "drop")
         if groove or drop:
             m.add(b, kick(m, heavy=drop), 0.95 if drop else 0.85)
+            m.mark(b, "kick")
             beat_in_bar = int(round(b / BEAT)) % 4
             if beat_in_bar in (1, 3):
                 m.add(b, snare(m), 0.45 if drop else 0.38)
+                m.mark(b, "snare")
             for k in range(2):
                 hb = b + k * BEAT / 2
                 m.add(hb, hat(m, open_=(drop and k == 1)), 0.22 if k else 0.15, pan=0.35 if k else -0.35)
+                m.mark(hb, "hat")
             for k in (0.5, 0.75) if drop else (0.5,):
                 m.add(b + k * BEAT, bass_note(m, root, BEAT * 0.45), 0.55)
+                m.mark(b + k * BEAT, "bass", midi=root - 12)
             m.add(b, bass_note(m, root, BEAT * 0.45), 0.6)
+            m.mark(b, "bass", midi=root - 12)
             if beat_in_bar == 0:
                 m.add(b, supersaw(m, notes, 4 * BEAT + 0.25, 1800.0 if groove else 3500.0), 0.55 if drop else 0.35)
+                m.mark(b, "chord", midi=notes)
         if in_section(b, "breakdown"):
             for k in range(4):  # 16th-note arpeggio, alternating pan
                 m.add(b + k * BEAT / 4, pluck(m, notes[k % 4] + 12, 0.25), 0.25, pan=-0.7 if k % 2 else 0.7)
+                m.mark(b + k * BEAT / 4, "note", midi=notes[k % 4] + 12)
         if drop:
             idx = int(round((b - 30.0) / BEAT))
             m.add(b, pluck(m, LEAD[idx % len(LEAD)], BEAT * 0.9), 0.4, pan=0.15)
+            m.mark(b, "note", midi=LEAD[idx % len(LEAD)])
         if in_section(b, "outro"):
             for k in range(2):
                 m.add(b + k * BEAT / 2, pluck(m, notes[(k * 2) % 4] + 12, 0.6), 0.35, pan=-0.9 if k else 0.9)
+                m.mark(b + k * BEAT / 2, "note", midi=notes[(k * 2) % 4] + 12)
 
     # Riser into the drop (noise sweep, 26-30 s).
     t = m.t(4.0)
     noise = np.random.default_rng(4).standard_normal(len(t))
     sweep = noise - one_pole_lowpass(noise, 300.0, rate)
     m.add(26.0, sweep * (t / 4.0) ** 2, 0.35)
+    m.mark(26.0, "riser", end=30.0)
 
     # Sidechain pumping during the drop (duck everything but the kick slightly).
     tt = np.arange(m.n) / rate
@@ -223,7 +241,8 @@ def render(rate: int) -> tuple[np.ndarray, np.ndarray]:
 
     peak = max(np.abs(m.left).max(), np.abs(m.right).max(), 1e-9)
     gain = 10 ** (-1.0 / 20.0) / peak
-    return m.left * gain, m.right * gain
+    events = sorted(m.events, key=lambda e: (e["t"], e["kind"]))
+    return m.left * gain, m.right * gain, events
 
 
 def main() -> None:
@@ -232,7 +251,7 @@ def main() -> None:
     parser.add_argument("--rate", type=int, default=44_100)
     args = parser.parse_args()
 
-    left, right = render(args.rate)
+    left, right, events = render(args.rate)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     pcm = (np.stack([left, right], axis=1) * 32767.0).astype("<i2")
     with wave.open(str(args.out), "wb") as w:
@@ -246,9 +265,12 @@ def main() -> None:
         "sections": [{"name": n, "start": s, "end": e} for n, s, e in SECTIONS],
         # Good moments to sample frames for reviews.
         "review_times": [4.0, 14.0, 25.5, 33.0, 38.5, 43.5, 47.0],
+        # Every event as heard: kind (kick, snare, hat, bass, chord, note,
+        # riser), start time, MIDI note(s) where pitched, end for the riser.
+        "events": events,
     }
     args.out.with_suffix(".json").write_text(json.dumps(markers, indent=2) + "\n")
-    print(f"wrote {args.out} ({DURATION:.0f} s, {args.rate} Hz stereo) and markers")
+    print(f"wrote {args.out} ({DURATION:.0f} s, {args.rate} Hz stereo) and markers ({len(events)} events)")
 
 
 if __name__ == "__main__":

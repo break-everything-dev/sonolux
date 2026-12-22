@@ -18,6 +18,7 @@ use std::sync::Arc;
 use realfft::num_complex::Complex;
 use realfft::{RealFftPlanner, RealToComplex};
 
+use super::drums::Drums;
 use super::spectrum::hann;
 use super::tempo::TempoEstimator;
 
@@ -132,6 +133,12 @@ pub struct OnsetDetector {
     beats: u32,
     /// Strongest normalised onset since the last [`OnsetDetector::take_onset`].
     onset_peak: f32,
+    /// Highest bin with a stored log magnitude (flux and drums).
+    top_bin: usize,
+    /// This hop's rise per bin (for the drum detectors).
+    rise: Vec<f32>,
+    /// Kick, snare and hi-hat detectors.
+    drums: Drums,
 }
 
 impl std::fmt::Debug for OnsetDetector {
@@ -161,6 +168,8 @@ impl OnsetDetector {
         let max_bin = ((MAX_FLUX_HZ / df) as usize).clamp(low_bins + 1, n_bins - 1);
         let odf_len =
             TempoEstimator::frames_needed(frame_rate).max((THRESHOLD_SECS * frame_rate) as usize + 4);
+        let drums = Drums::new(frame_rate, df, n_bins);
+        let top_bin = max_bin.max(drums.top_bin()).min(n_bins - 2);
         Self {
             hop,
             frame_rate,
@@ -173,9 +182,9 @@ impl OnsetDetector {
             scratch: fft.make_scratch_vec(),
             fft,
             norm,
-            past_log: vec![0.0; FLUX_LAG * (max_bin + 2)],
+            past_log: vec![0.0; FLUX_LAG * (top_bin + 2)],
             past_slot: 0,
-            current_log: vec![0.0; max_bin + 2],
+            current_log: vec![0.0; top_bin + 2],
             low_bins,
             max_bin,
             odf: vec![0.0; odf_len],
@@ -201,6 +210,9 @@ impl OnsetDetector {
             sensitivity: 1.0,
             beats: 0,
             onset_peak: 0.0,
+            rise: vec![0.0; top_bin + 2],
+            top_bin,
+            drums,
         }
     }
 
@@ -218,6 +230,17 @@ impl OnsetDetector {
     /// Total beats detected (wrapping).
     pub fn beats(&self) -> u32 {
         self.beats
+    }
+
+    /// Kick, snare and hi-hat pulses: 0.4..1 at a hit, decaying to 0 (see
+    /// `AudioFeatures::kick`).
+    pub fn drum_pulses(&self) -> [f32; 3] {
+        [self.drums.kick.pulse(), self.drums.snare.pulse(), self.drums.hat.pulse()]
+    }
+
+    /// Kick, snare and hi-hat hits since creation (wrapping).
+    pub fn drum_hits(&self) -> [u32; 3] {
+        [self.drums.kick.hits, self.drums.snare.hits, self.drums.hat.hits]
     }
 
     /// Current tempo estimate (0 = unknown).
@@ -264,7 +287,7 @@ impl OnsetDetector {
 
         // Log-compressed magnitudes relative to the recent loudest bin, so
         // detection behaves the same at any volume.
-        let width = self.max_bin + 2;
+        let width = self.top_bin + 2;
         let mut frame_peak = 0.0f32;
         for k in 0..width {
             let mag = self.output.get(k).map_or(0.0, |c| c.norm()) * self.norm;
@@ -284,11 +307,12 @@ impl OnsetDetector {
         // Compare with the oldest stored (max-filtered) frame, then replace it.
         let slot = self.past_slot * width;
         let (mut low, mut high) = (0.0f32, 0.0f32);
-        for k in 1..=self.max_bin {
+        for k in 1..=self.top_bin {
             let rise = (self.current_log[k] - self.past_log[slot + k]).max(0.0);
+            self.rise[k] = rise;
             if k <= self.low_bins {
                 low += rise;
-            } else {
+            } else if k <= self.max_bin {
                 high += rise;
             }
         }
@@ -310,6 +334,7 @@ impl OnsetDetector {
         self.onset_peak = self.onset_peak.max((full / self.flux_ref).min(1.0));
 
         self.pick_beat(beat_odf);
+        self.drums.process(&self.rise, !self.gated, self.sensitivity);
 
         self.odf[self.odf_pos] = beat_odf;
         self.odf_pos = (self.odf_pos + 1) % self.odf.len();

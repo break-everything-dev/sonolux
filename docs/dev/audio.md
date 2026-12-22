@@ -88,6 +88,47 @@ All constants live next to the code they tune (`src/analyzer/*.rs`).
    beats. Minimum spacing 250 ms unless the new onset is twice as strong.
    `beat_sensitivity` divides k and the floor. Firing on the rise (not the
    peak) keeps latency at ~20–35 ms at 60 fps.
+   **Drums** (`analyzer/drums.rs`, same hop and rises). Mean rise per bin
+   in three bands: kick 35–150 Hz, snare 1.2–5 kHz, hi-hat 7–16 kHz. A hit
+   fires on the upward crossing of a threshold: mean + 1.6·std of the last
+   second for the kick (loud kicks lift the bar, so the bass note after a
+   kick does not count), median + k·(1.4826·MAD) of the last half second
+   for snare (k 4) and hat (k 3), so quiet hats between loud kick clicks
+   still count and a riser's noise leaves the bar soon after a drop starts;
+   above a floor and a decaying echo of the previous hit. Snare and hat hits
+   also need the rise spread across the band (45 % and 35 % of its bins:
+   noise, not a note's harmonics); a hit fires on the first hop of a run
+   above the threshold where that holds, within two hops. A kick's click
+   rises across the snare band about as much as a snare's first hop, so a
+   snare crossing on its first rising hop while the kick band rises waits
+   one hop and counts only if the band still rises by 60 % of it (a
+   snare ≈ 1, a click ≈ 0.3); one already rising for two hops counts at
+   once. Each hit sets a pulse to 0.4–1 by its
+   height over the threshold, decaying with 110 / 140 / 50 ms. On
+   `tools/gen_test_song.py`'s song: kick 95 % found, 88 % real (the rest are
+   bass notes), 23 ms; snare 96 %, 100 %, 19 ms; hat 98 %, 100 %, 10 ms
+   (`examples/drums.rs`). Off-beat bass notes can count as kicks, and bright
+   synth plucks as hats.
+   **Notes and noise** (`analyzer/notes.rs`, same hop, own window). A
+   2048-sample window at 48 kHz (~43 ms, the spectrum's low-latency shape,
+   so ~10 ms behind) resolves harmonics between 180 Hz and 5 kHz. Rise per
+   bin against the max-filtered spectrum two hops back. A note makes a few
+   bins rise sharply, noise many a little: the note flux is the mean rise
+   of the band's top 10 % of bins, and those bins must hold at least 45 %
+   of the band's rise. A note fires on the upward crossing of median +
+   2·MAD (as a std) of the last second, above a floor of 0.08 and an echo
+   of the previous note (50 %, 60 ms), at least 60 ms apart; lasting noise
+   raises the bar (×(1 + 1.5·noise)), because noise makes a few random
+   bins rise sharply too. Pitch: the lowest spectral peak that rose by at
+   least half the largest peak rise (usually the fundamental), refined
+   between bins. The pulse decays with 150 ms. On
+   `tools/gen_test_song.py`'s breakdown arpeggio (a note every 125 ms):
+   64 % found while the riser is quiet and none false
+   (`examples/notes.rs`); misses are mostly a note an octave below the one
+   before it, whose harmonics were already sounding. The noise level is
+   the spectral flatness of 1–12 kHz (0.12 → 0, 0.45 → 1) times that
+   band's loudness, rising with 0.3 s and falling with 0.5 s: about 0.1
+   under drums, up to 1 at the top of the riser.
 6. **Tempo** (`analyzer/tempo.rs`). Every 0.5 s: autocorrelation (via FFT) of
    the last 7.7 s of beat ODF; candidate periods for 70–180 BPM scored with
    their 2× and 4× multiples and a mild preference around 120 BPM; half-lag

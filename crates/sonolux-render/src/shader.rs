@@ -74,6 +74,12 @@ pub const FRAME_BLOCK: &str = "layout(std140) uniform SonoluxFrame {
     float uEnergyR;
     float uBalance;
     float uWidth;
+    float uKick;
+    float uSnare;
+    float uHat;
+    float uNote;
+    float uNotePitch;
+    float uNoise;
 };
 ";
 

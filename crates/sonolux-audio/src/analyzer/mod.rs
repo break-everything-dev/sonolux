@@ -20,7 +20,9 @@
 //! allocate.
 
 mod agc;
+mod drums;
 mod history;
+mod notes;
 pub mod onset;
 pub mod smooth;
 mod spectrum;
@@ -29,6 +31,8 @@ pub mod tempo;
 mod waveform;
 
 #[cfg(test)]
+mod event_tests;
+#[cfg(test)]
 mod tests;
 
 use sonolux_core::audio::{bands, hz_to_bin_position, AudioFrame, SPECTRUM_BINS, WAVEFORM_SAMPLES};
@@ -36,6 +40,7 @@ use sonolux_core::config::AnalysisConfig;
 
 use agc::Agc;
 use history::StereoHistory;
+use notes::NoteDetector;
 use onset::OnsetDetector;
 use smooth::{blend, factor_to_tau, AttackDecay, GravityPeaks};
 use spectrum::Spectrum;
@@ -101,6 +106,8 @@ pub struct Analyzer {
     history: StereoHistory,
     spectrum: Spectrum,
     onset: OnsetDetector,
+    /// Note onsets and the sustained-noise level.
+    notes: NoteDetector,
     agc: Agc,
     frame: AudioFrame,
     /// Unsmoothed display values per bin: left, right, mono.
@@ -162,6 +169,7 @@ impl Analyzer {
             history: Self::make_history(&cfg, sample_rate),
             spectrum: Spectrum::new(cfg.fft_size, sample_rate, SPECTRUM_BINS, cfg.min_freq, cfg.max_freq),
             onset: OnsetDetector::new(sample_rate),
+            notes: NoteDetector::new(sample_rate),
             band_bins: band_bins(&cfg),
             cfg,
             sample_rate,
@@ -186,6 +194,7 @@ impl Analyzer {
             music_rate: MUSIC_RATE_MIN,
         };
         a.onset.set_sensitivity(a.cfg.beat_sensitivity);
+        a.notes.set_sensitivity(a.cfg.beat_sensitivity);
         a
     }
 
@@ -212,6 +221,7 @@ impl Analyzer {
             self.band_bins = band_bins(&cfg);
         }
         self.onset.set_sensitivity(cfg.beat_sensitivity);
+        self.notes.set_sensitivity(cfg.beat_sensitivity);
         self.cfg = cfg;
     }
 
@@ -234,6 +244,8 @@ impl Analyzer {
         let bpm_sens = self.cfg.beat_sensitivity;
         self.onset = OnsetDetector::new(rate);
         self.onset.set_sensitivity(bpm_sens);
+        self.notes = NoteDetector::new(rate);
+        self.notes.set_sensitivity(bpm_sens);
         self.beats_seen = 0;
         self.carry_len = 0;
     }
@@ -296,6 +308,7 @@ impl Analyzer {
         let (l, r) = (sanitize(l), sanitize(r));
         self.history.push(l, r);
         self.onset.push(0.5 * (l + r));
+        self.notes.push(0.5 * (l + r));
         self.new_samples += 1;
     }
 
@@ -313,6 +326,7 @@ impl Analyzer {
                 for _ in 0..n {
                     self.history.push(0.0, 0.0);
                     self.onset.push(0.0);
+                    self.notes.push(0.0);
                 }
             }
         } else {
@@ -327,6 +341,7 @@ impl Analyzer {
         let level_db = 20.0 * (rms + 1e-12).log10();
         let gated = level_db < GATE_DBFS;
         self.onset.set_gated(gated);
+        self.notes.set_gated(gated);
         let gate_target = smoothstep(GATE_DBFS, GATE_DBFS + GATE_KNEE_DB, level_db);
         let gate_tau = if gate_target > self.gate { 0.01 } else { 0.12 };
         self.gate += (gate_target - self.gate) * blend(dt, gate_tau);
@@ -396,6 +411,15 @@ impl Analyzer {
         let onset = self.onset.take_onset() * self.gate;
         self.onset_env = onset.max(self.onset_env * (-dt / ONSET_DECAY_SECS).exp());
         feat.onset = self.onset_env;
+        let [kick, snare, hat] = self.onset.drum_pulses();
+        feat.kick = kick * self.gate;
+        feat.snare = snare * self.gate;
+        feat.hat = hat * self.gate;
+        feat.note = self.notes.pulse() * self.gate;
+        if self.notes.pitch_hz() > 0.0 {
+            feat.note_pitch = hz_to_bin_position(self.notes.pitch_hz(), self.cfg.min_freq, self.cfg.max_freq);
+        }
+        feat.noise = self.notes.noise() * self.gate;
 
         // 6. Silence.
         if gated {

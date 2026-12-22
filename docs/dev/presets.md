@@ -159,6 +159,12 @@ layout(std140) uniform SonoluxFrame {
     float uEnergyR;           // loudness of the right channel alone
     float uBalance;           // where the sound sits: -1 left .. 0 centre/silent .. 1 right
     float uWidth;             // stereo width: 0 same signal in both .. 1 unrelated channels
+    float uKick;              // kick drum pulse: 0.4..1 at a hit, decays in ~0.25 s
+    float uSnare;             // snare / clap pulse, decays in ~0.3 s
+    float uHat;               // hi-hat pulse, decays in ~0.1 s
+    float uNote;              // note pulse (a key, a pluck, a syllable), decays in ~0.4 s
+    float uNotePitch;         // pitch of the latest note, 0..1 on the spectrum's axis
+    float uNoise;             // lasting noise (a riser, hiss), 0..1, rises over ~0.3 s
 };
 ```
 
@@ -285,6 +291,22 @@ the same values on every GPU. Helpers that need `gl_FragCoord` or derivatives
   smaller there than in `uBalance`. Smooth `uBalance` further in a
   persistent buffer before moving anything large with it (Hyperspace steers
   over 0.6 s).
+* **Drums**: `uKick`, `uSnare` and `uHat` jump to 0.4..1 (louder hits
+  higher) within about 10 ms of a hit and decay quickly, from flux at
+  35-150 Hz, a noisy rise across 1.2-5 kHz and one across 7-16 kHz. They
+  need no tempo, so they also follow fills and broken beats, unlike
+  `uBeat`, which follows the main pulse and skips off-grid onsets. A bass
+  note can count as a kick. Give each a distinct, immediate response (the
+  kick punches the main shape, the snare flashes, hats sparkle) and keep
+  motion that does not follow the music slow, so the hits stand out.
+* **Notes and noise**: `uNote` jumps at each new note (a sharp rise of a few
+  harmonics between 180 Hz and 5 kHz: a piano key, a pluck, a sung
+  syllable) and `uNotePitch` gives its pitch where `spectrum()` would, so
+  `spectrum(uNotePitch)` is that note's level. Drums and beats leave
+  melodies invisible; notes fill that gap, so give them a gentler response
+  of their own, placed or coloured by pitch. `uNoise` follows noise that
+  lasts (a riser into a drop, hiss, rain-like textures) and stays low under
+  drums, so swells can build up visibly.
 * **Long sessions**: `uTime` and `uMusicTime` are 32-bit floats. They
   resolve about 1 ms after 3 hours, but `sin(uTime * 50.0)` visibly steps
   after a day. So once either reaches 3 hours (`RenderSettings::
@@ -369,13 +391,22 @@ and clamps instance counts from parameters to the per-draw limit.
    should not react (e.g. a very slow hue drift).
 2. **Bass = size/weight, mids = shape/colour, treble = sparkle/detail,
    `uBeat` = punch.** Map each to something visible and distinct.
-3. **Always alive, never frantic.** At silence (`uSilence` -> 1) fade or calm
+3. **Every audible change shows.** Each drum in its own way (`uKick`,
+   `uSnare`, `uHat`), melody notes (`uNote`, placed or coloured by
+   `uNotePitch`), swells (`uNoise`), sections (`uEnergy`). A drumless
+   passage where nothing reacts reads as broken.
+4. **Hits make the visual do its own thing.** A beat should change the
+   preset's structure (a fractal bursts, a stone drops); a glow alone does
+   not read as a response. Glow on top for big hits is welcome.
+5. **Keep the character.** Calming everything so the hits stand out can
+   leave a preset dull; slow only the motion that does not follow the music.
+6. **Always alive, never frantic.** At silence (`uSilence` -> 1) fade or calm
    down gracefully; at full energy, stay readable.
-4. **No strobing.** Never flip large areas between dark and bright more than ~3
+7. **No strobing.** Never flip large areas between dark and bright more than ~3
    times per second. Beats should *pulse* (ease out), not flash.
-5. **Palette-driven colour.** Take colours from `palette()` so users can
+8. **Palette-driven colour.** Take colours from `palette()` so users can
    re-theme; hard-code only accents that define the preset's identity.
-6. **Budget.** `cost = "low"`: a handful of texture reads per pixel; `medium`:
+9. **Budget.** `cost = "low"`: a handful of texture reads per pixel; `medium`:
    fbm / a few dozen steps; `high`: raymarching or simulations (prefer reduced
    `scale` buffers and let the final pass upsample).
 
@@ -410,3 +441,29 @@ Both tools fail (non-zero exit) when the named preset does not load, and
 print why (the manifest or validation error). `--dump-shaders` without
 `--preset` and `tools/check-shaders.sh` also fail when *any* preset in the
 directory fails to load, or when no shader file was written at all.
+
+## Reviewing a change: can you see the music?
+
+`tools/review_packet.py` turns renders of the test song into a packet that
+shows what a preset does at each musical event, for a reviewer who cannot
+watch the video with its sound: a timeline of how much the picture changes
+per frame with every kick, snare, hi-hat, note and the riser drawn under it,
+frame strips around a moment in each part of the song, an overview, and
+response numbers per kind of event. Render each version over the first 42 s
+(add `@1` to a video from a build before frames were timed to their music):
+
+```bash
+python3 tools/gen_test_song.py --rate 48000 --out tools/out/test-song.wav  # also writes test-song.json with every event
+sonolux render --preset ripples --audio tools/out/test-song.wav --duration 42 \
+    --fps 30 --size 640x360 --gpu software --out tools/out/ripples-new.mp4
+tools/review_packet.py --markers tools/out/test-song.json \
+    --video A=tools/out/ripples-new.mp4 --video B=tools/out/ripples-main.mp4 \
+    --out tools/out/review-ripples/
+```
+
+The `visual-reviewer` agent (`.claude/agents/visual-reviewer.md`) reads such a
+packet and reviews the preset as an ordinary viewer would: does every
+audible change show, do hits make the visual do its own thing, did it keep
+its character. Give it neutral labels so it does not know which version is
+new. It cannot judge smoothness, timing feel or real music with vocals, so a
+person still watches the result live before a change ships.

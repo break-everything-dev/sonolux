@@ -219,13 +219,15 @@ impl Job<'_> {
         // Over a picture, presets leave their own backdrop out.
         let transparent = self.args.transparent || self.args.background_image.is_some();
         let started = Instant::now();
-        for k in 1..=total {
+        // Frame k shows the music up to its own time t, as a live frame
+        // drawn at t would, so the picture never runs ahead of the sound.
+        for k in 0..total {
             let t = analyze_from + k as f64 * dt;
             let next = self.pcm.index(t);
             analyzer.push_interleaved(self.pcm.slice(cursor, next), self.pcm.channels);
             cursor = next;
             let frame = analyzer.update(dt as f32);
-            if k <= n_pre {
+            if k < n_pre {
                 continue;
             }
             let info = FrameInfo {
@@ -239,8 +241,8 @@ impl Job<'_> {
                 background_opacity: 1.0,
             };
             self.renderer.render_frame_into(frame, &info, &mut self.image).map_err(|e| anyhow!("{e}"))?;
-            if k > first_saved {
-                let i = k - first_saved - 1;
+            if k >= first_saved {
+                let i = k - first_saved;
                 sink(i, t, &self.image)?;
                 if self.progress && count > 1 {
                     let fps_now = (i + 1) as f64 / started.elapsed().as_secs_f64().max(1e-3);

@@ -32,22 +32,22 @@ void main() {
     // Cool, blue disk light outside; warm towards the core.
     col += mix(palette(0.45), palette(0.86), exp(-r / 0.18)) * disk * level;
 
-    // Beat ring travelling out through the disk.
-    col += palette(0.62) * galRing(r) * 0.35 * exp(-r / 0.7) * p_core;
+    // Kick ring travelling out through the disk.
+    col += palette(0.62) * galRing(r) * 0.6 * exp(-r / 0.9) * p_core;
 
     // Gas clouds (half-resolution buffer, already soft).
     col += texture(gas, uv).rgb * 1.2;
 
-    // Bulge: a soft warm glow that swells with the bass and flares on beats.
+    // Bulge: a soft warm glow that swells with the bass and flares on kicks.
     vec3 c0 = galProject(vec3(0.0));
     vec2 dc = s - c0.xy;
     dc.y /= mix(1.0, 0.82, sin(galTilt()));
     float d = length(dc);
     float pulse = galFlare();
     float k = p_core * mix(1.0, 0.5, uSilence);
-    float glow = exp(-d / 0.03) * (0.9 + 0.6 * uBass + 0.6 * pulse)
-               + exp(-d / 0.11) * (0.2 + 0.2 * uBass + 0.2 * pulse)
-               + glowFalloff(d, 0.14 + 0.06 * uBass + 0.04 * pulse) * (0.05 + 0.08 * uBass + 0.05 * pulse);
+    float glow = exp(-d / 0.03) * (0.8 + 0.4 * uBass + 1.0 * pulse)
+               + exp(-d / 0.11) * (0.15 + 0.15 * uBass + 0.3 * pulse)
+               + glowFalloff(d, 0.14 + 0.04 * uBass + 0.1 * pulse) * (0.04 + 0.06 * uBass + 0.15 * pulse);
     col += mix(palette(0.92), vec3(1.0), 0.3) * glow * k;
 
     fragColor = vec4(col, 1.0);

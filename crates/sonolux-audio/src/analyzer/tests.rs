@@ -8,7 +8,7 @@ use sonolux_core::config::AnalysisConfig;
 use super::Analyzer;
 use crate::synth::SyntheticSong;
 
-const RATE: u32 = 48_000;
+pub(super) const RATE: u32 = 48_000;
 
 fn sine(freq: f32, amp: f32, secs: f32, phase0: f32) -> Vec<f32> {
     (0..(secs * RATE as f32) as usize)
@@ -16,7 +16,7 @@ fn sine(freq: f32, amp: f32, secs: f32, phase0: f32) -> Vec<f32> {
         .collect()
 }
 
-fn interleave(l: &[f32], r: &[f32]) -> Vec<f32> {
+pub(super) fn interleave(l: &[f32], r: &[f32]) -> Vec<f32> {
     l.iter().zip(r).flat_map(|(&a, &b)| [a, b]).collect()
 }
 

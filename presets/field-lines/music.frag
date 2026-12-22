@@ -1,15 +1,15 @@
 // Field lines, music state (layout in field.glsl): turns each kick, snare,
 // hi-hat and note pulse into one clean event at any frame rate, rings the
 // pole for each note's pitch, follows a riser's build-up and the drop, and
-// works out how each pole's cage moves this frame (puff, twist, tumble).
+// works out how each pole's cage moves this frame (puff and tumble).
 // The trackers and the riser follow Ink's (adapted within Sonolux).
 #include "field.glsl"
 
 // A hit tracker: (seconds since the last hit, the pulse last frame,
 // strength of the last hit, hits so far). A hit is a jump in the pulse of
-// more than 0.2 (it only decays otherwise); `gap` ignores a second jump
+// more than `jump` (it only decays otherwise); `gap` ignores a second jump
 // sooner than that many seconds.
-vec4 track(int i, float pulse, float gap) {
+vec4 track(int i, float pulse, float jump, float gap) {
     vec4 prev = magMusic(i);
     if (uFrame < 0.5) {
         return vec4(100.0, pulse, 0.0, 0.0);
@@ -17,7 +17,7 @@ vec4 track(int i, float pulse, float gap) {
     float since = prev.r + clamp(uDelta, 0.0, 0.1);
     float strength = prev.b;
     float count = prev.a;
-    if (pulse > prev.g + 0.2 && since > gap) {
+    if (pulse > prev.g + jump && since > gap) {
         since = 0.0;
         strength = clamp(pulse, 0.0, 1.0);
         count = mod(count + 1.0, 4096.0);
@@ -66,48 +66,53 @@ vec4 bell(int k, vec4 note) {
     return b;
 }
 
-// How far a snare's twist has turned a cage, 0..1, `t` seconds
-// after the snare: a quarter of it on the snare's own frame.
-float twistShape(float t) {
-    return t < 0.0 ? 0.0 : 1.0 - exp(-(t + 0.02) / 0.07);
+// How far a snare's flip has turned a cage over, 0..1, `t` seconds after
+// the snare: a fifth of it on the snare's own frame, nearly all of it
+// within ~0.2 s.
+float flipShape(float t) {
+    return t < 0.0 ? 0.0 : 1.0 - exp(-(t + 0.02) / 0.08);
 }
 
 // How a pole's cage moves this frame: (puff scale, its ratio to last
-// frame's, twist angle this frame, tumble angle this frame). The puff is
-// the kick's (out at once, back within ~0.3 s; the bass pole's the
-// biggest) and a note's swell; the twist is the snare's whip round the
-// axis (the other way at every snare and on every other pole); a riser
-// tumbles the cage faster and faster as it builds.
+// frame's, unused, tumble angle this frame). The puff is the kick's (out
+// at once, back within ~0.2 s; the bass pole's the biggest) and a note's
+// swell. The tumble is the snare's flip, which turns the upper poles'
+// cages over (the lower ones a little), back and forth at alternate
+// snares, plus a riser's slow tumble.
 vec4 poleMotion(int k, vec4 kick, vec4 snare, vec4 b, float wind) {
     vec4 prev = magMusic(FL_POLE + k);
     float dt = clamp(uDelta, 0.0, 0.1);
-    float kickShape = (1.0 - exp(-(kick.r + 0.02) / 0.025)) * exp(-kick.r / 0.12) * 1.5;
+    float kickShape = (1.0 - exp(-(kick.r + 0.02) / 0.025)) * exp(-kick.r / 0.08) * 1.7;
     float noteShape = (1.0 - exp(-(b.r + 0.02) / 0.04)) * exp(-b.r / 0.2) * 1.3;
     float g = p_burst * (1.0 - uSilence);
-    float puff = 1.0 + g * (kick.b * (k == 0 ? 0.9 : 0.45) * kickShape + b.b * 0.25 * noteShape);
+    float puff = 1.0 + g * (kick.b * (k == 0 ? 1.1 : 0.55) * kickShape + b.b * 0.25 * noteShape);
     float ratio = prev.r > 0.0 ? puff / prev.r : 1.0;
-    float sgn = (mod(snare.a, 2.0) < 0.5 ? 1.0 : -1.0) * (k % 2 == 0 ? 1.0 : -1.0);
-    float whip = snare.b * g * (0.8 + 0.15 * float(k));
-    float twist = sgn * whip * (twistShape(snare.r) - twistShape(snare.r - dt));
-    float tumble = (k % 2 == 0 ? 1.0 : -1.0) * 3.4 * wind * (1.0 - uSilence) * dt;
+    float side = k % 2 == 0 ? 1.0 : -1.0;
+    float sgn = (mod(snare.a, 2.0) < 0.5 ? 1.0 : -1.0) * side;
+    float flip = snare.b * g * (k >= 2 ? 1.8 : 0.5);
+    float tumble = sgn * flip * (flipShape(snare.r) - flipShape(snare.r - dt))
+        + side * 0.8 * wind * (1.0 - uSilence) * dt;
     if (uFrame < 0.5) {
         return vec4(1.0, 1.0, 0.0, 0.0);
     }
-    return vec4(puff, ratio, twist, tumble);
+    return vec4(puff, ratio, 0.0, tumble);
 }
 
 void main() {
     int i = int(gl_FragCoord.x);
     // Kicks closer than 80 ms are one hit (a bass note under the kick).
-    vec4 kick = track(FL_KICK, uKick, 0.08);
-    vec4 snare = track(FL_SNARE, uSnare, 0.0);
-    vec4 note = track(FL_NOTE, uNote, 0.0);
+    vec4 kick = track(FL_KICK, uKick, 0.2, 0.08);
+    vec4 snare = track(FL_SNARE, uSnare, 0.2, 0.0);
+    // The note pulse never rises without a note, so a smaller jump counts:
+    // under a riser's noise the pulse can already be high when a note
+    // comes (as in Orbits).
+    vec4 note = track(FL_NOTE, uNote, 0.1, 0.0);
     if (i == FL_KICK) {
         fragColor = kick;
     } else if (i == FL_SNARE) {
         fragColor = snare;
     } else if (i == FL_HAT) {
-        fragColor = track(FL_HAT, uHat, 0.0);
+        fragColor = track(FL_HAT, uHat, 0.2, 0.0);
     } else if (i == FL_NOTE) {
         fragColor = note;
     } else if (i == FL_RISER) {
@@ -118,8 +123,8 @@ void main() {
         int k = i - FL_POLE;
         fragColor = poleMotion(k, kick, snare, bell(k, note), magWind());
     } else if (i >= FL_TUMBLE && i < FL_TUMBLE + MAG_POLES) {
-        // How far a riser has tumbled this pole's axis, kept with the
-        // same step the position pass turns its particles by.
+        // How far snares and a riser have tumbled this pole's axis, kept
+        // with the same step the position pass turns its particles by.
         int k = i - FL_TUMBLE;
         float step = poleMotion(k, kick, snare, bell(k, note), magWind()).a;
         float a = uFrame < 0.5 ? 0.0 : mod(magMusic(i).r + step, TAU);

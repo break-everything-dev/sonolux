@@ -1,6 +1,6 @@
 id = "field-lines"
 name = "Field Lines"
-description = "Tens of thousands of charged particles swirl around drifting magnetic poles, one per frequency band, leaving silky trails of light. Each kick puffs every cage of loops out in a starburst of streaks (the bass pole's the most, with a flare), each snare whips the cages round their axes and flips their colours across the palette, hi-hats glint along the loops, and each note of a melody flares the pole for its pitch (low notes the bass pole, high notes the treble pole) and burns its loops white. A riser draws the poles together step by step, tumbling their cages ever faster and throwing off more and more sparks, until the drop's first kick blows the knot apart; after a riser the poles roam wider and the colours run warmer."
+description = "Tens of thousands of charged particles swirl around drifting magnetic poles, one per frequency band, leaving silky trails of light. Each kick puffs every cage of loops out in a scatter of streaks that settles back within a moment (the bass pole's the most, with a flare), each snare flips the upper cages over, back and forth, hi-hats glint along the loops, and each note of a melody flares the pole for its pitch (low notes the bass pole, high notes the treble pole) and burns its loops white. A riser makes the whole field swirl faster and faster while the poles draw together and throw off sparks, step by step, until the drop's first kick blows them apart; after a riser the poles roam wider and the colours run warmer."
 category = "modern"
 tags = ["particles", "space", "energetic", "fullscreen"]
 transparent = false
@@ -44,13 +44,13 @@ description = "Length of the light trails"
 
 [[param]]
 id = "burst"
-label = "Beat burst"
+label = "Hit strength"
 kind = "float"
 default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "How hard the music moves the cages: the kicks' puffs, the snares' whips, the notes' swells and the drop's burst"
+description = "How hard the music moves the cages: the kicks' puffs, the snares' flips, the notes' swells and the drop's burst"
 
 # The music: one clean event per kick, snare, hi-hat and note, a bell per
 # pole for the notes, and a riser's build-up and the drop (see field.glsl).
@@ -102,7 +102,7 @@ inputs = ["music", "clock"]
 name = "clock"
 fragment = "clock.frag"
 target = "clock"
-inputs = ["clock"]
+inputs = ["clock", "music"]
 
 [[pass]]
 name = "velocity"

@@ -1,8 +1,8 @@
 // Field-lines position step and respawning (life in w; negative = just
 // respawned, so the renderer skips one streak). The music moves each cage
-// as a whole round its pole: the kick's puff scales it out and back, the
-// snare's whip turns it round its axis, a riser tumbles it (along with its
-// axis). All keep every particle on its loop, so the cages stay crisp.
+// as a whole round its pole: the kick's puff scales it out and back, a
+// snare flips it and a riser tumbles it (along with its axis). Both keep
+// every particle on its loop, so the cages stay crisp.
 #include "field.glsl"
 
 void main() {
@@ -19,8 +19,7 @@ void main() {
     vec3 np = p.xyz + v.xyz * dt;
     vec4 motion = magMusic(FL_POLE + k);
     vec3 pole = magPole(k, T);
-    vec3 rel = magTurn(np - pole, magAxis(k, T), motion.b) * clamp(motion.g, 0.5, 2.0);
-    np = pole + magTurn(rel, magTumbleAxis(k), motion.a);
+    np = pole + magTurn(np - pole, magTumbleAxis(k), motion.a) * clamp(motion.g, 0.5, 2.0);
     float life = abs(p.w) - dt * 0.1;
     if (life <= 0.0 || dot(np, np) > 9.0) {
         // Respawn on a random point of its own field line.

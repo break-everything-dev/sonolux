@@ -252,7 +252,7 @@ speed = 1.0
 
 <img class="sx-thumb" src="../_static/thumbs/field-lines.jpg" width="384" height="216" alt="Thumbnail of the Field Lines visualization">
 
-Tens of thousands of charged particles swirl around drifting magnetic poles, one per frequency band, leaving silky trails of light. Each kick puffs every cage of loops out in a starburst of streaks (the bass pole's the most, with a flare), each snare whips the cages round their axes and flips their colours across the palette, hi-hats glint along the loops, and each note of a melody flares the pole for its pitch (low notes the bass pole, high notes the treble pole) and burns its loops white. A riser draws the poles together step by step, tumbling their cages ever faster and throwing off more and more sparks, until the drop's first kick blows the knot apart; after a riser the poles roam wider and the colours run warmer.
+Tens of thousands of charged particles swirl around drifting magnetic poles, one per frequency band, leaving silky trails of light. Each kick puffs every cage of loops out in a scatter of streaks that settles back within a moment (the bass pole's the most, with a flare), each snare flips the upper cages over, back and forth, hi-hats glint along the loops, and each note of a melody flares the pole for its pitch (low notes the bass pole, high notes the treble pole) and burns its loops white. A riser makes the whole field swirl faster and faster while the poles draw together and throw off sparks, step by step, until the drop's first kick blows them apart; after a riser the poles roam wider and the colours run warmer.
 
 - **Id:** `field-lines`
 - **Category:** Modern
@@ -266,7 +266,7 @@ Tens of thousands of charged particles swirl around drifting magnetic poles, one
 | `count` | int | `24576` | 4096–65536 | **Particles.** Number of particles |
 | `speed` | float | `1` | 0.2–3 | **Speed.** How fast the particles stream along their loops |
 | `trails` | float | `0.35` | 0–1 | **Trails.** Length of the light trails |
-| `burst` | float | `1` | 0–2 | **Beat burst.** How hard the music moves the cages: the kicks' puffs, the snares' whips, the notes' swells and the drop's burst |
+| `burst` | float | `1` | 0–2 | **Hit strength.** How hard the music moves the cages: the kicks' puffs, the snares' flips, the notes' swells and the drop's burst |
 
 Change them live with `sonolux param <name> <value>`, or set defaults in your config:
 

@@ -9,18 +9,23 @@
 // camera orbits it slowly.
 //
 // What the music does, all through the field and the particles:
-// * kick: every cage puffs out from its pole (the bass pole's the most),
-//   streaking outwards, and settles back; the bass pole flares;
-// * snare: every cage whips round its axis (the other way each time, the
-//   upper poles' the hardest) and flashes its colours across the palette,
-//   so a kick with a snare bursts in a spiral;
-// * hi-hat: a scatter of particles races along the loops and glints white;
+// * kick: every cage puffs out from its pole (the bass pole's the most)
+//   and is back on its loops within ~0.2 s; the bass pole flares;
+// * snare: the upper poles' cages flip over (the lower ones rock a
+//   little), back and forth at alternate snares, so a kick with a snare
+//   turns the cages as well as puffing them;
+// * hi-hat: a scatter of particles races along the loops and glints;
 // * note: the pole for its pitch (low notes the bass pole, high notes the
 //   treble pole) flares, and its loops race, swell and burn white;
-// * riser: the poles draw together, their cages tumble faster and faster
-//   and throw off more and more sparks, and the poles glow hotter, step by
-//   step, until the drop's first kick blows the knot apart; after a riser
-//   the poles roam wider and the colours run warmer.
+// * riser: the swirl races faster and faster (the simulation clock speeds
+//   up), the poles draw together, the cages tumble slowly and throw off
+//   sparks, and the poles glow hotter, step by step, until the drop's
+//   first kick blows the knot apart; after a riser the poles roam wider
+//   and the colours run warmer.
+//
+// A cage's own move (a puff or a flip) draws longer streaks than its flow;
+// they spread the same light over that length instead of adding more, so
+// the hits keep the cages' colours.
 
 const int MAG_POLES = 5;
 const int MAG_SIDE = 256;   // state textures are MAG_SIDE x MAG_SIDE
@@ -32,9 +37,8 @@ const int MAG_SIDE = 256;   // state textures are MAG_SIDE x MAG_SIDE
 // drop, unused); texels 8-12 are one bell per pole, rung by a note of its
 // pitch: (seconds since, unused, strength, pitch); texels 16-20 say how
 // each pole's cage moves this frame: (puff scale, its ratio to last
-// frame's, twist angle round the axis this frame, tumble angle this
-// frame); texels 24-28 hold how far a riser has tumbled each pole's axis
-// (r, radians, wrapped).
+// frame's, unused, tumble angle this frame); texels 24-28 hold how far
+// snares and a riser have tumbled each pole's axis (r, radians, wrapped).
 const int FL_KICK = 0;
 const int FL_SNARE = 1;
 const int FL_HAT = 2;
@@ -96,10 +100,11 @@ float magHatPick(int i, vec4 hat) {
 // A riser's sparks: a different few particles every frame, more of them
 // as it builds.
 float magSparkPick(int i, float wind) {
-    return hash12(vec2(float(i) * 0.61, uFrame)) < 0.06 * wind ? 1.0 : 0.0;
+    return hash12(vec2(float(i) * 0.61, uFrame)) < 0.025 * wind ? 1.0 : 0.0;
 }
 
-// The line a riser tumbles a pole's cage round (fixed per pole).
+// The line a snare flips and a riser tumbles a pole's cage round (fixed
+// per pole).
 vec3 magTumbleAxis(int k) {
     float a = float(k) * 2.1 + 0.5;
     return normalize(vec3(sin(a), 0.35, cos(a)));
@@ -122,7 +127,7 @@ float magBand(int k) {
 // How far the poles roam: a riser draws them together towards the middle;
 // after a drop they roam wider.
 float magSpread() {
-    return mix(1.0, 0.6, magWind()) * (1.0 + 0.22 * magOpen());
+    return mix(1.0, 0.72, magWind()) * (1.0 + 0.22 * magOpen());
 }
 
 // Pole position at music time T, for a given magSpread() (loops over the
@@ -142,7 +147,7 @@ vec3 magPole(int k, float T) {
 }
 
 // Spin axis of a pole (turns slowly so the swirl planes change), tumbled
-// by a riser (the position pass turns the particles with it).
+// by snares and a riser (the position pass turns the particles with it).
 vec3 magAxis(int k, float T) {
     float fk = float(k);
     float a = T * 0.11 * (1.0 + 0.3 * fk) + fk * 2.4;
@@ -164,7 +169,7 @@ float magStrength(int k) {
 float magShell(int k) {
     float b = magBand(k);
     return (1.15 + 0.6 * b + 0.5 * uEnergy) * (1.0 - 0.22 * uBass) * clamp(magMusic(FL_POLE + k).r, 0.5, 2.0)
-        * mix(1.0, 0.8, magWind()) * (1.0 + 0.12 * magOpen());
+        * mix(1.0, 0.9, magWind()) * (1.0 + 0.12 * magOpen());
 }
 
 ivec2 magTexel(int i) {
@@ -188,7 +193,7 @@ float magTime() {
 
 // The camera's punch: each kick pushes it in a little, the drop more.
 float magPunch() {
-    return 1.0 + 0.06 * magEnv(magMusic(FL_KICK), 0.12) * p_burst + 0.08 * magDrop(0.4);
+    return 1.0 + 0.035 * magEnv(magMusic(FL_KICK), 0.1) * p_burst + 0.08 * magDrop(0.4);
 }
 
 // Camera: slow orbit, gentle bob, zoomed by magPunch(). Returns (ndc.xy,

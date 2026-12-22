@@ -1,6 +1,9 @@
 // Field-lines velocity step. Each particle's velocity relaxes towards the
 // flow along its own dipole's field line (plus a drift round the axis and a
-// pull back onto its shell), lightly deflected by the other dipoles.
+// pull back onto its shell), lightly deflected by the other dipoles. The
+// drums move the cages in the position pass (puff and twist), which keeps
+// the loops intact; here a riser makes the loops race a little, and the
+// drop's first kick blows the riser's knot apart.
 #include "field.glsl"
 
 void main() {
@@ -35,7 +38,7 @@ void main() {
     vec3 B = 3.0 * c * n - m;
     float bl = length(B);
     B = bl > 1e-4 ? B / bl : m;
-    vec3 u = B * dir * (0.5 + 0.6 * s);
+    vec3 u = B * dir * (0.5 + 0.6 * s) * (1.0 + 0.3 * magWind());
     // Drift round the axis (the cage spins).
     u += cross(m, n) * (0.15 + 0.45 * s) * smoothstep(0.0, 0.1, r);
     // Stay on this particle's loop: a field line is r = L sin^2(theta).
@@ -43,11 +46,12 @@ void main() {
     u -= n * clamp(lCur - L, -1.0, 1.0) * 1.6 * sin2;
 
     // The other dipoles deflect it a little.
+    float spread = magSpread();
     for (int j = 0; j < MAG_POLES; j++) {
         if (j == k) {
             continue;
         }
-        vec3 dj = p.xyz - magPole(j, T);
+        vec3 dj = p.xyz - magPoleAt(j, T, spread);
         float r2 = dot(dj, dj) + 0.04;
         u += cross(magAxis(j, T), dj) * (0.06 * magStrength(j) / r2);
     }
@@ -56,12 +60,11 @@ void main() {
     u -= p.xyz * max(R - 1.7, 0.0) * 3.0;
 
     vec3 nv = mix(v.xyz, u, 1.0 - exp(-dt * 2.2));
-    // Beats: an eased radial push away from the loudest pole.
-    int ks = magStrongest();
-    vec3 ds = p.xyz - magPole(ks, T);
-    float rs = length(ds);
-    if (rs > 1e-3) {
-        nv += ds / rs * magSwell() * p_burst * 7.0 * exp(-rs * 1.2) * min(uDelta, 0.05) * (1.0 - uSilence);
+    // The drop: the riser's knot blows apart from the middle (one impulse,
+    // on the frame its first kick lands).
+    if (magDropNow()) {
+        float hj = 0.6 + 0.8 * hash11(float(i) * 2.17 + 0.3);
+        nv += normalize(p.xyz + 1e-3) * 2.6 * magDrop(1.0) * p_burst * hj;
     }
     fragColor = vec4(nv, 0.0);
 }

@@ -1,10 +1,11 @@
 id = "field-lines"
 name = "Field Lines"
-description = "Tens of thousands of charged particles swirl around drifting magnetic poles, one per frequency band, leaving silky trails of light."
+description = "Tens of thousands of charged particles swirl around drifting magnetic poles, one per frequency band, leaving silky trails of light. Each kick puffs every cage of loops out in a starburst of streaks (the bass pole's the most, with a flare), each snare whips the cages round their axes and flips their colours across the palette, hi-hats glint along the loops, and each note of a melody flares the pole for its pitch (low notes the bass pole, high notes the treble pole) and burns its loops white. A riser draws the poles together step by step, tumbling their cages ever faster and throwing off more and more sparks, until the drop's first kick blows the knot apart; after a riser the poles roam wider and the colours run warmer."
 category = "modern"
 tags = ["particles", "space", "energetic", "fullscreen"]
 transparent = false
 cost = "medium"
+thumbnail_time = 43.0
 
 [defaults]
 palette = "miami"
@@ -29,7 +30,7 @@ default = 1.0
 min = 0.2
 max = 3.0
 step = 0.05
-description = "Simulation speed"
+description = "How fast the particles stream along their loops"
 
 [[param]]
 id = "trails"
@@ -49,7 +50,16 @@ default = 1.0
 min = 0.0
 max = 2.0
 step = 0.05
-description = "How hard beats blow the particles apart"
+description = "How hard the music moves the cages: the kicks' puffs, the snares' whips, the notes' swells and the drop's burst"
+
+# The music: one clean event per kick, snare, hi-hat and note, a bell per
+# pole for the notes, and a riser's build-up and the drop (see field.glsl).
+[[buffer]]
+id = "music"
+size = [32, 1]
+format = "rgba32f"
+filter = "nearest"
+persistent = true
 
 # r = simulation step this frame, g = simulation time, b = music time.
 [[buffer]]
@@ -83,6 +93,12 @@ filter = "linear"
 persistent = true
 
 [[pass]]
+name = "music"
+fragment = "music.frag"
+target = "music"
+inputs = ["music", "clock"]
+
+[[pass]]
 name = "clock"
 fragment = "clock.frag"
 target = "clock"
@@ -92,26 +108,26 @@ inputs = ["clock"]
 name = "velocity"
 fragment = "vel.frag"
 target = "vel"
-inputs = ["vel", "pos", "clock"]
+inputs = ["vel", "pos", "clock", "music"]
 
 [[pass]]
 name = "position"
 fragment = "pos.frag"
 target = "pos"
-inputs = ["pos", "vel", "clock"]
+inputs = ["pos", "vel", "clock", "music"]
 
 [[pass]]
 name = "fade"
 fragment = "fade.frag"
 target = "trail"
-inputs = ["trail", "clock"]
+inputs = ["trail", "clock", "music"]
 
 [[pass]]
 name = "particles"
 vertex = "particles.vert"
 fragment = "particles.frag"
 target = "trail"
-inputs = ["pos", "vel", "clock"]
+inputs = ["pos", "vel", "clock", "music"]
 primitive = "lines"
 vertices = 2
 instances_param = "count"
@@ -120,4 +136,4 @@ blend = "add"
 [[pass]]
 name = "composite"
 fragment = "main.frag"
-inputs = ["trail", "clock"]
+inputs = ["trail", "clock", "music"]

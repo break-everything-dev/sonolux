@@ -11,9 +11,10 @@
 // wall at the height of its pitch (low notes at the bottom, high ones at
 // the top, mirrored left and right like the spectrum rings) that the tunnel
 // then carries past you, so a melody climbs and falls along the walls;
-// lasting noise such as a riser winds the speed and the roll up (see
-// travel.frag), makes the rings blaze and sends streaks of light rushing
-// past, warp speed into the drop.
+// a riser builds step by step (travel.frag): the speed and the roll wind
+// up, the rings and speed lines brighten and more and more streaks of
+// light rush past, warp speed into the drop, whose first kick clears it.
+// After a riser the tunnel stays wider and hazier for a while.
 #include "wormhole.glsl"
 
 const float R = 1.0;
@@ -27,8 +28,10 @@ const float SLICE_RATIO = 1.268;   // 0.3 * ratio^24 ~ DMAX
 float gShockD;
 float gShockA;
 
-// How far the kick punches the walls around the viewer outwards (0..1).
+// How far the kick punches the walls around the viewer outwards (0..1),
+// and how open the tunnel is after a riser (0..1).
 float gThrob;
+float gOpen;
 
 // Tube radius at depth d: the kick widens the tunnel around you for a
 // moment (the near walls jump outwards, like a punch of magnification),
@@ -36,7 +39,7 @@ float gThrob;
 // with its depth, so the depth slices always resolve it.
 float wallR(float d) {
     float x = (d - gShockD) / (0.3 * gShockD);
-    return R * (1.0 + 0.15 * gShockA * exp(-x * x) + 0.15 * gThrob * (1.0 - smoothstep(2.0, 7.0, d)));
+    return R * (1.0 + 0.12 * gOpen + 0.15 * gShockA * exp(-x * x) + 0.15 * gThrob * (1.0 - smoothstep(2.0, 7.0, d)));
 }
 
 // Angle between two directions around the tube, 0..PI.
@@ -89,7 +92,8 @@ void main() {
     vec4 hat = texelFetch(travel, ivec2(S_HAT, 0), 0);
     vec4 motion = texelFetch(travel, ivec2(S_MOTION, 0), 0);
     float speed = motion.x;
-    float noise = motion.y;
+    float build = motion.y;
+    gOpen = motion.z;
 
     // Kick: the shock front leaves from right around you and races away,
     // fast at first (on screen it shrinks at an even pace towards the far
@@ -207,8 +211,8 @@ void main() {
     vec3 hot = palette(0.9);
     wall += mix(hot, vec3(1.0), 0.2) * (seam * 1.3 + seamAvg) * (0.6 + 0.9 * energy) * sparkle;
     wall += panelColor(cf) * panel * 0.9;
-    // Speed lines; lasting noise (a riser) brightens them as it builds.
-    wall += palette(hue) * streak * (0.5 + 0.6 * energy) * (1.0 + 1.5 * noise);
+    // Speed lines; a riser brightens them as it builds.
+    wall += palette(hue) * streak * (0.5 + 0.6 * energy) * (1.0 + 0.8 * build);
 
     vec2 cellKey = vec2(mod(hid.x, 2.0 * N), mod(hid.y, 4096.0));
 
@@ -238,12 +242,12 @@ void main() {
 
     vec3 ringCol = ringColor(f);
     // A riser makes them blaze as they rush past.
-    wall += ringCol * (ring * (1.6 + 5.0 * s) + ringGlow * (0.2 + 1.8 * s * s)) * (1.0 + 1.2 * shock + 1.5 * noise) * ringNear;
+    wall += ringCol * (ring * (1.6 + 5.0 * s) + ringGlow * (0.2 + 1.8 * s * s)) * (1.0 + 1.2 * shock + 1.0 * build) * ringNear;
 
     // Walls right beside the viewer are dimmer (depth cue).
     wall *= 0.3 + 0.7 * smoothstep(1.0, 16.0, d);
 
-    // Lasting noise (a riser): streaks of light rush along the walls, more
+    // A riser: streaks of light rush along the walls, more lanes of them
     // and brighter as it builds. Each lane of the wall carries dashes about
     // nine units apart, long enough that they never seem to stand still or
     // run backwards at warp speed.
@@ -252,10 +256,10 @@ void main() {
     float laneH = hash12(vec2(lane + 100.0, 7.0));
     float laneW = max(fwidth(laneU), 0.08);
     float dash = pow(0.5 + 0.5 * sin(zw * 0.7 + laneH * TAU), 6.0);
-    float warp = noise * noise * step(0.45, laneH) * dash
+    float warp = build * step(1.0 - 0.6 * build, laneH) * dash
                * exp(-pow((fract(laneU) - 0.5) / laneW, 2.0)) * min(1.0, 0.25 / laneW)
                * smoothstep(1.0, 2.0, d) * (1.0 - smoothstep(10.0, 25.0, d));
-    wall += mix(palette(0.5), vec3(1.0), 0.5) * warp * 2.0;
+    wall += mix(palette(0.5), vec3(1.0), 0.5) * warp * 1.8;
 
     // Snare: a scatter of the nearer panels (a different one each hit)
     // lights in the hot colours. They take the colour rather than adding
@@ -279,8 +283,9 @@ void main() {
     for (int j = 0; j < LAMPS; j++) {
         vec4 L = texelFetch(travel, ivec2(S_LAMPS + j, 0), 0);
         // Bright as the key is struck, then a dimmer afterglow, so each
-        // note of a fast run shows on its own.
-        float amp = L.w * (0.65 * exp(-L.z / 0.12) + 0.3 * exp(-L.z / 0.5));
+        // note of a fast run shows on its own. In a riser the analyzer
+        // finds fewer notes, so the afterglow lasts longer.
+        float amp = L.w * (0.65 * exp(-L.z / 0.12) + 0.3 * exp(-L.z / (0.5 + 0.7 * build)));
         if (amp < 0.01) {
             continue;
         }
@@ -293,19 +298,21 @@ void main() {
         float soft = exp(-daS * daS / 0.09 - dzS * dzS / 0.8);
         lamps += amp * (mix(cellLit, 0.5 * soft, mb) + 0.2 * soft);
     }
-    wall += mix(palette(0.5), vec3(1.0), 0.6) * lamps * 1.4 * smoothstep(0.8, 2.0, d);
+    // Brighter as a riser builds, so they show through its blur and light.
+    wall += mix(palette(0.5), vec3(1.0), 0.6) * lamps * 1.4 * (1.0 + 0.8 * build) * smoothstep(0.8, 2.0, d);
 
     // --- Far light and haze ------------------------------------------------
     // A white-hot core at the far end; the fog towards it takes the core's
     // colour, so the tunnel looks lit from inside rather than murky.
     vec3 core = mix(palette(0.5), vec3(1.0), 0.5);
-    float coreLevel = 1.0 + 0.5 * energy + 0.4 * noise + 0.15 * kFlare;
-    float fog = hit ? 1.0 - exp(-d * 0.022) : 1.0;
+    float coreLevel = 1.0 + 0.5 * energy + 0.25 * build + 0.15 * kFlare;
+    // Hazier after a riser: the far walls melt into the light sooner.
+    float fog = hit ? 1.0 - exp(-d * 0.022 * (1.0 + 1.2 * gOpen)) : 1.0;
     vec3 col = mix(wall, core * coreLevel * 0.6, fog);
     // Glow from the exit, centred on where the tube leads.
     vec2 ahead = bendAt(Z, 35.0, c0, tng) / 35.0 * FOCAL;   // screen position of the far end
     float r = length(rot(roll) * p - ahead);
-    float coreSize = 0.06 + 0.05 * bass + 0.03 * kFlare + 0.05 * noise;
+    float coreSize = 0.06 + 0.05 * bass + 0.03 * kFlare + 0.025 * build;
     col += core * (1.1 * exp(-r / coreSize) + 0.3 * exp(-r / (coreSize * 5.0))) * coreLevel;
 
     col *= mix(1.0, 0.6, uSilence);

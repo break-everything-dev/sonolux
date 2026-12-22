@@ -10,7 +10,7 @@ const float PERIOD = 65536.0;
 // 0: (distance, slow energy, slow bass, roll angle)
 // 1-4: kick, snare, hi-hat and note trackers: (seconds since the last hit,
 //      the pulse last frame, strength of the last hit, hits so far)
-// 5: (travel speed now, slow noise level, 0, 0)
+// 5: (travel speed now, riser build-up 0..1, openness after a riser 0..1, 0)
 // 6..: one lamp per recent note: (world depth of the lamp, place on the
 //      keyboard 0..1, seconds since the note, its strength)
 const int S_TRAVEL = 0;
@@ -22,10 +22,11 @@ const int S_MOTION = 5;
 const int S_LAMPS = 6;
 const int LAMPS = 8;
 
-// Travel speed (units per second) for a smoothed energy and noise level:
-// loud passages rush, and lasting noise (a riser) winds it up further.
-float travelSpeed(float energy, float noise) {
-    return p_speed * (1.0 + 10.0 * energy * energy + 14.0 * noise * noise);
+// Travel speed (units per second) for a smoothed energy and a riser's
+// build-up: loud passages rush, and a riser winds it up a little more (not
+// so much that the honeycomb blurs away: a riser shows mostly as light).
+float travelSpeed(float energy, float build) {
+    return p_speed * (1.0 + 10.0 * energy * energy + 2.5 * build);
 }
 
 // Where a note sits on the keyboard (0 low .. 1 high): about 200 Hz to

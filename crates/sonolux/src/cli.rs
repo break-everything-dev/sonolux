@@ -621,9 +621,11 @@ pub struct RenderArgs {
     /// Render single frames at these times (seconds, comma-separated) into the --out directory.
     #[arg(long, value_name = "T,T,...", value_delimiter = ',')]
     pub times: Vec<f64>,
-    /// Seconds rendered before each still frame so trails and simulations settle.
-    #[arg(long, default_value_t = 1.5, value_name = "SECS")]
-    pub warmup: f64,
+    /// Seconds rendered before each still frame so trails and simulations settle
+    /// (default: 4.5 for --thumbnails, so a thumbnail shows a preset that has
+    /// heard a few bars of music; 1.5 otherwise).
+    #[arg(long, value_name = "SECS")]
+    pub warmup: Option<f64>,
     /// Palette override (`preset`, `auto`, `accent`, a colour like `#ff8800`, or a palette id).
     #[arg(long, value_name = "ID")]
     pub palette: Option<String>,

@@ -70,7 +70,7 @@ float noteHue(float pitch) {
 // pulled gently down.
 vec2 sparkPos(vec4 s, vec4 m, float age) {
     float kind = floor(s.a);
-    float drag = kind == K_KICK ? 3.0 : (kind == K_DROP ? 2.0 : 1.2);
+    float drag = kind == K_KICK || kind == K_NOTE ? 3.0 : (kind == K_DROP ? 2.0 : 1.2);
     float travel = (1.0 - exp(-drag * age)) / drag;
     vec2 p = s.gb + m.xy * travel;
     if (kind == K_KICK || kind == K_SNARE || kind == K_DROP) {
@@ -80,9 +80,19 @@ vec2 sparkPos(vec4 s, vec4 m, float age) {
 }
 
 // Spark colour: its palette position; hat glints run towards white, and
-// a kick's ring a little, so it shows over lines of its own colour.
+// a kick's ring and a snare's bar a little, so they show over lines of
+// their own colour.
 vec3 sparkColour(vec4 s, vec4 m) {
     vec3 c = palette(m.w);
     float kind = floor(s.a);
-    return mix(c, vec3(1.0), kind == K_HAT ? 0.55 : (kind == K_KICK ? 0.3 : 0.0));
+    return mix(c, vec3(1.0), kind == K_HAT ? 0.55 : (kind == K_KICK ? 0.3 : (kind == K_SNARE ? 0.25 : 0.0)));
+}
+
+// The light lines' height (in the lines' frame) at 0..1 along them: the
+// stereo waveform, tapered towards the ends. `upper` picks the left
+// channel's line above the middle, else the right's below.
+float lineWave(float x, bool upper) {
+    float taper = smoothstep(0.0, 0.15, x) * smoothstep(1.0, 0.85, x);
+    float amp = 0.22 * (0.5 + 0.5 * uEnergy) * taper;
+    return upper ? LINE_GAP + amp * waveL(x) : -LINE_GAP + amp * waveR(x);
 }

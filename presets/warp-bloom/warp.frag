@@ -5,15 +5,15 @@
 //   ring) and hands the field to the next of its four shapes (a breathing
 //   zoom with a radial ripple, a vortex, a lattice of eddies, a pull
 //   towards a point), which carries the trails until the next kick;
-// * each snare twists it round the middle (two bars one way, two the
-//   other) while the lines turn a notch;
+// * each snare twists it hard round the middle (two bars one way, two
+//   the other) while the lines turn a notch;
 // * each hi-hat shivers it finely;
 // * each note pinches the two light lines together where its pitch sits
 //   along them, like a finger on a string, and lights that spot in a
 //   colour of its pitch (music.frag also tilts the lines by its pitch);
 // * a riser coils it into a tightening spiral that draws the light in,
-//   with longer trails and growing colour fringes, until the drop's first
-//   kick blows it all outward.
+//   with longer trails and growing colour fringes, spinning faster the
+//   longer it builds, until the drop's first kick blows it all outward.
 // Between hits the field only carries the trails, gently in quiet music,
 // and once the drums stop it settles into the breathing ripple.
 // A stereo waveform, drawn as the two light lines, is torn into ribbons of
@@ -53,6 +53,7 @@ void main() {
     vec4 rs = musicAt(T_RISER);
     float angle = lineAngle();
     float wind = riserWind(rs) * alive;
+    float rush = riserRush(rs);
     float open = dropOpen(rs);
     float boom = dropBoom(rs);
 
@@ -88,7 +89,7 @@ void main() {
     d += (pk * 0.055 * hitEnv(kick, 0.14) + pk / max(rk, 1e-3) * 0.025 * front) * big;
 
     // Snare: a twist round the middle, strongest near it.
-    d += snareDir(snare) * vec2(-p.y, p.x) * 0.05 / (0.3 + r) * hitEnv(snare, 0.2) * p_warp;
+    d += snareDir(snare) * vec2(-p.y, p.x) * 0.075 / (0.3 + r) * hitEnv(snare, 0.22) * p_warp;
 
     // Hi-hat: a fine shiver.
     float hatEnv = hitEnv(hat, 0.07);
@@ -103,7 +104,7 @@ void main() {
     for (int i = 0; i < NOTE_SLOTS; i++) {
         vec4 n = musicAt(T_NOTES + i);
         float env = n.b * exp(-n.g / 0.15);
-        float u = (x - keyX(n.r)) / 0.055;
+        float u = (x - keyX(n.r)) / 0.045;
         float g = exp(-u * u) * env;
         pinch += g;
         tint += palette(noteHue(n.r)) * g;
@@ -111,22 +112,29 @@ void main() {
     pinch = min(pinch, 1.2);
     d += fromLines(vec2(0.0, -q.y * 0.03 * pinch * smoothstep(0.7, 0.1, abs(q.y))), angle);
 
-    // Riser: a spiral that tightens and draws the light in.
-    d += wind * p_warp * (vec2(-p.y, p.x) * 0.032 / (0.3 + r) - p * 0.009);
+    // Riser: a spiral that tightens and draws the light in, spinning
+    // faster the longer the riser goes on.
+    d += wind * p_warp * (vec2(-p.y, p.x) * 0.032 * (1.0 + 2.5 * rush) / (0.3 + r) - p * 0.009);
 
     vec2 uv = toUv(p - d * dt);
     // One filtered tap: the trails stay crisp streaks of light, not smoke.
     vec3 prev = texture(trail, uv).rgb;
-    // Trails linger longer as a riser builds; the drop clears them fast,
+    // A riser's draw pulls in from beyond the edges: bring in darkness
+    // there rather than mirrored copies of the picture.
+    float beyond = max(abs(uv.x - 0.5), abs(uv.y - 0.5)) - 0.5;
+    prev *= 1.0 - wind * smoothstep(0.0, 0.02, beyond);
+    // Trails linger longer as a riser builds and a little shorter without
+    // drums, so a melody plays on crisp lines; the drop clears them fast,
     // so it lands on a clear picture.
-    float halfLife = mix(0.12, 1.0, p_trails * p_trails) * (1.0 + 0.4 * wind) * (1.0 - 0.65 * min(boom * 2.5, 1.0));
+    float halfLife = mix(0.12, 1.0, p_trails * p_trails) * mix(0.75, 1.0, drums) * (1.0 + 0.4 * wind)
+                   * (1.0 - 0.65 * min(boom * 2.5, 1.0));
     // Decay towards black: proportionally, plus a small constant amount.
     // The constant part clears the faint haze that old trails leave (so the
     // light has dark space to glow against) and, because it takes the same
     // from every channel, it pulls overlapping cyan and orange apart again
     // instead of letting them settle into beige.
     prev *= exp2(-uDelta / halfLife);
-    prev = max(prev - 0.0008 * dt, 0.0);
+    prev = max(prev - 0.0014 * dt, 0.0);
     // Where the field converges (the pull, the riser's draw) it would pile
     // the light up into a white blob; dim it by the squeeze instead.
     float squeeze = 2.0 * (0.02 * pullW * carry + 0.009 * wind * p_warp);
@@ -158,8 +166,8 @@ void main() {
     // brightness, so a melody plays along the lines key by key.
     float lit = min(pinch, 1.0);
     vec3 noteCol = tint / max(pinch, 1e-3);
-    cl = mix(cl, noteCol * (luma(cl) / max(luma(noteCol), 1e-3)), 0.7 * lit) * (1.0 + 1.5 * lit);
-    cr = mix(cr, noteCol * (luma(cr) / max(luma(noteCol), 1e-3)), 0.7 * lit) * (1.0 + 1.5 * lit);
+    cl = mix(cl, noteCol * (luma(cl) / max(luma(noteCol), 1e-3)), 0.7 * lit) * (1.0 + 2.2 * lit);
+    cr = mix(cr, noteCol * (luma(cr) / max(luma(noteCol), 1e-3)), 0.7 * lit) * (1.0 + 2.2 * lit);
     vec3 light = cl * exp(-dl * dl) * level + cr * exp(-dr * dr) * level;
 
     // New light replaces rather than adds where it is brighter than a trail

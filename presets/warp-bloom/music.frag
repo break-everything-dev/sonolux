@@ -25,7 +25,8 @@ vec4 track(int i, float pulse, float gap) {
     return vec4(min(since, 100.0), pulse, strength, count);
 }
 
-// The riser: (build-up 0..1, seconds since the drop, size of the drop, 0).
+// The riser: (build-up 0..1, seconds since the drop, size of the drop,
+// seconds it has been building).
 vec4 riser(vec4 kick) {
     vec4 st = musicAt(T_RISER);
     float dt = clamp(uDelta, 0.0, 0.1);
@@ -47,10 +48,11 @@ vec4 riser(vec4 kick) {
     target *= smoothstep(0.6, 1.5, sinceDrop);
     float tau = target > st.r ? 0.25 : (sinceDrop < 0.6 ? 0.04 : (kick.r < 0.3 ? 0.08 : 0.3));
     float build = mix(st.r, target, 1.0 - exp(-dt / tau));
+    float age = build > 0.12 && sinceDrop > 0.0 ? min(st.a + dt, 100.0) : 0.0;
     if (uFrame < 0.5) {
         return vec4(0.0, 100.0, 0.0, 0.0);
     }
-    return vec4(build, sinceDrop, dropSize, 0.0);
+    return vec4(build, sinceDrop, dropSize, age);
 }
 
 // The lines' angle (now, aimed at, tilt now, tilt aimed at): a slow turn

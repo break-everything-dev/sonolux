@@ -35,9 +35,9 @@ void main() {
     vGain = intoTrail ? 0.45 : 1.0;
     // Sizes (in pixels at 540 lines) by kind: glints and riser sparks
     // small, the drop's burst the biggest.
-    float base = kind == K_HAT ? 1.5 : (kind == K_RISER ? 2.0 : (kind == K_SNARE || kind == K_NOTE ? 2.0 : 2.5));
+    float base = kind == K_HAT ? 1.5 : (kind == K_RISER ? 2.0 : (kind == K_SNARE ? 3.0 : 2.5));
     float spread = kind == K_HAT ? 1.5 : (kind == K_DROP ? 3.5 : 3.0);
-    vGain *= kind == K_HAT ? 1.6 : (kind == K_NOTE ? 1.6 : 1.3);
+    vGain *= kind == K_HAT || kind == K_NOTE ? 2.0 : (kind == K_SNARE ? 1.6 : 1.3);
     // Sizes are relative to the target height; points too small to draw
     // are drawn at 1.5 px and dimmed by the area ratio, so the light a
     // spark adds is the same at every resolution.

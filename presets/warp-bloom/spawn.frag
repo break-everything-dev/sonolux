@@ -4,10 +4,12 @@
 // texels read the same spark and make the same choice from the same
 // hashes. A dead spark may be reborn by the music:
 // * a kick blows a white-gold ring out of its bloom;
-// * a snare flings a cyan pinwheel round the way it twists;
-// * a hi-hat lights a few white glints on the lines;
-// * a note rings a small ring of its pitch's colour where it pinches them;
-// * a riser draws sparks in from the edges, more as it builds;
+// * a snare throws a bright cyan bar across the middle that swings round
+//   the way it twists;
+// * a hi-hat glitters on the lines in a few white glints;
+// * a note rings a ring of its pitch's colour where it pinches them;
+// * a riser draws sparks in from the edges, more as it builds and the
+//   longer it goes on;
 // * the drop bursts a big mixed spray, and the sparks the riser drew in
 //   fly back out.
 #include "warp.glsl"
@@ -50,10 +52,10 @@ void main() {
         float scale = p_sparks * alive;
         float pDrop = dropNow ? 0.3 : 0.0;
         float pKick = hitNow(kick) ? (0.08 + 0.06 * kick.b) * (1.0 + 0.5 * open) : 0.0;
-        float pSnare = hitNow(snare) ? 0.05 + 0.03 * snare.b : 0.0;
-        float pHat = hitNow(hat) ? 0.012 : 0.0;
-        float pNote = hitNow(note) ? 0.05 : 0.0;
-        float pRiser = 0.006 * wind * frameScale();
+        float pSnare = hitNow(snare) ? 0.12 + 0.05 * snare.b : 0.0;
+        float pHat = hitNow(hat) ? 0.02 : 0.0;
+        float pNote = hitNow(note) ? 0.07 : 0.0;
+        float pRiser = 0.006 * wind * (1.0 + 2.0 * riserRush(rs)) * frameScale();
         float roll = h.x / max(scale, 1e-4);
         float c1 = pDrop;
         float c2 = c1 + pKick;
@@ -74,34 +76,38 @@ void main() {
             s = vec4(uTime, bloomCentre(kick.a) + dir * 0.03 * g.x, K_KICK + seed);
             m = vec4(dir * speed, 0.7 + 0.4 * g.y, 0.84 + 0.16 * g.x);
         } else if (roll < c3) {
-            // Snare: two arms across the middle, flung round the way the
-            // field twists (and a little outward).
-            float arm = hash11(snare.a * 3.1 + 0.2) * TAU + (h.z < 0.5 ? 0.0 : PI);
-            vec2 radial = vec2(cos(arm), sin(arm));
-            float along = 0.12 + 0.45 * g.x;
-            vec2 e = radial * along * vec2(min(aspect, 1.6), 1.0);
-            vec2 tangent = snareDir(snare) * vec2(-radial.y, radial.x);
-            float speed = 0.6 + 0.9 * g.y;
+            // Snare: a bar of sparks across the middle that swings round
+            // the way the field twists (its ends fastest) and spreads a
+            // little outward.
+            float barAngle = hash11(snare.a * 3.1 + 0.2) * PI;
+            vec2 along = vec2(cos(barAngle), sin(barAngle));
+            float u = g.x * 2.0 - 1.0;
+            vec2 e = along * u * 0.9 + vec2(-along.y, along.x) * (h.z - 0.5) * 0.07;
+            vec2 swing = snareDir(snare) * vec2(-along.y, along.x) * u * (1.4 + 0.4 * g.y);
             s = vec4(uTime, e, K_SNARE + seed);
-            m = vec4((tangent + 0.35 * radial) * speed * (0.6 + 0.4 * snare.b) + 0.15 * dir, 0.45 + 0.35 * h.y, 0.47 + 0.06 * h.z);
+            m = vec4((swing + along * u * 0.25) * (0.6 + 0.4 * snare.b) + 0.08 * dir, 0.45 + 0.3 * h.y, 0.47 + 0.06 * h.z);
         } else if (roll < c4) {
             // Hi-hat: a glint somewhere on one of the lines.
             float side = g.x < 0.5 ? 1.0 : -1.0;
-            vec2 e = fromLines(vec2(lineQx(0.15 + 0.7 * g.y), side * LINE_GAP), angle);
+            float x = 0.15 + 0.7 * g.y;
+            vec2 e = fromLines(vec2(lineQx(x), lineWave(x, side > 0.0)), angle);
             s = vec4(uTime, e, K_HAT + seed);
             m = vec4(dir * (0.08 + 0.2 * h.z), 0.16 + 0.14 * g.x, side > 0.0 ? 0.5 : 0.85);
         } else if (roll < c5) {
             // Note: a small ring where it pinches the lines, in its colour.
             vec2 e = fromLines(vec2(lineQx(keyX(uNotePitch)), 0.0), angle);
             s = vec4(uTime, e, K_NOTE + seed);
-            m = vec4(dir * (0.85 + 0.15 * h.z), 0.35 + 0.2 * g.y, noteHue(uNotePitch));
+            m = vec4(dir * (1.5 + 0.2 * h.z), 0.35 + 0.15 * g.y, noteHue(uNotePitch));
         } else if (roll < c6) {
-            // Riser: from the edges, spiralling in towards the middle.
+            // Riser: from the edges, spiralling in towards the middle,
+            // faster and shorter-lived the longer it builds (so the stream
+            // keeps quickening instead of filling up the spark pool).
+            float rush = riserRush(rs);
             vec2 e = dir * vec2(1.05 * aspect, 1.05);
             vec2 inward = -e * (0.8 + 0.2 * h.z);
             vec2 swirl = 0.35 * vec2(-e.y, e.x);
             s = vec4(uTime, e, K_RISER + seed);
-            m = vec4((inward + swirl) * 1.2, 1.0 + 0.4 * g.y, 0.47 + 0.08 * g.x);
+            m = vec4((inward + swirl) * 1.2 * (1.0 + 0.8 * rush), (1.0 + 0.4 * g.y) * (1.0 - 0.35 * rush), 0.47 + 0.08 * g.x);
         }
     }
     fragColor = motionRow ? m : s;

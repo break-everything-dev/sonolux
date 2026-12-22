@@ -4,7 +4,8 @@
 // Layout (10 x 1): texels 0-3 track the kick, snare, hi-hat and note as
 // (seconds since the last hit, the pulse last frame, strength of the last
 // hit, hits so far); texel 4 follows a riser as (build-up 0..1, seconds
-// since the drop, size of the drop, unused); texel 5 holds the angle of the
+// since the drop, size of the drop, seconds the riser has been building);
+// texel 5 holds the angle of the
 // light lines (now, aimed at, the notes' tilt now, the tilt aimed at);
 // texels 6-9 the last four notes as (pitch,
 // seconds since, strength, unused), note n in texel 6 + n mod 4.
@@ -57,6 +58,13 @@ vec2 bloomCentre(float count) {
 // riser already show.
 float riserWind(vec4 rs) {
     return pow(clamp((rs.r - 0.06) / 0.9, 0.0, 1.0), 0.75);
+}
+
+// How long a riser has been building, 0 (just begun) towards 1 (several
+// seconds in): it keeps the motion quickening all the way to the drop,
+// after the build-up itself has levelled off.
+float riserRush(vec4 rs) {
+    return 1.0 - exp(-rs.a / 2.5);
 }
 
 // How much the drop still colours the picture (1 at the drop, fading over

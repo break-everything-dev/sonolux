@@ -23,7 +23,7 @@ use std::sync::Arc;
 use realfft::num_complex::Complex;
 use realfft::{RealFftPlanner, RealToComplex};
 
-use super::drums::median_mad;
+use super::drums::{median_mad, pulse_at_hit, RUN_HOPS};
 use super::onset::ODF_RATE_HZ;
 use super::spectrum::{low_latency_window, WINDOW_FALL_SECS};
 
@@ -109,7 +109,10 @@ pub struct NoteDetector {
     history: Vec<f32>,
     history_pos: usize,
     median_scratch: Vec<f32>,
-    was_above: bool,
+    /// Hops the flux has been above the threshold (0 below it).
+    above_for: u32,
+    /// Whether this run above the threshold already gave a note.
+    fired: bool,
     since_hit: f32,
     last_flux: f32,
     pulse: f32,
@@ -178,7 +181,8 @@ impl NoteDetector {
             history: vec![0.0; history_len],
             history_pos: 0,
             median_scratch: Vec::with_capacity(history_len),
-            was_above: false,
+            above_for: 0,
+            fired: false,
             since_hit: 10.0,
             last_flux: 0.0,
             pulse: 0.0,
@@ -296,8 +300,16 @@ impl NoteDetector {
         let threshold = (centre + K / self.sensitivity * spread).max(FLOOR / self.sensitivity).max(echo)
             * (1.0 + NOISE_RAISE * self.noise);
         let above = flux > threshold;
+        // One note per run above the threshold, on the first hop where
+        // everything holds, within the run's first two hops: a loud attack
+        // can spread its rise widely for a hop before its harmonics stand out.
+        self.above_for = if above { self.above_for.saturating_add(1) } else { 0 };
+        if !above {
+            self.fired = false;
+        }
         if above
-            && !self.was_above
+            && self.above_for <= RUN_HOPS
+            && !self.fired
             && !self.gated
             && concentration >= MIN_CONCENTRATION
             && self.since_hit >= MIN_SPACING_SECS
@@ -310,9 +322,9 @@ impl NoteDetector {
             self.last_flux = flux;
             // 0.4 at the threshold, 1 at twice its height above the centre.
             let accent = ((flux - centre) / (threshold - centre).max(1e-6) - 1.0).clamp(0.0, 1.0);
-            self.pulse = self.pulse.max(0.4 + 0.6 * accent);
+            self.pulse = pulse_at_hit(self.pulse, accent);
+            self.fired = true;
         }
-        self.was_above = above;
         self.history[self.history_pos] = flux;
         self.history_pos = (self.history_pos + 1) % self.history.len();
     }

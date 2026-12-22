@@ -115,7 +115,7 @@ const HISTORY_SECS: f32 = 1.0;
 /// first hits.
 const ROBUST_HISTORY_SECS: f32 = 0.5;
 /// A hit may fire within this many hops of its flux crossing the threshold.
-const RUN_HOPS: u32 = 2;
+pub(super) const RUN_HOPS: u32 = 2;
 /// A bin counts towards the spread when it rose at least this share of the
 /// band's largest rise in the same hop...
 const SPREAD_SHARE: f32 = 0.3;
@@ -256,7 +256,7 @@ impl Drum {
         self.last_strength = flux;
         // 0.4 at the threshold, 1 at twice its height above the mean.
         let accent = ((flux - mean) / (threshold - mean).max(1e-6) - 1.0).clamp(0.0, 1.0);
-        self.pulse = self.pulse.max(0.4 + 0.6 * accent);
+        self.pulse = pulse_at_hit(self.pulse, accent);
     }
 
     /// The pulse now: 0.4..1 at a hit, decaying towards 0.
@@ -342,3 +342,14 @@ pub(super) fn median_mad(values: &[f32], scratch: &mut Vec<f32>) -> (f32, f32) {
     }
     (median, 1.4826 * *scratch.select_nth_unstable_by(mid, f32::total_cmp).1)
 }
+
+/// The pulse after a hit of `accent` (0..1): 0.4 + 0.6 · accent, but always
+/// at least [`HIT_JUMP`] above the decaying pulse it replaces (up to 1), so
+/// that every hit is a visible jump, also a soft hit right after a loud one.
+/// Presets find hits by such jumps.
+pub(super) fn pulse_at_hit(pulse: f32, accent: f32) -> f32 {
+    (0.4 + 0.6 * accent.clamp(0.0, 1.0)).max((pulse + HIT_JUMP).min(1.0))
+}
+
+/// The least a pulse jumps at a hit (unless it is already near 1).
+pub(super) const HIT_JUMP: f32 = 0.35;

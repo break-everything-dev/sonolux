@@ -188,7 +188,7 @@ size = 1.0
 
 <img class="sx-thumb" src="../_static/thumbs/waterfall.jpg" width="384" height="216" alt="Thumbnail of the Waterfall visualization">
 
-A classic scrolling spectrogram coloured like heat: new sound appears along the top and flows down. Add perspective to lay it out as a glowing plane.
+A classic scrolling spectrogram coloured like heat: new sound appears along the top and flows down. Each kick makes the waterfall lurch forward and burns its rows hot across the bass, a snare burns across the middle and hi-hats glitter at the treble end; each note sparks at its pitch and leaves a bead, so a melody falls as a string of beads; a riser makes the newest edge glow and shimmer until the drop's first kick clears it. Add perspective to lay it out as a glowing plane.
 
 - **Id:** `waterfall`
 - **Category:** Classic
@@ -202,7 +202,7 @@ A classic scrolling spectrogram coloured like heat: new sound appears along the 
 | `intensity` | float | `1` | 0.3–3 | **Intensity.** Brightness of the spectrogram |
 | `tilt` | float | `0` | 0–1 | **Perspective.** 0 = flat classic waterfall (new rows at the top, flowing down); above 0 = a plane receding into the distance |
 | `height` | float | `1` | 0.2–1 | **Height.** How much of the surface the plane covers, from the bottom |
-| `relief` | float | `0.6` | 0–1 | **Relief.** Light the spectrogram as if it were a landscape |
+| `relief` | float | `0.6` | 0–1 | **Relief.** Light the spectrogram as if it were a landscape (drum hits stand out as raised slabs) |
 
 Change them live with `sonolux param <name> <value>`, or set defaults in your config:
 

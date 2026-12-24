@@ -441,6 +441,107 @@ pub fn targeting_note(instance: Option<&str>, affected: &[&InstanceStatus]) -> O
     Some(format!("applied to {} instances ({}); use -i NAME to pick one", affected.len(), names.join(", ")))
 }
 
+/// The running instances a command is about, and the presets they show.
+fn affected(global: &GlobalArgs, instance: Option<&str>) -> Result<(Vec<InstanceStatus>, Vec<PresetInfo>)> {
+    let mut client = connect(global)?;
+    let Response::Instances(mut all) = request(&mut client, Request::ListInstances)? else {
+        return Err(anyhow!("unexpected reply from the daemon"));
+    };
+    if let Some(name) = instance {
+        all.retain(|i| i.name == name);
+        if all.is_empty() {
+            return Err(anyhow!("no instance named {name:?} (see `sonolux list instances`)"));
+        }
+    }
+    if all.is_empty() {
+        return Err(anyhow!("no visualizer is running"));
+    }
+    let Response::Presets(presets) = request(&mut client, Request::ListPresets)? else {
+        return Err(anyhow!("unexpected reply from the daemon"));
+    };
+    Ok((all, presets))
+}
+
+/// `sonolux param --reset [NAME]`: back to the visualization's own defaults.
+pub fn param_reset(global: &GlobalArgs, name: Option<&str>, instance: Option<&str>) -> Result<()> {
+    let (all, presets) = affected(global, instance)?;
+    let mut client = connect(global)?;
+    for inst in &all {
+        let specs = presets.iter().find(|p| p.id == inst.preset).map(|p| p.params.as_slice()).unwrap_or(&[]);
+        let wanted: Vec<_> = specs.iter().filter(|s| name.is_none_or(|n| s.id == n)).collect();
+        if let (Some(n), true) = (name, wanted.is_empty()) {
+            return Err(anyhow!("{} has no parameter {n:?} (see `sonolux param --list`)", inst.preset));
+        }
+        for spec in wanted {
+            let req = Request::SetParam {
+                instance: Some(inst.name.clone()),
+                name: spec.id.clone(),
+                value: spec.default.clone(),
+            };
+            request(&mut client, req)?;
+        }
+    }
+    let ping = Request::Ping; // the values are read back by the report
+    simple(global, ping, instance, Report::Params)
+}
+
+/// `sonolux param --save`: use the values shown now whenever this
+/// visualization plays (`[presets.<id>]`), like the control panel's "Save as
+/// default".
+pub fn param_save(global: &GlobalArgs, instance: Option<&str>) -> Result<()> {
+    let (all, presets) = affected(global, instance)?;
+    let path = config_path(global);
+    let mut editor = ConfigEditor::load(&path).map_err(|e| anyhow!("{e}"))?;
+    let mut saved: Vec<&str> = Vec::new();
+    for inst in &all {
+        if saved.contains(&inst.preset.as_str()) {
+            return Err(anyhow!("several instances show {}; use -i NAME to pick one", inst.preset));
+        }
+        let Some(preset) = presets.iter().find(|p| p.id == inst.preset) else { continue };
+        let changed: Vec<_> = inst
+            .params
+            .iter()
+            .filter(|(id, v)| {
+                let spec = preset.params.iter().find(|s| &s.id == id);
+                spec.is_some_and(|s| s.coerce(v).ok() != s.coerce(&s.default).ok())
+            })
+            .cloned()
+            .collect();
+        editor.clear_preset_overrides(&inst.preset);
+        if !changed.is_empty() {
+            editor.set_preset_overrides(&inst.preset, changed);
+        }
+        saved.push(&inst.preset);
+    }
+    editor.save().map_err(|e| anyhow!("cannot save {}: {e}", super::pretty_path(&path)))?;
+    if !global.quiet && !global.json {
+        println!("Saved as the defaults for {} in {}.", saved.join(", "), super::pretty_path(&path));
+    }
+    Ok(())
+}
+
+/// `sonolux layer LAYER --save`: keep the layer for configured instances.
+pub fn layer_save(global: &GlobalArgs, layer: Layer, instance: Option<&str>) -> Result<()> {
+    let (all, _) = affected(global, instance)?;
+    let path = config_path(global);
+    let mut editor = ConfigEditor::load(&path).map_err(|e| anyhow!("{e}"))?;
+    let mut names = Vec::new();
+    for inst in all.iter().filter(|i| i.layer.is_some()) {
+        if editor.instance(&inst.name).is_some() && editor.set_layer(&inst.name, layer) {
+            names.push(printable(&inst.name));
+        }
+    }
+    editor.save().map_err(|e| anyhow!("cannot save {}: {e}", super::pretty_path(&path)))?;
+    if !global.quiet && !global.json {
+        if names.is_empty() {
+            println!("Not saved: these visualizers are not in the config file.");
+        } else {
+            println!("Saved for {} in {}.", names.join(", "), super::pretty_path(&path));
+        }
+    }
+    Ok(())
+}
+
 /// `sonolux param --list`: the parameters of each instance's current
 /// visualization, with ranges and current values.
 pub fn param_list(global: &GlobalArgs, instance: Option<&str>) -> Result<()> {
@@ -805,7 +906,7 @@ fn outputs_table(outputs: &[OutputInfo]) -> Table {
 
 /// The first anchor no running or configured desktop instance uses, so a new
 /// one does not stack exactly on top of another.
-fn free_anchor(global: &GlobalArgs, config: &Config) -> Anchor {
+pub fn free_anchor(global: &GlobalArgs, config: &Config) -> Anchor {
     let mut taken: Vec<Anchor> =
         config.effective_instances().iter().filter(|i| i.mode == Mode::Desktop).map(|i| i.anchor).collect();
     if let Ok(mut client) = connect(global) {

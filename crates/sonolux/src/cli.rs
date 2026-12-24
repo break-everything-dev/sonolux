@@ -165,7 +165,8 @@ pub enum Command {
     /// Change a parameter of the current visualization.
     #[command(after_help = concat!(
         "Examples:\n  sonolux param --list\n  sonolux param speed 1.5\n  sonolux param mirror true\n  \
-         sonolux param tint '#ff8800'\n\n`sonolux param --list` shows the current preset's parameters.\n\n",
+         sonolux param tint '#ff8800'\n  sonolux param speed 1.5 --save   # and use it whenever this one plays\n  \
+         sonolux param --reset            # all of them back to the defaults\n\n`sonolux param --list` shows the current preset's parameters.\n\n",
         targeting!()
     ))]
     Param {
@@ -176,8 +177,16 @@ pub enum Command {
         value: Option<ParamValue>,
         /// List the parameters of each instance's current visualization, with
         /// their ranges and current values.
-        #[arg(long, conflicts_with_all = ["name", "value"])]
+        #[arg(long, conflicts_with_all = ["name", "value", "save", "reset"])]
         list: bool,
+        /// Put the parameter, or without a name all of them, back to the
+        /// visualization's default.
+        #[arg(long, conflicts_with = "value")]
+        reset: bool,
+        /// Save the values shown now as the visualization's defaults, in the
+        /// config file.
+        #[arg(long)]
+        save: bool,
         #[command(flatten)]
         target: Target,
     },
@@ -218,13 +227,16 @@ pub enum Command {
          Wayland; X11 window managers treat it like top)\n  \
          background  with the wallpaper (some desktops cover it)\n\n\
          Lasts until the visualizer stops, or until you change `layer` in the\n\
-         config file; set `layer` there to keep it.\n\n",
+         config file; --save writes it there.\n\n",
         targeting!()
     ))]
     Layer {
         /// top, desktop, overlay or background (also "on top", "on the desktop").
         #[arg(value_name = "LAYER", num_args = 0..)]
         layer: Vec<String>,
+        /// Also save it in the config file, for instances defined there.
+        #[arg(long, requires = "layer")]
+        save: bool,
         #[command(flatten)]
         target: Target,
     },
@@ -292,6 +304,25 @@ The Plasma wallpaper runs `open` and `close` itself; `open` starts Sonolux
         name: Option<String>,
         #[command(flatten)]
         target: Target,
+    },
+    /// List, add, change and remove saved visualizers.
+    #[command(after_help = "\
+Settings are KEY=VALUE pairs, with the keys of an [[instance]] table in the
+config file: mode, output, preset, layer, anchor, width, height, margin,
+opacity, backdrop, click_through, allow_opaque_presets, background_image,
+background_fit, x11_window_type and autostart. An empty value (KEY=) goes
+back to the default.
+
+Examples:
+  sonolux instance list
+  sonolux instance add side anchor=left width=20% preset=mirror-bars
+  sonolux instance edit side layer=desktop backdrop=0.4 margin=0,0,0,40
+  sonolux instance edit desktop autostart=false
+  sonolux instance remove side")]
+    Instance {
+        /// Action.
+        #[command(subcommand)]
+        action: InstanceAction,
     },
     /// Show what the daemon is doing.
     Status(Target),
@@ -661,6 +692,73 @@ pub enum ConfigAction {
     Check,
     /// Open the config file in $VISUAL / $EDITOR (creating it if needed), then check it.
     Edit,
+    /// Print one setting: the file's value, or the default.
+    #[command(after_help = "Examples:\n  sonolux config get render.fps\n  sonolux config get render.post")]
+    Get {
+        /// The key as in the config file, with dots: `render.fps`.
+        key: String,
+    },
+    /// Change one setting in the config file (comments stay) and apply it.
+    #[command(after_help = "\
+Examples:
+  sonolux config set render.desktop_fps 60
+  sonolux config set playlist.exclude aurora,ink
+  sonolux config set presets.aurora.speed 1.2
+  sonolux config set audio.backend pulse
+
+`sonolux config show` prints every key. A running Sonolux applies the change
+at once, or says what waits for a restart. For visualizers, see
+`sonolux instance`.")]
+    Set {
+        /// The key as in the config file, with dots: `render.fps`.
+        key: String,
+        /// The new value; several values of a list are separated by commas.
+        #[arg(allow_hyphen_values = true)]
+        value: String,
+    },
+    /// Put one setting back to its default.
+    Unset {
+        /// The key as in the config file, with dots: `render.fps`.
+        key: String,
+    },
+}
+
+/// `sonolux instance` actions.
+#[derive(Debug, Clone, Subcommand)]
+pub enum InstanceAction {
+    /// List saved and running visualizers.
+    List,
+    /// Save a new visualizer, and start it if Sonolux runs.
+    Add {
+        /// Its name.
+        name: String,
+        /// Settings, as KEY=VALUE.
+        #[arg(value_name = "KEY=VALUE", value_parser = parse_setting)]
+        settings: Vec<(String, String)>,
+        /// Only save it.
+        #[arg(long)]
+        no_start: bool,
+    },
+    /// Change a visualizer, in the config file and on screen.
+    Edit {
+        /// Its name.
+        name: String,
+        /// Settings, as KEY=VALUE.
+        #[arg(value_name = "KEY=VALUE", value_parser = parse_setting, required = true)]
+        settings: Vec<(String, String)>,
+    },
+    /// Remove a visualizer from the config file, and close it.
+    Remove {
+        /// Its name.
+        name: String,
+    },
+}
+
+fn parse_setting(s: &str) -> Result<(String, String), String> {
+    match s.split_once('=') {
+        Some((k, v)) if !k.trim().is_empty() => Ok((k.trim().to_owned(), v.to_owned())),
+        _ => Err("expected KEY=VALUE, for example height=40%".into()),
+    }
 }
 
 /// `sonolux service ...`.

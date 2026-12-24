@@ -87,7 +87,16 @@ $ sonolux opacity 0.5              # desktop layers only: 0 invisible .. 1 opaqu
 desktop: opacity 0.50
 ```
 
-Parameter changes last until you switch visualization or restart; to make them permanent, put them in `[presets.<id>]` in your config (see {doc}`configuration`). An unknown parameter is refused politely:
+Parameter changes last until you switch visualization or restart. `--save` keeps them, `--reset` takes them back:
+
+```console
+$ sonolux param heat 1.8 --save    # use it whenever this visualization plays
+$ sonolux param --save             # the same for everything as it is now
+$ sonolux param --reset heat       # back to the visualization's own default
+$ sonolux param --reset --save     # all of them, and forget the saved ones
+```
+
+Saved values go to `[presets.<id>]` in your config (see {doc}`configuration`). An unknown parameter is refused politely:
 
 ```console
 $ sonolux param nosuch 1
@@ -105,7 +114,7 @@ $ sonolux layer top -i desktop     # on top of your windows (the default)
 
 The values are `top` (on top), `desktop` (on the desktop; `bottom` means the same), `overlay` (above everything, even full-screen apps; X11 window managers treat it like `top`) and `background` (with the wallpaper). Plain words work too: `below`, `behind`, `above`, `wallpaper`, and even `sonolux layer on top` or `sonolux layer on the desktop`. Without `-i`, every desktop visualizer moves.
 
-The change applies at once: the visualizer moves while it runs, in the same process and with the same visualization. It lasts until that visualizer stops, also across `sonolux reload`, unless you change `layer` in the config file meanwhile: then the file wins. To keep it, set `layer` in your config (the control panel does this for you). Windows and full-screen views cannot be moved, because they stack like any window:
+The change applies at once: the visualizer moves while it runs, in the same process and with the same visualization. It lasts until that visualizer stops, also across `sonolux reload`, unless you change `layer` in the config file meanwhile: then the file wins. To keep it, add `--save`, which writes `layer` into your config file (the control panel always does). Windows and full-screen views cannot be moved, because they stack like any window:
 
 ```console
 $ sonolux layer desktop -i win
@@ -162,6 +171,28 @@ $ sonolux stop mini                        # close an instance
 ```
 
 `--output` takes a monitor connector name as shown by `sonolux list outputs` (for example `DP-1`, `HDMI-A-1`), or `all` / `primary`.
+
+(cli-instances)=
+### Saved instances
+
+`sonolux start` shows a visualizer for now. `sonolux instance` works on the saved ones, the `[[instance]]` tables of your config file, like the control panel's *Instances* page:
+
+```console
+$ sonolux instance add side anchor=left width=20% preset=mirror-bars
+Saved side in ~/.config/sonolux/config.toml and started it. It starts with Sonolux from now on.
+$ sonolux instance list
+NAME     MODE     MONITOR  PLACE                     STARTS        RUNNING
+desktop  desktop  all      bottom 35% high, on top   with Sonolux  yes
+side     desktop  all      left 20% wide, on top     with Sonolux  yes
+$ sonolux instance edit side layer=desktop backdrop=0.4 margin=0,0,0,40
+$ sonolux instance edit desktop autostart=false       # keep it, but start it by hand
+$ sonolux instance remove side                        # from the file and from the screen
+```
+
+* Settings are `KEY=VALUE` pairs with the keys of an `[[instance]]` table ({ref}`config-instances`). `KEY=` with nothing after it goes back to the default.
+* `edit` changes a running visualizer in place, and the config file when the instance is saved there.
+* `add --no-start` only saves. These commands also work while Sonolux is not running; then they only change the file.
+* A name, key or value that does not exist is refused, and nothing is changed.
 
 ### Looking around
 
@@ -301,6 +332,22 @@ $ sonolux config show              # the effective settings: your file merged wi
 $ sonolux config check             # validate, and warn about unknown keys and bad parameters
 $ sonolux config edit              # open in $VISUAL / $EDITOR, then check
 ```
+
+To change one setting without opening the file:
+
+```console
+$ sonolux config get render.desktop_fps
+30
+$ sonolux config set render.desktop_fps 60
+Saved in ~/.config/sonolux/config.toml.
+render.desktop_fps takes effect only after a restart:
+  systemctl --user restart sonolux
+$ sonolux config set playlist.exclude aurora,ink      # a list: separate with commas
+$ sonolux config set presets.aurora.speed 1.2         # a visualization's parameter
+$ sonolux config unset playlist.exclude               # back to the default
+```
+
+The key is the section and the name from the {doc}`configuration`, with dots. The value is checked before anything is written, your comments stay, and a running Sonolux applies the change. For `[[instance]]` tables, use `sonolux instance` ({ref}`cli-instances`).
 
 `config check` is forgiving where it can be. A misspelt key or an unknown preset parameter is only a warning (and is ignored), while a bad value, such as `fps = 0`, is an error:
 

@@ -31,6 +31,7 @@ All notable changes to Sonolux are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+* **Every setting from the command line.** `sonolux config get`, `set` and `unset` read and change any key of the config file, keep your comments, check the value first and apply it to the running visualizer. `sonolux instance list`, `add`, `edit` and `remove` manage the saved visualizers, as the control panel's *Instances* page does. `sonolux param --save` makes the current parameters a visualization's defaults, `--reset` goes back, and `sonolux layer --save` keeps a layer.
 * **Switch the usage history off**: *Keep a usage history* on the control panel's *Usage* page, or `history = false` under `[usage]` in the config file. Nothing is saved then, and `sonolux usage` and the *Usage* page say so. `sonolux usage --clear` and *Delete the saved history* remove what was saved. The *Usage* page also shows the saved history while Sonolux is stopped.
 * **Drums for visualizations.** The analyzer finds kick, snare (and clap) and hi-hat hits within about 10 to 20 ms, without needing a tempo, so they also follow fills and broken beats. Shaders get them as `uKick`, `uSnare` and `uHat`: a pulse at each hit that fades in a fraction of a second.
 * **Notes and noise for visualizations.** The analyzer also finds notes (a piano key, a pluck, a sung syllable) with their pitch, and measures noise that lasts, such as a riser into a drop. Shaders get `uNote`, `uNotePitch` and `uNoise`, so melodies and swells show, not only drums.

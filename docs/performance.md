@@ -30,7 +30,7 @@ How it is recorded:
 
 **The history stays on your computer.** Sonolux has no network code and sends nothing anywhere. Still, "drawing" figures say roughly when music was playing over the last days, so you decide whether to keep them:
 
-* **Switch it off**: *Keep a usage history* on the *Usage* page, or in the config file
+* **Switch it off**: *Keep a usage history* on the *Usage* page, `sonolux config set usage.history false`, or in the config file
 
   ```toml
   [usage]

@@ -68,6 +68,12 @@ pub fn run(global: &GlobalArgs, action: &ConfigAction) -> Result<()> {
             }
         }
         ConfigAction::Edit => edit(global, &path),
+        ConfigAction::Get { key } => super::settings::get(global, key),
+        ConfigAction::Set { key, value } if value.trim().is_empty() => {
+            bail!("{key} needs a value; `sonolux config unset {key}` goes back to the default")
+        }
+        ConfigAction::Set { key, value } => super::settings::set(global, key, value),
+        ConfigAction::Unset { key } => super::settings::set(global, key, ""),
     }
 }
 

@@ -57,7 +57,7 @@ To remove it again, run `tools/install.sh --uninstall`: it stops Sonolux, switch
 | | How | Try |
 |---|---|---|
 | **The control panel** | A small window with a gallery, colours, instances, usage history and settings | `sonolux-gui` |
-| **The command line** | Every action is one command, great for keyboard shortcuts and scripts | `sonolux next`, `sonolux set aurora`, `sonolux palette ocean`, `sonolux pause` |
+| **The command line** | Every action and setting is one command, great for keyboard shortcuts and scripts | `sonolux next`, `sonolux set aurora`, `sonolux palette ocean`, `sonolux config set render.fps 30` |
 | **The background service** | Starts with your session and sits there looking pretty | `sonolux service enable` |
 
 ```sh

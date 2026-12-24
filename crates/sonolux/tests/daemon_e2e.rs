@@ -461,3 +461,92 @@ fn the_usage_history_can_be_deleted_and_switched_off() {
     assert!(wait_exit(&mut daemon).success());
     assert!(!file.exists(), "nothing was written");
 }
+
+#[test]
+fn settings_and_instances_from_the_command_line() {
+    let sb = Sandbox::new("settings");
+    let config = sb.root.join("config/sonolux/config.toml");
+    let file = || std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("# keep me\n{}", file())).unwrap();
+    let refused = |args: &[&str], why: &str| {
+        let before = file();
+        let out = sb.run(args);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains(why), "{args:?}: {out:?}");
+        assert_eq!(file(), before, "{args:?} left the file alone");
+    };
+
+    // Without a daemon: only the file.
+    sb.ok(&["config", "set", "render.palette", "ocean"]);
+    assert_eq!(sb.ok(&["config", "get", "render.palette"]).trim(), "ocean");
+    sb.ok(&["config", "set", "playlist.exclude", "beta"]);
+    assert!(file().contains("# keep me") && file().contains("exclude = [\"beta\"]"), "{}", file());
+    sb.ok(&["config", "unset", "playlist.exclude"]);
+    assert_eq!(sb.json(&["config", "get", "playlist.exclude"]), serde_json::json!([]));
+    refused(&["config", "set", "render.fps", "0"], "render.fps");
+    refused(&["config", "set", "render.nope", "1"], "no setting called");
+    refused(&["config", "unset", "render.nope"], "no setting called");
+    refused(&["config", "get", "render.nope"], "no setting called");
+    refused(&["config", "set", "instance.desktop.height", "1"], "sonolux instance");
+    assert!(
+        String::from_utf8_lossy(&sb.run(&["config", "get", "render.post.bloom"]).stderr).contains("not set")
+    );
+
+    // With one, changes apply at once.
+    let mut daemon = sb.start_daemon();
+    sb.ok(&["config", "set", "render.palette", "aurora"]);
+    assert_eq!(sb.json(&["status"])["instances"][0]["palette"], "aurora");
+
+    // Instances: add (the default one stays), edit, list, remove.
+    sb.ok(&["instance", "add", "side", "anchor=left", "width=20%", "backdrop=0.3", "margin=1,2,3,4"]);
+    let names = |sb: &Sandbox| -> Vec<String> {
+        let st = sb.json(&["status"]);
+        let list = st["instances"].as_array().unwrap();
+        list.iter().map(|i| i["name"].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(names(&sb), ["desktop", "side"]);
+    refused(&["instance", "add", "side"], "already");
+    refused(&["instance", "add", "bad name"], "name");
+    refused(&["instance", "edit", "side", "opacity=7"], "opacity");
+    refused(&["instance", "edit", "side", "glow=1"], "no setting called");
+    refused(&["instance", "edit", "side", "name=other"], "renamed");
+    refused(&["instance", "edit", "ghost", "opacity=1"], "no instance named");
+    sb.ok(&["instance", "edit", "side", "opacity=0.5", "autostart=false", "allow_opaque_presets=true"]);
+    let side = |sb: &Sandbox| {
+        let all = sb.json(&["instance", "list"]);
+        all.as_array().unwrap().iter().find(|i| i["name"] == "side").cloned().unwrap()
+    };
+    let got = side(&sb);
+    assert_eq!((&got["saved"], &got["running"]), (&true.into(), &true.into()), "{got}");
+    assert_eq!(got["config"]["margin"], serde_json::json!([1, 2, 3, 4]));
+    assert_eq!(got["config"]["autostart"], false);
+    let st = sb.json(&["status"]);
+    let live = &st["instances"][1];
+    assert_eq!((&live["opacity"], &live["allow_opaque_presets"]), (&0.5.into(), &true.into()), "{live}");
+    assert!(sb.ok(&["instance", "list"]).contains("by hand"));
+
+    // The layer and the parameters can be kept.
+    sb.ok(&["layer", "desktop", "--save", "-i", "side"]);
+    assert_eq!(side(&sb)["config"]["layer"], "bottom");
+    sb.ok(&["set", "alpha", "-i", "desktop"]);
+    sb.ok(&["param", "speed", "2.5", "--save", "-i", "desktop"]);
+    assert_eq!(sb.json(&["config", "get", "presets.alpha.speed"]), 2.5);
+    sb.ok(&["param", "--reset", "speed", "-i", "desktop"]);
+    let speed = |sb: &Sandbox| sb.json(&["param", "--list", "-i", "desktop"])[0]["values"][0][1].clone();
+    assert_eq!(speed(&sb), 1.0);
+    assert_eq!(sb.json(&["config", "get", "presets.alpha.speed"]), 2.5, "saved until saved again");
+    sb.ok(&["param", "--reset", "--save", "-i", "desktop"]);
+    assert_eq!(sb.json(&["config", "get", "presets.alpha"]), serde_json::Value::Null);
+
+    // Remove both: nothing is left, and nothing comes back.
+    sb.ok(&["instance", "remove", "side"]);
+    assert_eq!(names(&sb), ["desktop"]);
+    assert!(sb.ok(&["instance", "remove", "desktop"]).contains("Nothing starts with Sonolux now"));
+    assert!(names(&sb).is_empty());
+    sb.ok(&["reload"]);
+    assert!(names(&sb).is_empty());
+    assert!(file().contains("# keep me") && file().contains("default_instance = false"), "{}", file());
+    refused(&["instance", "remove", "desktop"], "no instance named");
+    sb.ok(&["quit"]);
+    assert!(wait_exit(&mut daemon).success());
+}

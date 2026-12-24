@@ -171,12 +171,32 @@ fn dispatch(cli: &Cli, boot: graphics::Boot) -> Result<()> {
             *keep,
         ),
         Command::Keep { off, target } => control::keep(g, *off, target.instance.as_deref()),
-        Command::Param { name: Some(name), value: Some(value), target, .. } => control::simple(
-            g,
-            Request::SetParam { instance: target.instance.clone(), name: name.clone(), value: value.clone() },
-            target.instance.as_deref(),
-            Report::Params,
-        ),
+        Command::Param { name: Some(name), value: Some(value), target, save, .. } => {
+            control::simple(
+                g,
+                Request::SetParam {
+                    instance: target.instance.clone(),
+                    name: name.clone(),
+                    value: value.clone(),
+                },
+                target.instance.as_deref(),
+                Report::Params,
+            )?;
+            if *save {
+                control::param_save(g, target.instance.as_deref())?;
+            }
+            Ok(())
+        }
+        Command::Param { name, target, save, reset: true, .. } => {
+            control::param_reset(g, name.as_deref(), target.instance.as_deref())?;
+            if *save {
+                control::param_save(g, target.instance.as_deref())?;
+            }
+            Ok(())
+        }
+        Command::Param { name: None, target, save: true, .. } => {
+            control::param_save(g, target.instance.as_deref())
+        }
         Command::Param { name: Some(name), target, .. } => Err(anyhow!(
             "`param {name}` needs a value, e.g. `sonolux param {name} 1.5`.\n\
              `sonolux param --list{}` shows the parameters and their ranges.",
@@ -213,17 +233,21 @@ fn dispatch(cli: &Cli, boot: graphics::Boot) -> Result<()> {
             target.instance.as_deref(),
             Report::Opacity,
         ),
-        Command::Layer { layer, target } if layer.is_empty() => {
+        Command::Layer { layer, target, .. } if layer.is_empty() => {
             control::layer_show(g, target.instance.as_deref())
         }
-        Command::Layer { layer, target } => {
+        Command::Layer { layer, target, save } => {
             let layer = layer.join(" ").parse::<sonolux_core::config::Layer>().map_err(|e| anyhow!(e))?;
             control::simple(
                 g,
                 Request::SetLayer { instance: target.instance.clone(), layer },
                 target.instance.as_deref(),
                 Report::Layer,
-            )
+            )?;
+            if *save {
+                control::layer_save(g, layer, target.instance.as_deref())?;
+            }
+            Ok(())
         }
         Command::Background { image, fit, target } => {
             control::background(g, image.as_deref(), *fit, target.instance.as_deref())
@@ -254,6 +278,7 @@ fn dispatch(cli: &Cli, boot: graphics::Boot) -> Result<()> {
             }
             Ok(())
         }
+        Command::Instance { action } => commands::instance::run(g, action),
         Command::Status(t) => control::status(g, t.instance.as_deref()),
         Command::Usage(args) => commands::usage::usage(g, args),
         Command::List { what, target } => control::list(g, *what, target.instance.as_deref()),

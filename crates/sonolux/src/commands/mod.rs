@@ -3,11 +3,13 @@
 pub mod config_cmd;
 pub mod control;
 pub mod doctor;
+pub mod instance;
 pub mod login;
 pub mod misc;
 pub mod render;
 pub mod run;
 pub mod service;
+pub mod settings;
 pub mod usage;
 pub mod wallpaper;
 

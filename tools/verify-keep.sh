@@ -33,13 +33,13 @@ ok() { echo "PASS  $*"; PASS=$((PASS + 1)); }
 ko() { echo "FAIL  $*"; FAIL=$((FAIL + 1)); }
 check() { local name=$1; shift; if "$@"; then ok "$name"; else ko "$name"; fi; }
 
-# field INSTANCE preset|kept: from `sonolux status --json`.
+# field INSTANCE preset|kept|paused: from `sonolux status --json`.
 field() {
     "$BIN" status --json 2>/dev/null | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
 i = next((i for i in d['instances'] if i['name'] == sys.argv[1]), None)
-print('' if i is None else (str(i[sys.argv[2]]).lower() if sys.argv[2] == 'kept' else i[sys.argv[2]]))" "$1" "$2"
+print('' if i is None else (i['preset'] if sys.argv[2] == 'preset' else str(i[sys.argv[2]]).lower()))" "$1" "$2"
 }
 # saved INSTANCE: the instance's `preset` in the config file ("-" if none).
 saved() {
@@ -189,6 +189,10 @@ if [ -x "$GUI" ] && command -v wtype >/dev/null; then
     check "panel, N while kept: another one" soon 8 bash -c "[ \"\$(field desktop preset)\" != '$BEFORE' ]"
     check "panel, N while kept: saved by the panel" soon 8 is saved desktop "$(field desktop preset)"
     check "panel, N while kept: still kept" is field desktop kept true
+    press p
+    check "panel, P: paused" soon 8 is field desktop paused true
+    press " "
+    check "panel, Space: resumed" soon 8 is field desktop paused false
     check "panel: the comment survives" grep -q "^# A comment that must survive." "$SONOLUX_CONFIG"
 else
     echo "SKIP  the control panel (needs $GUI and wtype)"

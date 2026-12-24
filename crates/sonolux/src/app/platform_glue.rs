@@ -1319,14 +1319,6 @@ impl AppHandler<AppEvent> for Glue {
     fn key(&mut self, id: SurfaceId, key: Key, proxy: &PlatformProxy<AppEvent>) {
         let Some(name) = self.surfaces.get(&id).map(|s| s.instance.clone()) else { return };
         let action = match key {
-            Key::Left => Some(KeyAction::Previous),
-            Key::Right => Some(KeyAction::Next),
-            Key::Space => Some(KeyAction::Random),
-            Key::P => Some(KeyAction::TogglePause),
-            Key::K => Some(KeyAction::ToggleKeep),
-            Key::H => Some(KeyAction::Help),
-            Key::Up => Some(KeyAction::SensitivityUp),
-            Key::Down => Some(KeyAction::SensitivityDown),
             Key::F | Key::F11 => {
                 if let Some(s) = self.surfaces.get(&id) {
                     let _ = proxy.set_fullscreen(id, !s.fullscreen);
@@ -1345,7 +1337,7 @@ impl AppHandler<AppEvent> for Glue {
                 }
                 None
             }
-            _ => None,
+            key => KeyAction::for_key(key),
         };
         if let Some(action) = action {
             self.state.key_action(&name, action);

@@ -151,6 +151,7 @@ fn map_key(key: &WKey) -> Key {
             Some('f') => Key::F,
             Some('h') => Key::H,
             Some('k') => Key::K,
+            Some('n') => Key::N,
             Some('p') => Key::P,
             Some('r') => Key::R,
             Some('q') => Key::Q,

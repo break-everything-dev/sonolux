@@ -7,7 +7,7 @@ use eframe::egui::{self, Align, Layout, RichText, Ui};
 use sonolux_core::config::{AudioBackendKind, Config, GpuMode, HiDpi};
 use sonolux_core::ipc::GraphicsStatus;
 
-use crate::app::{page_header, SonoluxApp};
+use crate::app::{page_header, SonoluxApp, SHORTCUTS};
 use crate::paint::Icon;
 use crate::system::{self, Task};
 use crate::theme::{font, space, Appearance, Tokens};
@@ -235,20 +235,34 @@ impl SonoluxApp {
             ui.set_width(ui.available_width());
             widgets::section(ui, tokens, "This window", "");
             let mut appearance = self.appearance();
-            let changed = widgets::setting_row(ui, tokens, "Appearance", "System follows your desktop's light or dark style.", |ui| {
-                widgets::segmented(
-                    ui,
-                    tokens,
-                    &[(Appearance::Light, "Light"), (Appearance::Dark, "Dark"), (Appearance::System, "System")],
-                    &mut appearance,
-                )
-            });
+            let changed = widgets::setting_row(
+                ui,
+                tokens,
+                "Appearance",
+                "System follows your desktop's light or dark style.",
+                |ui| {
+                    widgets::segmented(
+                        ui,
+                        tokens,
+                        &[
+                            (Appearance::Light, "Light"),
+                            (Appearance::Dark, "Dark"),
+                            (Appearance::System, "System"),
+                        ],
+                        &mut appearance,
+                    )
+                },
+            );
             if changed {
                 self.set_appearance(ui.ctx(), appearance);
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let keys = "Shortcuts: N next, P previous, R random, Space pause, F full screen, Ctrl+1\u{2013}6 pages, Ctrl+F search.";
-                ui.add(egui::Label::new(RichText::new(keys).font(font::caption()).color(tokens.text_faint)).wrap());
+                let keys: Vec<String> = SHORTCUTS.iter().map(|(key, what)| format!("{key} {what}")).collect();
+                let keys = format!("Shortcuts: {}.", keys.join(", "));
+                ui.add(
+                    egui::Label::new(RichText::new(keys).font(font::caption()).color(tokens.text_faint))
+                        .wrap(),
+                );
             });
         });
     }
@@ -553,6 +567,22 @@ fn tilde(path: &std::path::Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_manual_lists_every_shortcut() {
+        let page = include_str!("../../../../docs/gui.md");
+        let table = &page[page.find("## Keyboard shortcuts").unwrap()..];
+        for (key, _) in SHORTCUTS {
+            let key = match key {
+                "N or \u{2192}" => "`N` or `Right`".to_owned(),
+                "\u{2190}" => "`Left`".to_owned(),
+                "Space or P" => "`Space` or `P`".to_owned(),
+                "Ctrl+1\u{2013}6" => "`Ctrl+1` to `Ctrl+6`".to_owned(),
+                key => format!("`{key}`"),
+            };
+            assert!(table.contains(&format!("| {key} |")), "docs/gui.md lacks {key}");
+        }
+    }
 
     #[test]
     fn durations_read_naturally() {

@@ -160,12 +160,34 @@ pub enum KeyAction {
     SensitivityDown,
 }
 
-/// Help text for the H key (one line per key group, as implemented in
-/// `Glue::key`). Several lines make the renderer draw it on a dark plate.
-pub const KEY_HELP: &str = "\u{2190} / \u{2192}    previous / next visualization\n\
-Space    random visualization\n\
+impl KeyAction {
+    /// The action of a key in a window or full-screen visualizer (the keys
+    /// that act on the window itself are in `Glue::key`). A key the control
+    /// panel takes too does the same there: see `SHORTCUTS` in
+    /// `sonolux-gui/src/app.rs`.
+    pub fn for_key(key: sonolux_platform::Key) -> Option<Self> {
+        use sonolux_platform::Key;
+        match key {
+            Key::Left => Some(Self::Previous),
+            Key::Right | Key::N => Some(Self::Next),
+            Key::R => Some(Self::Random),
+            Key::Space | Key::P => Some(Self::TogglePause),
+            Key::K => Some(Self::ToggleKeep),
+            Key::H => Some(Self::Help),
+            Key::Up => Some(Self::SensitivityUp),
+            Key::Down => Some(Self::SensitivityDown),
+            _ => None,
+        }
+    }
+}
+
+/// Help text for the H key (one line per key group, see
+/// [`KeyAction::for_key`]). Several lines make the renderer draw it on a
+/// dark plate.
+pub const KEY_HELP: &str = "\u{2190} / \u{2192}    previous / next visualization (N: next)\n\
+R    random visualization\n\
+Space or P    pause and resume\n\
 K    keep this visualization (or let the playlist change it again)\n\
-P    pause and resume\n\
 \u{2191} / \u{2193}    more / less sensitivity\n\
 F or F11    toggle full screen\n\
 Esc    close the full-screen visualizer\n\
@@ -1657,6 +1679,29 @@ pub(crate) mod tests {
 
     fn kept(state: &AppState, name: &str) -> bool {
         state.instance(name).unwrap().status(state.library(), Instant::now()).kept
+    }
+
+    #[test]
+    fn keys_do_what_the_help_and_the_manual_say() {
+        use sonolux_platform::Key;
+        for (keys, action, help, manual) in [
+            (&[Key::Left][..], KeyAction::Previous, "previous", "`Left`"),
+            (&[Key::Right, Key::N], KeyAction::Next, "(N: next)", "`N`"),
+            (&[Key::R], KeyAction::Random, "R    random", "`R`"),
+            (&[Key::Space, Key::P], KeyAction::TogglePause, "Space or P    pause", "`Space` or `P`"),
+            (&[Key::K], KeyAction::ToggleKeep, "K    keep", "`K`"),
+            (&[Key::H], KeyAction::Help, "H    show", "`H`"),
+            (&[Key::Up], KeyAction::SensitivityUp, "sensitivity", "`Up`"),
+            (&[Key::Down], KeyAction::SensitivityDown, "sensitivity", "`Down`"),
+        ] {
+            for &key in keys {
+                assert_eq!(KeyAction::for_key(key), Some(action), "{key:?}");
+            }
+            assert!(KEY_HELP.contains(help), "the H help lacks {help:?}");
+            let page = include_str!("../../../../docs/fullscreen-mode.md");
+            assert!(page.contains(manual), "docs/fullscreen-mode.md lacks {manual}");
+        }
+        assert_eq!(KeyAction::for_key(Key::Other), None);
     }
 
     #[test]

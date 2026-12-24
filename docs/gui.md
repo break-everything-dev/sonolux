@@ -93,7 +93,7 @@ Settings are grouped in plain language, and each change is saved to your config 
 | Performance | Use the GPU, frame-rate limits, render scale, high-DPI screens, rest after silence | `render.gpu`, `render.desktop_fps`, `render.fps`, `render.render_scale`, `render.hidpi`, `render.silence_timeout` |
 | Playlist | Change every N seconds, change on the beat | `playlist.duration_secs`, `playlist.switch_on_beat` |
 
-*Use the GPU* is on by default (`gpu = "auto"`): Sonolux draws with the GPU your desktop uses, on a laptop with two usually the built-in one (see {ref}`which-gpu`). Switch it off to draw on the processor and leave the GPU alone; this costs CPU time. The change applies at once: the visualizer restarts itself in place and keeps your instances. Under the toggle the panel says what the visualizer draws on, for example "Drawing on the GPU (Mesa Intel(R) Graphics ...)." or "Drawing on the processor (llvmpipe ...).", and shows any problem. If the GPU fails while the toggle is on, Sonolux moves to the processor by itself and says so here; see {doc}`troubleshooting`.
+*Use the GPU* is on by default (`gpu = "auto"`): Sonolux draws with the GPU your desktop uses, on a laptop with two usually the built-in one (see {ref}`which-gpu`). Switch it off to draw on the processor and leave the GPU alone; this costs CPU time. The change applies at once: the visualizer restarts itself in place and keeps your instances. Under the toggle the panel says what the visualizer draws on, for example "Drawing on the GPU (AMD Radeon RX 6600 ...)." or "Drawing on the processor (llvmpipe ...).", and shows any problem. If the GPU fails while the toggle is on, Sonolux moves to the processor by itself and says so here; see {doc}`troubleshooting`.
 
 *Open config file* edits the file directly for everything else; see {doc}`configuration`. If the file has a mistake, the panel shows it and offers *Check again*.
 
@@ -101,13 +101,14 @@ Settings are grouped in plain language, and each change is saved to your config 
 
 | Key | Action |
 |---|---|
-| `N` | Next visualization |
-| `P` | Previous visualization |
+| `N` or `Right` | Next visualization |
+| `Left` | Previous visualization |
 | `R` | Random visualization |
-| `Space` | Pause or resume |
+| `Space` or `P` | Pause or resume |
 | `F` | Open full screen |
 | `K` | Keep this visualization, or let the playlist change it again |
 | `Ctrl+1` to `Ctrl+6` | Switch page |
 | `Ctrl+F` | Search the gallery |
+| `Tab` | Move between controls |
 
-The letter keys only act when you are not typing in a text box.
+The letter keys only act when you are not typing in a text box, and `Space` and the arrow keys only while no control has the keyboard focus (they work the focused button or slider otherwise). A visualizer's own window uses the same keys for the same things ({doc}`fullscreen-mode`).

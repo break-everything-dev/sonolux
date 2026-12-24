@@ -28,9 +28,10 @@ These work in full-screen and in window mode:
 
 | Input | What it does |
 |---|---|
-| `Right` / `Left` | Next / previous visualization |
-| `Space` | A random visualization |
-| `P` | Pause or resume |
+| `Right` or `N` | Next visualization |
+| `Left` | Previous visualization |
+| `R` | A random visualization |
+| `Space` or `P` | Pause or resume |
 | `K` | Keep this visualization (the playlist stops changing it), or let it change again |
 | `Up` / `Down` | More or less sensitivity (live, about 15 % per press) |
 | `H` | Show the key help on screen for a few seconds |
@@ -38,6 +39,8 @@ These work in full-screen and in window mode:
 | double-click | The same, with the mouse |
 | `Esc` | Close a full-screen visualizer (in a window made full screen: back to a window) |
 | `Q` | Close this visualizer (or quit, if it was started with `sonolux run`) |
+
+The keys that the control panel has too do the same there ({doc}`gui`).
 
 The mouse pointer hides itself after two seconds without moving, and comes back when you move it. Keys follow your keyboard layout, so `F` is the key labelled F on AZERTY or Dvorak too.
 

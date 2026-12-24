@@ -54,6 +54,21 @@ pub enum Page {
     Settings,
 }
 
+/// Keyboard shortcuts of the control panel, as shown on the Settings page.
+/// A key that a visualizer's own window takes too does the same there
+/// (`KeyAction::for_key` in the `sonolux` crate).
+pub const SHORTCUTS: [(&str, &str); 9] = [
+    ("N or \u{2192}", "next"),
+    ("\u{2190}", "previous"),
+    ("R", "random"),
+    ("Space or P", "pause"),
+    ("K", "keep"),
+    ("F", "full screen"),
+    ("Ctrl+1\u{2013}6", "pages"),
+    ("Ctrl+F", "search"),
+    ("Tab", "move between controls"),
+];
+
 impl Page {
     /// All pages in navigation order.
     pub const ALL: [Page; 6] =
@@ -444,11 +459,13 @@ impl SonoluxApp {
             let find = i.consume_key(Modifiers::COMMAND, Key::F);
             let plain = |i: &mut egui::InputState, k: Key| !typing && i.consume_key(Modifiers::NONE, k);
             let keys = [
-                plain(i, Key::N),
-                plain(i, Key::P),
+                // Space and the arrows also work the focused control: they are
+                // shortcuts only while nothing has the focus.
+                plain(i, Key::N) || nothing_focused && plain(i, Key::ArrowRight),
+                nothing_focused && plain(i, Key::ArrowLeft),
                 plain(i, Key::R),
                 plain(i, Key::F),
-                nothing_focused && plain(i, Key::Space),
+                plain(i, Key::P) || nothing_focused && plain(i, Key::Space),
                 plain(i, Key::K),
             ];
             (page, find, keys)

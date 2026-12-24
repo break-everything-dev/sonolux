@@ -29,7 +29,7 @@ const APP_ID: &str = "io.github.break_everything_dev.Sonolux";
 #[derive(Debug, Parser)]
 #[command(name = "sonolux-gui", version, about)]
 struct Cli {
-    /// Page to open: now, gallery, instances, tune or settings.
+    /// Page to open: now, gallery, instances, tune, usage or settings.
     #[arg(long, value_name = "PAGE", value_parser = parse_page)]
     page: Option<Page>,
     /// Light or dark appearance for this run (default: the saved choice).

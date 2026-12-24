@@ -140,7 +140,9 @@ impl SonoluxApp {
         let instance = self.state.target();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = space::M;
-            if widgets::icon_button(ui, tokens, Icon::Prev, "Previous preset (P)", 40.0, false).clicked() {
+            if widgets::icon_button(ui, tokens, Icon::Prev, "Previous preset (\u{2190})", 40.0, false)
+                .clicked()
+            {
                 self.send(
                     Request::Previous { instance: instance.clone() },
                     "switch to the previous preset",

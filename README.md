@@ -50,7 +50,7 @@ sonolux service enable      # starts the desktop visualizer now and at every log
 
 Play some music. That is it. (Not seeing anything? `sonolux doctor` has opinions, and the [troubleshooting page](docs/troubleshooting.md) has more.)
 
-To remove everything again: `tools/install.sh --uninstall`.
+To uninstall the program files: `tools/install.sh --uninstall` (user settings, presets, cache, logs, usage history, and build files are left behind; see [Uninstalling](docs/installation.md#uninstalling) for full cleanup).
 
 ## Three ways to use it
 

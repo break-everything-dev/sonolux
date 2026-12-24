@@ -164,8 +164,11 @@ if [ "$uninstall" -eq 1 ]; then
         "$unit_dir"; do
         if [ -d "$d" ]; then run rmdir -- "$d" 2>/dev/null || true; fi
     done
-    say "Done. Your settings in ~/.config/sonolux and presets in ~/.local/share/sonolux/presets were left alone."
-    say "If you enabled the service, run \`sonolux service disable\` first (or: sonolux service uninstall)."
+    say "Done. Left alone: settings (~/.config/sonolux/), presets (~/.local/share/sonolux/presets/),"
+    say "cache/logs (~/.cache/sonolux/), usage history (~/.local/state/sonolux/usage.json),"
+    say "a disabled user unit (~/.config/systemd/user/sonolux.service), and the checkout's target/ folder."
+    say "See docs/installation.md (Uninstalling) for full cleanup steps. If you use the Plasma wallpaper,"
+    say "switch to another wallpaper first. If you enabled or disabled the service, run \`sonolux service uninstall\`."
     exit 0
 fi
 

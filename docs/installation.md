@@ -160,9 +160,27 @@ $ systemctl --user restart sonolux      # if you use the systemd service
 
 ## Uninstalling
 
+If you use the KDE Plasma wallpaper, pick another wallpaper in Plasma's settings first so it does not keep pointing at the removed package.
+
 ```console
-$ sonolux service uninstall          # only if you enabled the service
+$ sonolux service uninstall          # also needed if you disabled the service earlier
 $ tools/install.sh --uninstall
 ```
 
-Your settings (`~/.config/sonolux/`) and your own presets (`~/.local/share/sonolux/presets/`) are left alone; delete them yourself if you want a completely clean slate.
+`tools/install.sh --uninstall` removes the installed binaries, desktop files, icons, completions, documentation, man pages, thumbnails, and the Plasma wallpaper package. It leaves these files and folders behind so you can keep or inspect them:
+
+- **Settings** (including control panel preferences in `gui.toml`): `~/.config/sonolux/`
+- **Your own presets**: `~/.local/share/sonolux/presets/`
+- **Daemon logs**: `~/.cache/sonolux/daemon.log` and `~/.cache/sonolux/daemon.log.old`
+- **Rendered thumbnail cache** (created by `sonolux render --thumbnails`): `~/.cache/sonolux/thumbnails/`
+- **Usage history** (15-minute activity records written by the visualizer): `~/.local/state/sonolux/usage.json`
+- **Disabled systemd user unit** (kept if you ran `sonolux service disable` or turned off "Start at login"): `~/.config/systemd/user/sonolux.service` (remove with `sonolux service uninstall` or `rm`)
+- **Build and toolchain files**: `target/` inside the checkout, Cargo's downloaded crates, the Rust toolchain, and the distro development packages installed during setup
+
+To remove the user data, cache, and usage history as well:
+
+```console
+$ rm -rf ~/.config/sonolux ~/.local/share/sonolux ~/.cache/sonolux ~/.local/state/sonolux
+```
+
+If you also want to remove the build artifacts from a source checkout, delete the checkout's `target/` directory (or the whole checkout). Plasma's own wallpaper selection settings remain in Plasma's configuration.

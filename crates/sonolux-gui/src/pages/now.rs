@@ -233,7 +233,7 @@ impl SonoluxApp {
                 }
                 None => (String::new(), tokens.text_dim),
             };
-            let label = egui::Label::new(RichText::new(line).font(font::caption()).color(color));
+            let label = egui::Label::new(RichText::new(line).font(font::caption()).color(tokens.ink(color)));
             // Errors need to be read in full; device names can be cut short.
             if color == tokens.warn {
                 ui.add(label.wrap());
@@ -242,7 +242,7 @@ impl SonoluxApp {
                         egui::Label::new(
                             RichText::new("Choose another source in Settings")
                                 .font(font::label_small())
-                                .color(tokens.violet),
+                                .color(tokens.ink(tokens.violet)),
                         )
                         .sense(Sense::click()),
                     )
@@ -265,7 +265,10 @@ impl SonoluxApp {
             ui.label(RichText::new(mode_label(inst.mode)).font(font::title()).color(tokens.text));
             let state = format!("\u{201c}{}\u{201d}, {}", inst.name, instance_state(&inst).to_lowercase());
             let color = if inst.paused { tokens.warn } else { tokens.text_dim };
-            ui.add(egui::Label::new(RichText::new(state).font(font::caption()).color(color)).truncate());
+            ui.add(
+                egui::Label::new(RichText::new(state).font(font::caption()).color(tokens.ink(color)))
+                    .truncate(),
+            );
             ui.add_space(space::M);
 
             if inst.mode == Mode::Desktop {
@@ -302,7 +305,9 @@ impl SonoluxApp {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let change = ui.add(
                         egui::Label::new(
-                            RichText::new("Change").font(font::label_small()).color(tokens.violet),
+                            RichText::new("Change")
+                                .font(font::label_small())
+                                .color(tokens.ink(tokens.violet)),
                         )
                         .sense(Sense::click()),
                     );

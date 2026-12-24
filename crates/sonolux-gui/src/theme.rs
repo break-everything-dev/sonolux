@@ -13,6 +13,23 @@ use eframe::egui::{
 };
 use sonolux_core::palette::{Palette, Rgb};
 
+/// Readable versions of the accents: each reaches a contrast of 4.5:1 (WCAG
+/// 2.1 AA for body text) on every background of its theme, a badge's own
+/// tint included.
+#[derive(Debug, Clone, Copy)]
+pub struct Inks {
+    /// For [`Tokens::teal`].
+    pub teal: Color32,
+    /// For [`Tokens::violet`].
+    pub violet: Color32,
+    /// For [`Tokens::good`].
+    pub good: Color32,
+    /// For [`Tokens::warn`].
+    pub warn: Color32,
+    /// For [`Tokens::bad`].
+    pub bad: Color32,
+}
+
 /// Colour tokens for one theme.
 #[derive(Debug, Clone, Copy)]
 pub struct Tokens {
@@ -48,6 +65,9 @@ pub struct Tokens {
     pub bad: Color32,
     /// Text drawn on top of the gradient.
     pub on_accent: Color32,
+    /// The accents above as text colours, for [`Tokens::ink`]: the same hue,
+    /// dark (or light) enough to read at small sizes.
+    pub inks: Inks,
 }
 
 const fn hex(rgb: u32) -> Color32 {
@@ -64,7 +84,7 @@ pub const DARK: Tokens = Tokens {
     line: hex(0x2e3359),
     text: hex(0xeceefa),
     text_dim: hex(0xa6abcb),
-    text_faint: hex(0x7277a0),
+    text_faint: hex(0x8e92b3),
     teal: hex(0x2de2c5),
     violet: hex(0x8b6cff),
     pink: hex(0xff5fb2),
@@ -72,6 +92,13 @@ pub const DARK: Tokens = Tokens {
     warn: hex(0xffb648),
     bad: hex(0xff6b7a),
     on_accent: hex(0x0d0f21),
+    inks: Inks {
+        teal: hex(0x2de2c5),
+        violet: hex(0xab95ff),
+        good: hex(0x3ddc97),
+        warn: hex(0xffb648),
+        bad: hex(0xff808d),
+    },
 };
 
 /// Light theme ("daylight").
@@ -84,7 +111,7 @@ pub const LIGHT: Tokens = Tokens {
     line: hex(0xd9dcec),
     text: hex(0x15172b),
     text_dim: hex(0x4e5479),
-    text_faint: hex(0x868bab),
+    text_faint: hex(0x63677f),
     teal: hex(0x0da893),
     violet: hex(0x6a4cf0),
     pink: hex(0xe03d8d),
@@ -92,6 +119,13 @@ pub const LIGHT: Tokens = Tokens {
     warn: hex(0xb86e00),
     bad: hex(0xd5384c),
     on_accent: hex(0xffffff),
+    inks: Inks {
+        teal: hex(0x086d60),
+        violet: hex(0x5d43d3),
+        good: hex(0x0e6e46),
+        warn: hex(0x8a5200),
+        bad: hex(0xad2d3e),
+    },
 };
 
 /// Tokens for the theme currently applied to `ctx`.
@@ -112,6 +146,37 @@ impl Tokens {
         let i = t.floor() as usize;
         let j = (i + 1).min(LUT_SIZE - 1);
         lerp_color(lut[i], lut[j], t - i as f32)
+    }
+
+    /// The gradient as a fill behind [`Tokens::on_accent`] text (buttons):
+    /// deeper in the light theme, where white text needs it.
+    pub fn aurora_fill(&self, t: f32) -> Color32 {
+        let c = self.aurora(t);
+        if self.dark {
+            c
+        } else {
+            lerp_color(c, Color32::BLACK, 0.24)
+        }
+    }
+
+    /// `color` for text: an accent becomes its readable version, text colours
+    /// stay as they are.
+    pub fn ink(&self, color: Color32) -> Color32 {
+        [
+            (self.teal, self.inks.teal),
+            (self.violet, self.inks.violet),
+            (self.good, self.inks.good),
+            (self.warn, self.inks.warn),
+            (self.bad, self.inks.bad),
+        ]
+        .into_iter()
+        .find_map(|(accent, ink)| (accent == color).then_some(ink))
+        .unwrap_or(color)
+    }
+
+    /// The fill of a badge in `color`, as opaque as the painter draws it.
+    pub fn badge_fill(&self, color: Color32) -> Color32 {
+        fade(color, if self.dark { 0.16 } else { 0.12 })
     }
 }
 
@@ -517,6 +582,75 @@ mod tests {
         assert_eq!(DARK.aurora(0.0), DARK.teal);
         assert_eq!(DARK.aurora(1.0), DARK.pink);
         assert_eq!(LIGHT.aurora(0.0), LIGHT.teal);
+    }
+
+    /// WCAG 2.1 contrast ratio of two opaque colours.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let luminance = |c: Color32| {
+            let lin = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn text_is_readable_in_both_themes() {
+        for t in [&DARK, &LIGHT] {
+            let backgrounds = [("bg", t.bg), ("rail", t.rail), ("surface", t.surface), ("raised", t.raised)];
+            let texts = [("text", t.text), ("text_dim", t.text_dim), ("text_faint", t.text_faint)];
+            for (bg_name, bg) in backgrounds {
+                for (name, c) in texts {
+                    let ratio = contrast(c, bg);
+                    assert!(ratio >= 4.5, "dark={}: {name} on {bg_name}: {ratio:.2}", t.dark);
+                }
+                let accents = [
+                    ("teal", t.teal),
+                    ("violet", t.violet),
+                    ("good", t.good),
+                    ("warn", t.warn),
+                    ("bad", t.bad),
+                ];
+                for (name, c) in accents {
+                    let ink = t.ink(c);
+                    let ratio = contrast(ink, bg);
+                    assert!(ratio >= 4.5, "dark={}: {name} ink on {bg_name}: {ratio:.2}", t.dark);
+                    // A badge: the ink on the accent's own tint.
+                    let tint = lerp_color(bg, c, if t.dark { 0.16 } else { 0.12 });
+                    let ratio = contrast(ink, tint);
+                    assert!(ratio >= 4.5, "dark={}: {name} badge on {bg_name}: {ratio:.2}", t.dark);
+                }
+            }
+            // Button labels on the gradient.
+            for i in 0..=20 {
+                let fill = t.aurora_fill(i as f32 / 20.0);
+                let ratio = contrast(t.on_accent, fill);
+                assert!(ratio >= 4.5, "dark={}: button text at {i}/20: {ratio:.2}", t.dark);
+            }
+        }
+    }
+
+    #[test]
+    fn inks_keep_the_accents_hue() {
+        // Green stays green, amber amber, red red: the channel order survives.
+        let order = |c: Color32| {
+            let mut v = [(c.r(), 0), (c.g(), 1), (c.b(), 2)];
+            v.sort_unstable();
+            v.map(|(_, i)| i)
+        };
+        for t in [&DARK, &LIGHT] {
+            for c in [t.teal, t.violet, t.good, t.warn, t.bad] {
+                assert_eq!(order(c), order(t.ink(c)), "dark={}: {c:?}", t.dark);
+            }
+            assert_eq!(t.ink(t.text_dim), t.text_dim);
+        }
     }
 
     #[test]

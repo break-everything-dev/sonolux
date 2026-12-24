@@ -149,11 +149,18 @@ pub fn fill_rounded(painter: &Painter, rect: Rect, radius: f32, color_at: impl F
 /// The aurora gradient across `rect` from left to right, with an optional
 /// slight diagonal so it reads as light rather than a flat band.
 pub fn aurora_at(tokens: &Tokens, rect: Rect, alpha: f32) -> impl Fn(Pos2) -> Color32 + '_ {
-    move |p: Pos2| {
-        let t = ((p.x - rect.left()) / rect.width().max(1.0)) * 0.85
-            + ((p.y - rect.top()) / rect.height().max(1.0)) * 0.15;
-        fade(tokens.aurora(t), alpha)
-    }
+    move |p: Pos2| fade(tokens.aurora(diagonal(rect, p)), alpha)
+}
+
+/// Where `p` lies along the gradient across `rect`: 0..1, slightly tilted.
+fn diagonal(rect: Rect, p: Pos2) -> f32 {
+    ((p.x - rect.left()) / rect.width().max(1.0)) * 0.85
+        + ((p.y - rect.top()) / rect.height().max(1.0)) * 0.15
+}
+
+/// Like [`aurora_rect`], in the shades that carry button text.
+pub fn aurora_button(painter: &Painter, tokens: &Tokens, rect: Rect, radius: f32, alpha: f32) {
+    fill_rounded(painter, rect, radius, |p| fade(tokens.aurora_fill(diagonal(rect, p)), alpha));
 }
 
 /// A rounded rectangle filled with the aurora gradient.

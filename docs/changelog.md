@@ -64,6 +64,7 @@ All notable changes to Sonolux are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+* The control panel's badges, warnings, hints and button labels were too pale to read comfortably, most of all in the light theme. Every text colour now has a contrast of at least 4.5:1 with what it is drawn on, in both themes.
 * `tools/install.sh --uninstall` left the login service switched on, pointing at a program that was gone, and the visualizer running. It now stops Sonolux and switches off its start at login first, removes the unit or autostart entry, and lists the files it leaves in your home folder (settings, your own visualizations, log, usage history). `--purge` also deletes the log, cached thumbnails and usage history. The installation page lists every place Sonolux writes to.
 * `tools/install.sh` could install an old copy of the third-party licence notices, or none, without failing. The notices are generated on every run and an old copy is never reused; staging a package (`--destdir`) stops with an error if they cannot be generated. `--notices FILE` and `--skip-notices` are for packagers.
 * Thumbnails rendered with `sonolux render --thumbnails` (which the control panel shows) caught many presets before they had built up: trails, histories and slow envelopes need a few bars of music. Thumbnails now render 4.5 s of music before each still instead of 1.5 s; `--warmup` still sets it, and other stills keep 1.5 s.

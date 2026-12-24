@@ -135,7 +135,7 @@ pub fn button_enabled(
             if hovered {
                 paint::soft_rect(painter, rect, r as u8, 16, 0, fade(tokens.violet, 0.45));
             }
-            paint::aurora_rect(painter, tokens, rect, r, if enabled { 1.0 } else { 0.4 });
+            paint::aurora_button(painter, tokens, rect, r, if enabled { 1.0 } else { 0.4 });
             if pressed {
                 painter.rect_filled(rect, r, Color32::from_black_alpha(40));
             }
@@ -179,7 +179,7 @@ pub fn icon_button(
         if hovered {
             paint::radial_glow(painter, rect.center(), r * 1.6, fade(tokens.violet, 0.5));
         }
-        paint::aurora_rect(painter, tokens, rect, r, 1.0);
+        paint::aurora_button(painter, tokens, rect, r, 1.0);
     } else {
         let fill = if hovered { lerp_color(tokens.raised, tokens.text, 0.08) } else { tokens.raised };
         painter.circle_filled(rect.center(), r, fill);
@@ -233,13 +233,13 @@ pub fn chip(ui: &mut Ui, tokens: &Tokens, text: &str, selected: bool) -> Respons
     response
 }
 
-/// A small non-interactive label pill.
+/// A small non-interactive label pill in an accent (or text) colour.
 pub fn badge(ui: &mut Ui, text: &str, color: Color32, tokens: &Tokens) -> Response {
     let label = text_size(ui, text, font::label_small());
     let (rect, response) = ui.allocate_exact_size(vec2(label.x + 16.0, 22.0), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, rect.height() / 2.0, fade(color, if tokens.dark { 0.16 } else { 0.12 }));
-    painter.text(rect.center(), Align2::CENTER_CENTER, text, font::label_small(), color);
+    painter.rect_filled(rect, rect.height() / 2.0, tokens.badge_fill(color));
+    painter.text(rect.center(), Align2::CENTER_CENTER, text, font::label_small(), tokens.ink(color));
     response
 }
 

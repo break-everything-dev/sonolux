@@ -65,7 +65,9 @@ impl SonoluxApp {
                 widgets::card(tokens).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(
-                        RichText::new("The config file has a problem").font(font::title()).color(tokens.bad),
+                        RichText::new("The config file has a problem")
+                            .font(font::title())
+                            .color(tokens.ink(tokens.bad)),
                     );
                     ui.label(
                         RichText::new(format!("Fix it to change settings here. Nothing was changed. {e}"))
@@ -383,7 +385,7 @@ fn graphics_note(ui: &mut Ui, tokens: &Tokens, g: &GraphicsStatus, configured: G
             "The visualizer was started with --gpu {} (or SONOLUX_GPU), which wins over this setting.",
             g.requested
         );
-        ui.label(RichText::new(text).font(font::caption()).color(tokens.warn));
+        ui.label(RichText::new(text).font(font::caption()).color(tokens.ink(tokens.warn)));
     }
     let what = match (&g.renderer, g.software) {
         (Some(r), false) => format!("Drawing on the GPU ({r})."),
@@ -392,7 +394,7 @@ fn graphics_note(ui: &mut Ui, tokens: &Tokens, g: &GraphicsStatus, configured: G
     };
     ui.label(RichText::new(what).font(font::caption()).color(tokens.text_dim));
     if let Some(problem) = &g.problem {
-        ui.label(RichText::new(capitalise(problem)).font(font::caption()).color(tokens.warn));
+        ui.label(RichText::new(capitalise(problem)).font(font::caption()).color(tokens.ink(tokens.warn)));
     }
 }
 

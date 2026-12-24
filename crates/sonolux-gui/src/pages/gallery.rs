@@ -324,8 +324,14 @@ impl SonoluxApp {
             };
             if let Some((label, w)) = badge {
                 let b = Rect::from_min_max(pos2(x - w, meta_y - 10.0), pos2(x, meta_y + 10.0));
-                ui.painter().rect_filled(b, 10.0, fade(tokens.teal, if tokens.dark { 0.16 } else { 0.12 }));
-                ui.painter().text(b.center(), Align2::CENTER_CENTER, label, font::label_small(), tokens.teal);
+                ui.painter().rect_filled(b, 10.0, tokens.badge_fill(tokens.teal));
+                ui.painter().text(
+                    b.center(),
+                    Align2::CENTER_CENTER,
+                    label,
+                    font::label_small(),
+                    tokens.ink(tokens.teal),
+                );
             }
         }
 

@@ -297,7 +297,7 @@ impl SonoluxApp {
                 egui::Label::new(
                     RichText::new(format!("Can't show the picture: {e}"))
                         .font(font::caption())
-                        .color(tokens.bad),
+                        .color(tokens.ink(tokens.bad)),
                 )
                 .truncate(),
             )
@@ -606,7 +606,7 @@ impl SonoluxApp {
             });
             if let Some(err) = &form.error {
                 ui.add_space(space::S);
-                ui.label(RichText::new(err).font(font::body()).color(tokens.bad));
+                ui.label(RichText::new(err).font(font::body()).color(tokens.ink(tokens.bad)));
             }
             ui.add_space(space::L);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

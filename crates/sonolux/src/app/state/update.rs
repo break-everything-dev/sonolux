@@ -114,18 +114,19 @@ impl AppState {
     /// Keep the daemon's copy of the config file in step with what the
     /// client wrote: the instance is in it with `cfg`, or not at all.
     fn mirror_file(&mut self, cfg: &InstanceConfig, saved: bool) {
-        if self.config.instances.is_empty() {
-            self.config.instances = self.config.effective_instances();
+        if !saved {
+            self.config.remove_instance(&cfg.name);
+            return;
         }
+        self.config.make_instances_explicit();
         let list = &mut self.config.instances;
-        match (list.iter_mut().find(|c| c.name == cfg.name), saved) {
-            (Some(entry), true) => {
+        match list.iter_mut().find(|c| c.name == cfg.name) {
+            Some(entry) => {
                 let autostart = entry.autostart;
                 *entry = cfg.clone();
                 entry.autostart = autostart;
             }
-            (None, true) => list.push(InstanceConfig { autostart: true, ..cfg.clone() }),
-            (_, false) => list.retain(|c| c.name != cfg.name),
+            None => list.push(InstanceConfig { autostart: true, ..cfg.clone() }),
         }
     }
 }

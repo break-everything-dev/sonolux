@@ -7,6 +7,10 @@
 #   sonolux reload           # applies the file to the running daemon
 
 # ---------------------------------------------------------------- audio ----
+# With no [[instance]] table in the file, start one called "desktop".
+# false: start nothing until asked.
+default_instance = true
+
 [audio]
 # Where the sound comes from:
 #   "auto"      native PipeWire if it answers, else PulseAudio

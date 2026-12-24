@@ -401,7 +401,7 @@ impl SonoluxApp {
             ui,
             tokens,
             "Saved, not running",
-            "These start with Sonolux. Start one now or remove it.",
+            "Start one now, choose whether it starts with Sonolux, or remove it.",
         );
         for cfg in saved {
             widgets::card(tokens).show(ui, |ui| {
@@ -445,6 +445,21 @@ impl SonoluxApp {
                         }
                     });
                 });
+                ui.add_space(space::S);
+                let mut autostart = cfg.autostart;
+                let changed = widgets::setting_row(
+                    ui,
+                    tokens,
+                    "Start with Sonolux",
+                    "Off keeps it here to start by hand.",
+                    |ui| widgets::toggle(ui, tokens, &mut autostart).changed(),
+                );
+                if changed {
+                    if let Ok(editor) = &mut self.config {
+                        editor.put_instance(InstanceConfig { autostart, ..cfg.clone() });
+                    }
+                    self.save_config(false);
+                }
             });
             ui.add_space(space::M);
         }

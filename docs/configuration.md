@@ -21,7 +21,7 @@ $ sonolux reload            # apply the file to the running daemon
 
 `sonolux reload` applies everything at once, except `fps`, `desktop_fps`, `vsync`, `hidpi`, `idle_poll_hz` and switching `pause_on_fullscreen_app` on: the running visualizer sets up its frame pacing and full-screen watcher once, so `reload` names those keys and they apply at the next start (`systemctl --user restart sonolux`, or `sonolux quit` and start it again). `gpu` is not one of them: when you change it, the visualizer restarts itself in place, keeps its instances and applies it at once. A file with errors is refused by `reload`, and the running configuration is kept.
 
-The file has these parts: `[audio]`, `[analysis]`, `[render]` (with `[render.post]`), `[playlist]`, any number of `[[instance]]` tables, and `[presets.<id>]` tables. A complete annotated example is at the {ref}`end of this page <full-example>`.
+The file has these parts: `default_instance` at the very top (see {ref}`instances <config-instances>`), `[audio]`, `[analysis]`, `[render]` (with `[render.post]`), `[playlist]`, any number of `[[instance]]` tables, and `[presets.<id>]` tables. A complete annotated example is at the {ref}`end of this page <full-example>`.
 
 ## `[audio]`: where the sound comes from
 
@@ -91,9 +91,10 @@ Unset values use each visualization's own suggestion. Setting one overrides it f
 | `duration_secs` | float | `60.0` | Seconds per visualization, up to 86400. `0` means only change on request. To leave just one instance on one visualization, keep it instead (its `preset`). |
 | `switch_on_beat` | boolean | `true` | When the time is up, wait (a few seconds at most) for a beat so the change lands on the music. |
 
+(config-instances)=
 ## `[[instance]]`: what is shown, and where
 
-Write one `[[instance]]` table per visualizer. With none, Sonolux runs a single instance named `desktop` with the defaults below. Names must be unique, 1 to 64 characters from letters, digits, `_`, `.` and `-`, starting with a letter or digit.
+Write one `[[instance]]` table per visualizer. With none, Sonolux runs a single instance named `desktop` with the defaults below, unless the file says `default_instance = false` (above every table): then nothing starts by itself, and `sonolux start` or the control panel shows a visualizer when you want one. Removing the last instance in the control panel sets that for you. Names must be unique, 1 to 64 characters from letters, digits, `_`, `.` and `-`, starting with a letter or digit.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|

@@ -123,9 +123,7 @@ impl ConfigEditor {
     /// instance; writing the first table would silently drop it, so it is
     /// written out explicitly first.
     pub fn add_instance(&mut self, instance: InstanceConfig) {
-        if self.edited.instances.is_empty() {
-            self.edited.instances = self.edited.effective_instances();
-        }
+        self.edited.make_instances_explicit();
         self.edited.instances.retain(|i| i.name != instance.name);
         self.edited.instances.push(instance);
     }
@@ -134,9 +132,7 @@ impl ConfigEditor {
     /// writing out the implicit default instance first if need be. Returns
     /// `false` when no instance has that name.
     pub fn set_backdrop(&mut self, name: &str, backdrop: f32) -> bool {
-        if self.edited.instances.is_empty() {
-            self.edited.instances = self.edited.effective_instances();
-        }
+        self.edited.make_instances_explicit();
         match self.edited.instances.iter_mut().find(|i| i.name == name) {
             Some(instance) => {
                 instance.backdrop = backdrop.clamp(0.0, 1.0);
@@ -150,9 +146,7 @@ impl ConfigEditor {
     /// Like [`Self::set_backdrop`], the implicit default instance is written
     /// out first. Returns `false` if no instance has that name.
     pub fn set_layer(&mut self, name: &str, layer: crate::config::Layer) -> bool {
-        if self.edited.instances.is_empty() {
-            self.edited.instances = self.edited.effective_instances();
-        }
+        self.edited.make_instances_explicit();
         match self.edited.instances.iter_mut().find(|i| i.name == name) {
             Some(instance) => {
                 instance.layer = layer;
@@ -166,9 +160,7 @@ impl ConfigEditor {
     /// the playlist rotate again. The implicit default instance is written
     /// out first. Returns `false` if no instance has that name.
     pub fn set_kept_preset(&mut self, name: &str, preset: Option<String>) -> bool {
-        if self.edited.instances.is_empty() {
-            self.edited.instances = self.edited.effective_instances();
-        }
+        self.edited.make_instances_explicit();
         match self.edited.instances.iter_mut().find(|i| i.name == name) {
             Some(instance) => {
                 instance.preset = preset;
@@ -187,9 +179,7 @@ impl ConfigEditor {
         image: Option<String>,
         fit: Option<crate::config::BackgroundFit>,
     ) -> bool {
-        if self.edited.instances.is_empty() {
-            self.edited.instances = self.edited.effective_instances();
-        }
+        self.edited.make_instances_explicit();
         match self.edited.instances.iter_mut().find(|i| i.name == name) {
             Some(instance) => {
                 instance.background_image = image;
@@ -207,9 +197,7 @@ impl ConfigEditor {
     /// [`Self::add_instance`], the implicit default instance is written out
     /// first.
     pub fn put_instance(&mut self, instance: InstanceConfig) {
-        if self.edited.instances.is_empty() {
-            self.edited.instances = self.edited.effective_instances();
-        }
+        self.edited.make_instances_explicit();
         match self.edited.instances.iter_mut().find(|i| i.name == instance.name) {
             Some(slot) => *slot = instance,
             None => self.edited.instances.push(instance),
@@ -222,12 +210,9 @@ impl ConfigEditor {
         self.edited.effective_instances().into_iter().find(|i| i.name == name)
     }
 
-    /// Remove an instance from the config.
+    /// Remove an instance from the config (see [`Config::remove_instance`]).
     pub fn remove_instance(&mut self, name: &str) {
-        if self.edited.instances.is_empty() {
-            self.edited.instances = self.edited.effective_instances();
-        }
-        self.edited.instances.retain(|i| i.name != name);
+        self.edited.remove_instance(name);
     }
 
     /// Remember parameter values for a preset (`[presets.<id>]`).
@@ -664,6 +649,38 @@ speed = 1.5
         assert!(!text.contains("x11_window_type"), "defaults are not spelled out: {text}");
         assert!(text.contains("anchor = \"top\""), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn removing_the_last_instance_leaves_none() {
+        // (file before, what the test removes)
+        let explicit = "# mine\n[render]\nfps = 30\n\n[[instance]]\nname = \"bar\" # one\nheight = \"20%\"\n";
+        for (text, name) in [("", "desktop"), ("# mine\n[render]\nfps = 30\n", "desktop"), (explicit, "bar")]
+        {
+            let path = std::env::temp_dir().join(format!("sonolux-remove-last-{}.toml", std::process::id()));
+            std::fs::write(&path, text).unwrap();
+            let mut editor = ConfigEditor::load(&path).unwrap();
+            editor.remove_instance(name);
+            assert!(editor.save().unwrap(), "{text:?}: something to save");
+            let out = std::fs::read_to_string(&path).unwrap();
+            let cfg = Config::from_toml(&out).unwrap();
+            assert!(cfg.effective_instances().is_empty(), "{text:?} -> {out:?}");
+            assert_eq!(out.contains("# mine"), text.contains("# mine"), "{out:?}");
+            assert_eq!(cfg.render.fps, if text.is_empty() { 60 } else { 30 });
+
+            // An instance added later is the only one.
+            let mut editor = ConfigEditor::load(&path).unwrap();
+            editor.add_instance(InstanceConfig { name: "new".into(), ..InstanceConfig::default() });
+            editor.save().unwrap();
+            let cfg = Config::load(&path).unwrap();
+            let names: Vec<_> = cfg.effective_instances().into_iter().map(|i| i.name).collect();
+            assert_eq!(names, ["new"]);
+            std::fs::remove_file(&path).unwrap();
+        }
+        // Removing one that is not there changes nothing.
+        let mut cfg = Config::default();
+        cfg.remove_instance("ghost");
+        assert_eq!(cfg.effective_instances(), Config::default().effective_instances());
     }
 
     #[test]

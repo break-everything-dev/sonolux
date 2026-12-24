@@ -413,6 +413,30 @@ fn usage_with_and_without_a_daemon() {
     assert!(sb.ok(&["usage"]).contains("covers this run only"));
     sb.ok(&["quit"]);
     assert!(wait_exit(&mut daemon).success());
-    // The saved file is untouched by a headless daemon.
-    assert_eq!(UsageHistory::load(&file).unwrap().0, history);
+    // The saved file is untouched by a headless daemon (compared as text:
+    // parsing may round the last digit of a number).
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), history.to_json());
+}
+
+#[test]
+fn no_instance_starts_when_the_config_says_so() {
+    let sb = Sandbox::new("no-default");
+    let config = sb.root.join("config/sonolux/config.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("default_instance = false\n{text}")).unwrap();
+
+    let mut daemon = sb.start_daemon();
+    let count = |sb: &Sandbox| sb.json(&["status"])["instances"].as_array().unwrap().len();
+    assert_eq!(count(&sb), 0, "nothing starts by itself");
+    sb.ok(&["reload"]);
+    assert_eq!(count(&sb), 0, "nor after a reload");
+    // Asked for, the default instance starts, by name or without one.
+    for args in [&["start"][..], &["start", "desktop"]] {
+        sb.ok(args);
+        assert_eq!(sb.json(&["status"])["instances"][0]["name"], "desktop");
+        sb.ok(&["stop", "desktop"]);
+        assert_eq!(count(&sb), 0);
+    }
+    sb.ok(&["quit"]);
+    assert!(wait_exit(&mut daemon).success());
 }

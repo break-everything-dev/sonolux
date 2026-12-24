@@ -5,6 +5,11 @@
 # daemon (render.fps, render.desktop_fps, vsync, hidpi and idle_poll_hz apply at its next start).
 # Full reference: https://github.com/break-everything-dev/sonolux
 
+# Without any [[instance]] table (at the end of this file), start one
+# visualizer called "desktop" with the default settings. false: start nothing
+# until you ask, with `sonolux start` or the control panel.
+default_instance = true
+
 [audio]
 # Where sound comes from: "auto" (PipeWire, else PulseAudio), "pulse",
 # "pipewire", "fifo" (e.g. MPD's fifo output), "file" or "synthetic".

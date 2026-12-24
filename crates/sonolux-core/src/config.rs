@@ -42,9 +42,12 @@ pub enum ConfigError {
 }
 
 /// Complete Sonolux configuration.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Without any `[[instance]]` table, start the default desktop instance.
+    /// `false` starts nothing (removing the last instance sets it).
+    pub default_instance: bool,
     /// Where audio comes from.
     pub audio: AudioConfig,
     /// How audio is analysed.
@@ -58,6 +61,20 @@ pub struct Config {
     pub instances: Vec<InstanceConfig>,
     /// Per-preset parameter overrides: `[presets.aurora] speed = 1.2`.
     pub presets: BTreeMap<String, BTreeMap<String, ParamValue>>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            default_instance: true,
+            audio: AudioConfig::default(),
+            analysis: AnalysisConfig::default(),
+            render: RenderConfig::default(),
+            playlist: PlaylistConfig::default(),
+            instances: Vec::new(),
+            presets: BTreeMap::new(),
+        }
+    }
 }
 
 impl Config {
@@ -113,13 +130,32 @@ impl Config {
         crate::config_edit::write_atomically(path, &merged).map_err(edit_error)
     }
 
-    /// Instances to start: the configured ones, or a single default desktop
-    /// instance when none are configured.
+    /// The configured instances, or a single default desktop instance when
+    /// there is no table and [`Config::default_instance`] is on.
     pub fn effective_instances(&self) -> Vec<InstanceConfig> {
-        if self.instances.is_empty() {
+        if self.instances.is_empty() && self.default_instance {
             vec![InstanceConfig::default()]
         } else {
             self.instances.clone()
+        }
+    }
+
+    /// Write out the implicit default instance, if that is what runs, so a
+    /// change to the list does not silently drop it.
+    pub fn make_instances_explicit(&mut self) {
+        if self.instances.is_empty() {
+            self.instances = self.effective_instances();
+        }
+    }
+
+    /// Remove an instance. Removing the last one, the implicit default
+    /// included, leaves none: nothing comes back in its place.
+    pub fn remove_instance(&mut self, name: &str) {
+        self.make_instances_explicit();
+        let before = self.instances.len();
+        self.instances.retain(|i| i.name != name);
+        if self.instances.is_empty() && before > 0 {
+            self.default_instance = false;
         }
     }
 

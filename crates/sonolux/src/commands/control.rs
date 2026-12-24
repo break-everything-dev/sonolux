@@ -821,9 +821,17 @@ pub fn start(global: &GlobalArgs, args: &StartArgs) -> Result<()> {
     let name = args.name.clone().or_else(|| args.target.instance.clone());
     let config = Config::load(&config_path(global)).context("cannot read the config file")?;
     let configured = match &name {
-        Some(n) => config.effective_instances().into_iter().find(|i| &i.name == n),
+        // The default instance can be started by name even when the config
+        // file says not to start it by itself.
+        Some(n) => config
+            .effective_instances()
+            .into_iter()
+            .chain(config.instances.is_empty().then(InstanceConfig::default))
+            .find(|i| &i.name == n),
         // Neither a name nor a mode: the first configured instance, like `run`.
-        None if args.mode.is_none() => config.effective_instances().into_iter().next(),
+        None if args.mode.is_none() => {
+            Some(config.effective_instances().into_iter().next().unwrap_or_default())
+        }
         None => None,
     };
     let mut cfg = match (configured, args.mode) {

@@ -459,8 +459,7 @@ fn latency_notes(cfg: &sonolux_core::config::Config) -> Vec<(Level, String, Opti
             Some("set it to 0 (instant, the default) or delete the line".into()),
         ));
     }
-    let desktop = cfg.instances.is_empty()
-        || cfg.instances.iter().any(|i| i.mode == sonolux_core::config::Mode::Desktop);
+    let desktop = cfg.effective_instances().iter().any(|i| i.mode == sonolux_core::config::Mode::Desktop);
     let fps = cfg.render.desktop_fps;
     if desktop && fps < 60 {
         let extra = 500.0 / f64::from(fps.max(1)) - 500.0 / 60.0;

@@ -64,6 +64,7 @@ All notable changes to Sonolux are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+* Software centres showed an old number of visualizations (35 instead of 39). A check now compares the numbers in the README, the manual and the AppStream metadata with the visualizations that ship.
 * The control panel's badges, warnings, hints and button labels were too pale to read comfortably, most of all in the light theme. Every text colour now has a contrast of at least 4.5:1 with what it is drawn on, in both themes.
 * `tools/install.sh --uninstall` left the login service switched on, pointing at a program that was gone, and the visualizer running. It now stops Sonolux and switches off its start at login first, removes the unit or autostart entry, and lists the files it leaves in your home folder (settings, your own visualizations, log, usage history). `--purge` also deletes the log, cached thumbnails and usage history. The installation page lists every place Sonolux writes to.
 * `tools/install.sh` could install an old copy of the third-party licence notices, or none, without failing. The notices are generated on every run and an old copy is never reused; staging a package (`--destdir`) stops with an error if they cannot be generated. `--notices FILE` and `--skip-notices` are for packagers.

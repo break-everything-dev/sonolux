@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -309,6 +310,37 @@ def build(root: Path) -> dict[Path, bytes]:
     return files
 
 
+# Hand-written texts that say how many visualizations there are. Each number
+# in front of the word must be the real one (the changelog keeps old counts).
+COUNTED = ("README.md", "docs/index.md", "data/metainfo/io.github.break_everything_dev.Sonolux.metainfo.xml")
+
+
+def wrong_counts(root: Path, presets: list[dict]) -> list[str]:
+    """Places in the hand-written texts that give a wrong number of visualizations."""
+    total = len(presets)
+    by_category = {c: sum(p["category"] == c for p in presets) for c in CATEGORIES}
+    problems = []
+    for name in COUNTED:
+        text = (root / name).read_text(encoding="utf-8")
+        for n in re.findall(r"(\d+) visualizations", text):
+            if int(n) != total:
+                problems.append(f"{name} says {n} visualizations; there are {total}")
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    for pattern, category in (
+        (r"(\d+) classics", "classic"),
+        (r"(\d+) retro psychedelics", "retro"),
+        (r"(\d+) brand-new scenes", "modern"),
+    ):
+        for n in re.findall(pattern, readme):
+            if int(n) != by_category[category]:
+                problems.append(f"README.md says {n} {category} visualizations; there are {by_category[category]}")
+    ready = sum(bool(p.get("transparent")) for p in presets)
+    for n in re.findall(r"(\d+) of them are desktop-ready", readme):
+        if int(n) != ready:
+            problems.append(f"README.md says {n} desktop-ready visualizations; there are {ready}")
+    return problems
+
+
 def write(root: Path) -> None:
     files = build(root)
     # Drop stale outputs (e.g. a preset that was removed).
@@ -330,7 +362,15 @@ def check(root: Path) -> int:
     if stale:
         print("out of date:\n  " + "\n  ".join(stale), file=sys.stderr)
         return 1
-    return 0
+    return report_counts(root)
+
+
+def report_counts(root: Path) -> int:
+    """Print wrong counts in the hand-written texts; 1 if there are any."""
+    wrong = wrong_counts(root, load_presets(root))
+    for w in wrong:
+        print(f"wrong count: {w}", file=sys.stderr)
+    return 1 if wrong else 0
 
 
 def main() -> int:
@@ -344,7 +384,7 @@ def main() -> int:
     write(root)
     n = len(load_presets(root))
     print(f"generated docs for {n} visualizations")
-    return 0
+    return report_counts(root)
 
 
 if __name__ == "__main__":

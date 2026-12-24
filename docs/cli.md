@@ -408,3 +408,7 @@ $ sonolux man ~/.local/share/man/man1       # man pages for every command
 ### `sonolux gui`
 
 Opens the control panel (`sonolux-gui`). Anything after the command is passed on, for example `sonolux gui --page gallery --theme dark`. See {doc}`gui`.
+
+## What only the control panel has
+
+Its own light or dark appearance, which is about its window and nothing else (`sonolux gui --theme dark` picks one for a run). Everything that affects the visualizers has a command, and {ref}`gui-and-cli` lists the few jobs that only the command line does.

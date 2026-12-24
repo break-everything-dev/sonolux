@@ -39,7 +39,7 @@ Every visualization as a thumbnail. Click one to show it on every instance (or o
 
 ### Instances
 
-![The Instances page listing running and saved instances and a full screen section](_static/gui/instances.png)
+![The Instances page listing the running instance, with a section to open a visualizer full screen or in a window](_static/gui/instances.png)
 
 An *instance* is one visualizer on one or more screens. Here you can
 
@@ -53,14 +53,14 @@ An *instance* is one visualizer on one or more screens. Here you can
 * start or remove instances **saved** in your config but not currently running;
 * **Add desktop instance**, which opens this dialog:
 
-![The "Add a desktop instance" dialog with name, screen, position, size and layer](_static/gui/add-instance.png)
+![The "Add a desktop instance" dialog with name, screen, position and size](_static/gui/add-instance.png)
 
   Pick a name (this is what `sonolux next --instance NAME` uses), the screen, where on the screen it sits (click one of the nine spots, or *Whole screen*), its size, and its layer. The layer choices are in plain words: *On top* (the default: above your windows, click-through), *On the desktop* (behind your windows), *With the wallpaper* and *Above everything* (even full-screen video and games). More about these in {doc}`desktop-mode`.
 * open a **full screen** visualizer on any monitor, or one **in a window** of its own.
 
 ### Tune
 
-![The Tune page with the palette picker](_static/gui/tune.png)
+![The Tune page with the palettes, from the visualization's own to a colour of your own](_static/gui/tune.png)
 
 Pick a colour palette for the selected instance: *Preset's own*, *Auto* (a slow drift through all palettes), *Desktop accent*, any of the {doc}`built-in palettes <visualizations/palettes>`, or *Your own colour*, which makes a palette from a colour you pick. Below the palettes, every parameter of the current visualization appears as a slider or switch, with *Save as default* (writes it to your config) and *Reset all*.
 

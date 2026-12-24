@@ -566,7 +566,7 @@ fn fake_usage() -> sonolux_core::usage::UsageReport {
         let end = (t + SLOT_SECS).min(now);
         let secs = (end - t) as f64;
         if playing {
-            let cores = if software { 1.9 } else { 0.12 } * wobble;
+            let cores = if software { 1.2 } else { 0.12 } * wobble;
             let presets = [
                 PresetShare { preset: "bars".into(), weight: 3.0, frames: 13_500 },
                 PresetShare { preset: "edge-glow".into(), weight: 2.0, frames: 13_500 },
@@ -593,7 +593,7 @@ fn fake_usage() -> sonolux_core::usage::UsageReport {
     UsageReport {
         slots: h.slots,
         now_cores: Some(1.62),
-        cpus: 12,
+        cpus: 8,
         software: true,
         drawing: true,
         saved: true,

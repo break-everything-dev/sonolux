@@ -5,12 +5,15 @@
 //! while the page is open (see `SonoluxApp::update_live`).
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, Rect, RichText, Sense, Stroke, Ui};
+use sonolux_core::config::UsageConfig;
 use sonolux_core::usage::view::{duration, percent, Span};
-use sonolux_core::usage::UsageReport;
+use sonolux_core::usage::{clear_history, history_file, saved_report, UsageReport};
 
 use super::usage_model::{Model, SeriesKind};
 use crate::app::{not_running, page_header, Page, SonoluxApp};
 use crate::paint::Icon;
+use crate::state::ToastKind;
+use crate::system::Task;
 use crate::theme::{fade, font, space, Tokens};
 use crate::widgets::{self, Kind};
 
@@ -24,6 +27,24 @@ const GUTTER: f32 = 44.0;
 pub struct UsageUi {
     /// Last 24 hours or last 7 days.
     pub span: Span,
+    /// The saved history, shown while no visualizer runs.
+    saved: Option<UsageReport>,
+}
+
+/// The history file, also for what was saved before the history was
+/// switched off.
+fn saved_file() -> std::path::PathBuf {
+    history_file(&UsageConfig { history: true }).unwrap_or_else(sonolux_core::paths::usage_file)
+}
+
+impl UsageUi {
+    /// Read the saved history (nothing recorded, or unreadable: none).
+    pub fn load_saved(&mut self) {
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+        self.saved = saved_report(&saved_file(), at).ok().filter(|r| !r.slots.is_empty());
+    }
 }
 
 fn series_color(tokens: &Tokens, kind: &SeriesKind) -> Color32 {
@@ -38,7 +59,8 @@ fn series_color(tokens: &Tokens, kind: &SeriesKind) -> Color32 {
 
 impl SonoluxApp {
     pub(crate) fn page_usage(&mut self, ui: &mut Ui, tokens: &Tokens) {
-        if !self.state.connected() {
+        let running = self.state.connected();
+        if !running && self.usage_ui.saved.is_none() {
             not_running(self, ui, tokens);
             return;
         }
@@ -55,7 +77,8 @@ impl SonoluxApp {
         self.usage_ui.span = span;
         ui.add_space(space::M);
 
-        let Some(report) = self.state.usage.clone() else {
+        let shown = if running { &self.state.usage } else { &self.usage_ui.saved };
+        let Some(report) = shown.clone() else {
             let text = match &self.state.usage_problem {
                 Some(_) => {
                     "The running visualizer is older than this window and does not record its usage. \
@@ -73,6 +96,10 @@ impl SonoluxApp {
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.set_max_width(ui.available_width().min(860.0));
+            if !running {
+                self.stopped_card(ui, tokens);
+                ui.add_space(space::L);
+            }
             summary_card(ui, tokens, &report, &model);
             ui.add_space(space::L);
             chart_card(ui, tokens, &model);
@@ -84,7 +111,71 @@ impl SonoluxApp {
             if self.tips_card(ui, tokens, &report, &model) {
                 self.page = Page::Settings;
             }
+            ui.add_space(space::L);
+            self.history_card(ui, tokens);
             ui.add_space(space::XL);
+        });
+    }
+
+    /// The figures below are the saved ones.
+    fn stopped_card(&mut self, ui: &mut Ui, tokens: &Tokens) {
+        widgets::card(tokens).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let text = "Sonolux isn't running. This is what it used until it stopped.";
+                ui.label(RichText::new(text).font(font::body()).color(tokens.text));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if widgets::button(ui, tokens, Kind::Primary, Some(Icon::Power), "Start Sonolux")
+                        .clicked()
+                    {
+                        self.run_task(ui.ctx(), Task::StartDaemon);
+                    }
+                });
+            });
+        });
+    }
+
+    /// Where the history is kept, and the way to keep none.
+    fn history_card(&mut self, ui: &mut Ui, tokens: &Tokens) {
+        let mut on = match &self.config {
+            Ok(editor) => editor.edited.usage.history,
+            Err(_) => return,
+        };
+        widgets::card(tokens).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            widgets::section(ui, tokens, "This history", "");
+            let changed = widgets::setting_row(
+                ui,
+                tokens,
+                "Keep a usage history",
+                "The last 8 days, on this computer only: nothing is sent anywhere. Off: figures for the \
+                 current run only, and nothing is saved.",
+                |ui| widgets::toggle(ui, tokens, &mut on).changed(),
+            );
+            if changed {
+                if let Ok(editor) = &mut self.config {
+                    editor.edited.usage.history = on;
+                }
+                self.save_config(true);
+            }
+            let path = saved_file();
+            if path.exists() {
+                ui.add_space(space::S);
+                if widgets::button(ui, tokens, Kind::Secondary, None, "Delete the saved history")
+                    .on_hover_text(path.display().to_string())
+                    .clicked()
+                {
+                    match clear_history(&path) {
+                        Ok(_) => self.toast("Deleted the usage history.", ToastKind::Info),
+                        Err(e) => {
+                            self.toast(format!("Couldn't delete the usage history. {e}"), ToastKind::Error)
+                        }
+                    }
+                    self.usage_ui.saved = None;
+                    // Ask the running visualizer again at once.
+                    self.last_usage_poll = None;
+                }
+            }
         });
     }
 

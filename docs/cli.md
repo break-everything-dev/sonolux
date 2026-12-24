@@ -217,6 +217,7 @@ Last 7 days: 9 h 12 min of CPU time, 0.7% of the CPU on average; drew for 11 h 4
 * "of the CPU" is a share of all its cores together; "cores" counts them one by one, so 1.21 cores is a little more than one core kept busy.
 * The split by visualization is an estimate: each moment's CPU time is shared among what was drawing then.
 * When Sonolux is not running, the command shows the saved history.
+* `--clear` deletes the saved history. `history = false` under `[usage]` in the config file keeps none ({ref}`usage-history`).
 
 The control panel shows the same figures as a chart on its *Usage* page. How it is recorded: {doc}`performance`.
 

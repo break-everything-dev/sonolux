@@ -188,7 +188,7 @@ Files that belong to you or that Sonolux wrote while it ran are left in place, a
 | `~/.config/sonolux/` | Your settings, and the control panel's | `rm -r ~/.config/sonolux` |
 | `~/.local/share/sonolux/presets/` | Visualizations you added | `rm -r ~/.local/share/sonolux` |
 | `~/.cache/sonolux/` | The daemon's log (`daemon.log`, `daemon.log.old`) and thumbnails you rendered | `tools/install.sh --uninstall --purge` |
-| `~/.local/state/sonolux/` | The usage history ({ref}`see-what-it-uses`) | `tools/install.sh --uninstall --purge` |
+| `~/.local/state/sonolux/` | The usage history ({ref}`usage-history`) | `tools/install.sh --uninstall --purge` |
 | `target/` in the source folder | The build (several gigabytes) | delete the source folder |
 | `~/.cargo`, `~/.rustup`, the `-dev` / `-devel` packages | What you installed to build Sonolux; other programs may need them too | `rustup self uninstall`, your package manager |
 

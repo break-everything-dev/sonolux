@@ -21,7 +21,7 @@ $ sonolux reload            # apply the file to the running daemon
 
 `sonolux reload` applies everything at once, except `fps`, `desktop_fps`, `vsync`, `hidpi`, `idle_poll_hz` and switching `pause_on_fullscreen_app` on: the running visualizer sets up its frame pacing and full-screen watcher once, so `reload` names those keys and they apply at the next start (`systemctl --user restart sonolux`, or `sonolux quit` and start it again). `gpu` is not one of them: when you change it, the visualizer restarts itself in place, keeps its instances and applies it at once. A file with errors is refused by `reload`, and the running configuration is kept.
 
-The file has these parts: `default_instance` at the very top (see {ref}`instances <config-instances>`), `[audio]`, `[analysis]`, `[render]` (with `[render.post]`), `[playlist]`, any number of `[[instance]]` tables, and `[presets.<id>]` tables. A complete annotated example is at the {ref}`end of this page <full-example>`.
+The file has these parts: `default_instance` at the very top (see {ref}`instances <config-instances>`), `[audio]`, `[analysis]`, `[render]` (with `[render.post]`), `[playlist]`, `[usage]`, any number of `[[instance]]` tables, and `[presets.<id>]` tables. A complete annotated example is at the {ref}`end of this page <full-example>`.
 
 ## `[audio]`: where the sound comes from
 
@@ -90,6 +90,12 @@ Unset values use each visualization's own suggestion. Setting one overrides it f
 | `shuffle` | boolean | `true` | Random order instead of list order. |
 | `duration_secs` | float | `60.0` | Seconds per visualization, up to 86400. `0` means only change on request. To leave just one instance on one visualization, keep it instead (its `preset`). |
 | `switch_on_beat` | boolean | `true` | When the time is up, wait (a few seconds at most) for a beat so the change lands on the music. |
+
+## `[usage]`: the usage history
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `history` | boolean | `true` | Keep a history of the processor time Sonolux used, for `sonolux usage` and the control panel's *Usage* page. It stays on this computer, in `~/.local/state/sonolux/usage.json`, for 8 days. `false` saves nothing. See {ref}`usage-history`. |
 
 (config-instances)=
 ## `[[instance]]`: what is shown, and where

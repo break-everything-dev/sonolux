@@ -18,7 +18,7 @@
 pub mod view;
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -128,8 +128,53 @@ pub struct UsageReport {
     pub drawing: bool,
     /// The history is saved (`false`: only this run, kept in memory).
     pub saved: bool,
+    /// It is not saved because the config file says so (`usage.history`).
+    pub switched_off: bool,
     /// When the report was made, Unix seconds.
     pub at: i64,
+}
+
+/// Where the history is kept: nowhere if `usage.history` is off, else the
+/// file `SONOLUX_USAGE_FILE` names (empty: nowhere), else
+/// [`crate::paths::usage_file`].
+pub fn history_file(config: &crate::config::UsageConfig) -> Option<PathBuf> {
+    if !config.history {
+        return None;
+    }
+    match std::env::var_os("SONOLUX_USAGE_FILE") {
+        Some(p) if p.is_empty() => None,
+        Some(p) => Some(PathBuf::from(p)),
+        None => Some(crate::paths::usage_file()),
+    }
+}
+
+/// The report for a history file when no visualizer is there to ask. `at` is
+/// the current Unix time. A missing file is an empty history.
+pub fn saved_report(path: &Path, at: i64) -> Result<UsageReport, UsageFileError> {
+    let (mut history, _) = UsageHistory::load(path)?;
+    history.prune(at);
+    history.sort_presets();
+    Ok(UsageReport {
+        slots: history.slots,
+        cpus: std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX)),
+        saved: true,
+        at,
+        ..UsageReport::default()
+    })
+}
+
+/// Delete the saved history: the file, and a damaged one set aside earlier.
+/// Returns whether there was one.
+pub fn clear_history(path: &Path) -> std::io::Result<bool> {
+    let mut found = false;
+    for p in [path.to_owned(), path.with_extension("json.bad"), path.with_extension("lock")] {
+        match std::fs::remove_file(&p) {
+            Ok(()) => found |= p != path.with_extension("lock"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(found)
 }
 
 /// A history file that could not be read at all.

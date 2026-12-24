@@ -20,6 +20,7 @@ use sonolux_core::ipc::{
 use sonolux_core::output::OutputInfo;
 use sonolux_core::palette::{PaletteChoice, Rgb};
 use sonolux_core::preset::{ParamValue, PresetLibrary};
+use sonolux_core::usage::history_file;
 
 mod update;
 
@@ -126,8 +127,8 @@ pub struct StateOptions {
     pub platform: String,
     /// Compositor / window manager for `status`.
     pub compositor: String,
-    /// Where to keep the usage history (`None`: in memory only).
-    pub usage_file: Option<PathBuf>,
+    /// Save the usage history if the config says so (`false`: in memory only).
+    pub save_usage: bool,
 }
 
 /// Where an instance came from (decides what `reload` may change).
@@ -227,7 +228,9 @@ impl AppState {
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0x5eed, |d| d.as_nanos() as u64);
-        let usage = super::usage::UsageMeter::new(opts.usage_file.clone());
+        let usage_file = opts.save_usage.then(|| history_file(&config.usage)).flatten();
+        let mut usage = super::usage::UsageMeter::new(usage_file.clone());
+        usage.set_file(usage_file, !config.usage.history);
         Self {
             sensitivity: config.analysis.sensitivity,
             config,
@@ -814,6 +817,10 @@ impl AppState {
         if old.analysis.sensitivity != self.config.analysis.sensitivity {
             self.sensitivity = self.config.analysis.sensitivity;
             self.sensitivity_serial += 1;
+        }
+        if old.usage != self.config.usage {
+            let file = self.opts.save_usage.then(|| history_file(&self.config.usage)).flatten();
+            self.usage.set_file(file, !self.config.usage.history);
         }
         if old.render.palette != self.config.render.palette {
             let palette = self.config.render.palette.clone();
@@ -1402,7 +1409,7 @@ pub(crate) mod tests {
             overrides: ConfigOverrides::default(),
             platform: "test".into(),
             compositor: "none".into(),
-            usage_file: None,
+            save_usage: false,
         };
         AppState::new(config, library(), opts, EventBus::new())
     }

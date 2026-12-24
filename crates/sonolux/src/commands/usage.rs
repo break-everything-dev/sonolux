@@ -6,13 +6,14 @@
 
 use std::fmt::Write as _;
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
+use sonolux_core::config::{Config, UsageConfig};
 use sonolux_core::ipc::{Request, Response};
 use sonolux_core::usage::view::{self, buckets, duration, percent, Bucket, Civil, Span, Totals};
-use sonolux_core::usage::{UsageHistory, UsageReport, OTHERS};
+use sonolux_core::usage::{clear_history, history_file, saved_report, UsageReport, OTHERS};
 
 use super::control::{connect, request, sanitize, RemoteError};
-use super::{ExitError, EXIT_NOT_RUNNING};
+use super::{config_path, ExitError, EXIT_NOT_RUNNING};
 use crate::cli::{GlobalArgs, UsageArgs};
 use crate::table::{printable, truncate};
 
@@ -23,6 +24,9 @@ const NAME: usize = 24;
 
 /// Run `sonolux usage`.
 pub fn usage(global: &GlobalArgs, args: &UsageArgs) -> Result<()> {
+    if args.clear {
+        return clear(global);
+    }
     let (report, note) = fetch(global)?;
     if global.json {
         println!("{}", serde_json::to_string_pretty(&report)?);
@@ -43,31 +47,42 @@ fn fetch(global: &GlobalArgs) -> Result<(UsageReport, Option<String>)> {
             Ok(Response::Usage(report)) => Ok((*report, None)),
             Ok(_) => Err(anyhow!("unexpected reply from the daemon")),
             // A visualizer older than this command does not know the request.
-            Err(e) if e.downcast_ref::<RemoteError>().is_some() => {
-                from_file("The running visualizer is older than this command: showing the saved history.")
-            }
+            Err(e) if e.downcast_ref::<RemoteError>().is_some() => from_file(
+                global,
+                "The running visualizer is older than this command: showing the saved history.",
+            ),
             Err(e) => Err(e),
         },
-        Err(e) if not_running(&e) => from_file("Sonolux is not running: showing the saved history."),
+        Err(e) if not_running(&e) => from_file(global, "Sonolux is not running: showing the saved history."),
         Err(e) => Err(e),
     }
 }
 
-fn from_file(note: &str) -> Result<(UsageReport, Option<String>)> {
-    let path = sonolux_core::paths::usage_file();
-    let (mut history, _) = UsageHistory::load(&path)?;
+/// The history file to read: also when recording is switched off, for what
+/// was saved before.
+fn saved_file() -> std::path::PathBuf {
+    history_file(&UsageConfig { history: true }).unwrap_or_else(sonolux_core::paths::usage_file)
+}
+
+fn from_file(global: &GlobalArgs, note: &str) -> Result<(UsageReport, Option<String>)> {
     let at =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    history.prune(at);
-    history.sort_presets();
-    let report = UsageReport {
-        slots: history.slots,
-        cpus: std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX)),
-        saved: true,
-        at,
-        ..UsageReport::default()
-    };
+    let mut report = saved_report(&saved_file(), at)?;
+    // A config file with a mistake is `config check`'s business.
+    report.switched_off = Config::load(&config_path(global)).is_ok_and(|c| !c.usage.history);
     Ok((sanitize(report), Some(note.to_owned())))
+}
+
+/// `sonolux usage --clear`.
+fn clear(global: &GlobalArgs) -> Result<()> {
+    let path = saved_file();
+    let found = clear_history(&path).with_context(|| format!("cannot delete {}", path.display()))?;
+    if global.json {
+        println!("{}", serde_json::json!({ "cleared": found, "path": path }));
+    } else if !global.quiet {
+        println!("{}", if found { "Deleted the usage history." } else { "There is no saved usage history." });
+    }
+    Ok(())
 }
 
 /// The report for people. `now` and `offset` (the local time zone at a Unix
@@ -91,8 +106,23 @@ pub fn format_usage(
         let doing = if report.drawing { "drawing" } else { "not drawing" };
         let _ = writeln!(out, "Now: {cores:.2} cores, {} of the CPU, {doing}.", percent(share));
     }
-    if !report.saved {
-        let _ = writeln!(out, "The history is not saved: it covers this run only.");
+    match (report.saved, report.switched_off) {
+        (true, false) => {}
+        // Not running, or saved before it was switched off.
+        (true, true) => {
+            let _ =
+                writeln!(out, "The history is switched off (usage.history = false): nothing new is saved.");
+            let _ = writeln!(out, "`sonolux usage --clear` deletes what was saved before.");
+        }
+        (false, true) => {
+            let _ = writeln!(
+                out,
+                "The history is switched off (usage.history = false): this run only, not saved."
+            );
+        }
+        (false, false) => {
+            let _ = writeln!(out, "The history is not saved: it covers this run only.");
+        }
     }
 
     let day = buckets(&report.slots, now, Span::Day, offset);
@@ -191,7 +221,7 @@ fn bar(value: f64, top: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sonolux_core::usage::{PresetShare, Sample};
+    use sonolux_core::usage::{PresetShare, Sample, UsageHistory};
 
     /// 2026-12-19 10:00:00 UTC.
     const T0: i64 = 1_797_674_400;
@@ -222,6 +252,7 @@ mod tests {
             software: true,
             drawing: true,
             saved: true,
+            switched_off: false,
             at: T0,
         }
     }
@@ -277,5 +308,15 @@ mod tests {
         assert_eq!(bar(1.0 / 160.0, 1.0).trim_end(), "▏");
         assert_eq!(bar(f64::NAN, 1.0).chars().count(), BAR);
         assert_eq!(bar(5.0, 1.0).chars().count(), BAR);
+    }
+
+    #[test]
+    fn says_that_the_history_is_switched_off() {
+        let off = UsageReport { switched_off: true, saved: false, ..report() };
+        let text = format_usage(&off, None, false, T0, &|_| 0);
+        assert!(text.contains("switched off (usage.history = false): this run only"), "{text}");
+        let old = UsageReport { switched_off: true, ..report() };
+        let text = format_usage(&old, None, false, T0, &|_| 0);
+        assert!(text.contains("nothing new is saved") && text.contains("--clear"), "{text}");
     }
 }

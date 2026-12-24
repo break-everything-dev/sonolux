@@ -62,6 +62,8 @@ struct Interval {
 pub struct UsageMeter {
     /// The history file; `None` keeps the history in memory only.
     file: Option<PathBuf>,
+    /// The config file switched the history off.
+    switched_off: bool,
     /// The file as last read or written.
     saved: UsageHistory,
     saved_mtime: Option<SystemTime>,
@@ -82,6 +84,7 @@ impl UsageMeter {
     pub fn new(file: Option<PathBuf>) -> Self {
         let mut meter = Self {
             file,
+            switched_off: false,
             saved: UsageHistory::default(),
             saved_mtime: None,
             pending: UsageHistory::default(),
@@ -95,6 +98,21 @@ impl UsageMeter {
         meter.reload_if_changed();
         meter.last = process_cpu_secs().map(|cpu| Mark { at: Instant::now(), cpu });
         meter
+    }
+
+    /// Save to `file` from now on, or (with `None`) nowhere; `switched_off`
+    /// says that the config file asked for that. What was recorded while
+    /// nothing was saved never reaches a file.
+    pub fn set_file(&mut self, file: Option<PathBuf>, switched_off: bool) {
+        self.switched_off = switched_off;
+        if file == self.file {
+            return;
+        }
+        self.file = file;
+        self.saved = UsageHistory::default();
+        self.saved_mtime = None;
+        self.pending = UsageHistory::default();
+        self.reload_if_changed();
     }
 
     /// One frame of `preset` was drawn on a `width` x `height` surface.
@@ -176,6 +194,7 @@ impl UsageMeter {
             software,
             drawing: self.drawing,
             saved: self.file.is_some(),
+            switched_off: self.switched_off,
             at,
         };
         fit_report(report, REPORT_BUDGET)
@@ -216,7 +235,13 @@ impl UsageMeter {
     fn reload_if_changed(&mut self) {
         let Some(path) = &self.file else { return };
         let now = mtime(path);
-        if now.is_none() || now == self.saved_mtime {
+        if now == self.saved_mtime {
+            return;
+        }
+        if now.is_none() {
+            // Deleted: start afresh.
+            self.saved = UsageHistory::default();
+            self.saved_mtime = None;
             return;
         }
         match UsageHistory::load(path) {
@@ -499,5 +524,39 @@ mod tests {
         let total: f64 = report.slots[0].presets.iter().map(|p| p.cpu_secs).sum();
         let want: f64 = (0..30).map(|i| 0.1 / (i as f64 + 1.0)).sum();
         assert!((total - want).abs() < 1e-9, "folding keeps the sum");
+    }
+
+    #[test]
+    fn switched_off_writes_nothing_and_a_deleted_file_starts_afresh() {
+        let path = temp("switch-off");
+        let record = |m: &mut UsageMeter| {
+            m.frame("bars", 100, 100, true);
+            m.last = m.last.map(|l| Mark { at: l.at - Duration::from_secs(20), ..l });
+            m.sample(Instant::now());
+        };
+        let mut m = UsageMeter::new(Some(path.clone()));
+        record(&mut m);
+        m.flush();
+        assert!(path.exists());
+        assert!(!m.report(true).slots.is_empty());
+
+        // Deleting the file clears what a running visualizer reports.
+        sonolux_core::usage::clear_history(&path).unwrap();
+        assert!(m.report(true).slots.iter().all(|s| s.presets.is_empty()), "{:?}", m.report(true));
+
+        // Off: this run is still shown, nothing is written, not even at the end.
+        m.set_file(None, true);
+        record(&mut m);
+        let report = m.report(true);
+        assert!(report.switched_off && !report.saved && !report.slots.is_empty());
+        m.flush();
+        assert!(!path.exists());
+        // On again: what was recorded while it was off is not saved.
+        m.set_file(Some(path.clone()), false);
+        assert!(!m.report(true).switched_off);
+        assert!(m.pending.slots.iter().all(|s| s.presets.is_empty()));
+        m.set_file(None, true);
+        drop(m);
+        assert!(!path.exists());
     }
 }

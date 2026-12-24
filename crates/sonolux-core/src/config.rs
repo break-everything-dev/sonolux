@@ -56,6 +56,8 @@ pub struct Config {
     pub render: RenderConfig,
     /// Which presets rotate and how.
     pub playlist: PlaylistConfig,
+    /// What Sonolux records about itself.
+    pub usage: UsageConfig,
     /// Visualizer instances started by the daemon (`[[instance]]` tables).
     #[serde(rename = "instance")]
     pub instances: Vec<InstanceConfig>,
@@ -71,6 +73,7 @@ impl Default for Config {
             analysis: AnalysisConfig::default(),
             render: RenderConfig::default(),
             playlist: PlaylistConfig::default(),
+            usage: UsageConfig::default(),
             instances: Vec::new(),
             presets: BTreeMap::new(),
         }
@@ -523,6 +526,21 @@ impl Default for RenderConfig {
             osd: true,
             post: PostConfig::default(),
         }
+    }
+}
+
+/// What Sonolux records about itself (see [`crate::usage`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UsageConfig {
+    /// Keep a history of the CPU time used, on this computer only. `false`
+    /// writes nothing to disk.
+    pub history: bool,
+}
+
+impl Default for UsageConfig {
+    fn default() -> Self {
+        Self { history: true }
     }
 }
 

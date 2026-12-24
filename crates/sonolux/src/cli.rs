@@ -527,6 +527,10 @@ pub struct UsageArgs {
     /// Also list the last 24 hours hour by hour.
     #[arg(long)]
     pub hours: bool,
+    /// Delete the saved history (`usage.history = false` in the config file
+    /// keeps none from now on).
+    #[arg(long, conflicts_with = "hours")]
+    pub clear: bool,
 }
 
 /// `sonolux subscribe`.

@@ -594,6 +594,7 @@ fn fake_usage() -> sonolux_core::usage::UsageReport {
         software: true,
         drawing: true,
         saved: true,
+        switched_off: false,
         at: now,
     }
 }

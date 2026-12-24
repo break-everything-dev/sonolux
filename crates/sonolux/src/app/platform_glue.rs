@@ -1438,16 +1438,6 @@ fn explain_platform_error(e: sonolux_platform::PlatformError) -> anyhow::Error {
     }
 }
 
-/// Where this visualizer keeps its usage history: `SONOLUX_USAGE_FILE`
-/// (empty: nowhere, in memory only), else `$XDG_STATE_HOME/sonolux/usage.json`.
-fn usage_file() -> Option<PathBuf> {
-    match std::env::var_os("SONOLUX_USAGE_FILE") {
-        Some(p) if p.is_empty() => None,
-        Some(p) => Some(PathBuf::from(p)),
-        None => Some(sonolux_core::paths::usage_file()),
-    }
-}
-
 /// Run the visualizer with real surfaces until it quits or must restart.
 pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) -> Result<Ended> {
     let user_dirs = user_preset_dirs();
@@ -1495,7 +1485,7 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) ->
             overrides: opts.overrides.clone(),
             platform: backend.map_or_else(|| "none".to_owned(), |b| b.to_string()),
             compositor,
-            usage_file: usage_file(),
+            save_usage: true,
         },
         bus.clone(),
     );

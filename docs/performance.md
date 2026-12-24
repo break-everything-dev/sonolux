@@ -10,6 +10,7 @@ A visualizer should never make your computer feel slow. Sonolux is built to be t
 * **What was not measured.** All development testing ran on a machine **without a GPU**, using Mesa's software renderer (llvmpipe), which is far slower than any real graphics card. We therefore have no frame-time or power numbers from real hardware yet, and the memory figure we saw (about 125 MB) is dominated by the software renderer (about 105 MB of it); without OpenGL the daemon itself uses about 17 MB. It is not representative of GPU drivers. If you measure it on your system, we would love to know.
 
 (see-what-it-uses)=
+(usage-history)=
 ## See what it uses
 
 Sonolux keeps a history of the processor time it uses, like a laptop's battery history. The control panel's *Usage* page shows it as a chart, hour by hour over the last 24 hours or day by day over the last 7, split by visualization, with suggestions for using less. On the command line:
@@ -22,10 +23,23 @@ $ sonolux usage --hours    # also hour by hour
 How it is recorded:
 
 * Each visualizer measures its own CPU time, every thread included (with software rendering, Mesa's drawing threads too), from the kernel's per-process clock. It reads the clock at most every 10 seconds, and only when it is awake anyway, to draw a frame or to check for sound. It never wakes up just to measure.
-* The figures are kept in 15-minute steps for 8 days in `~/.local/state/sonolux/usage.json` (`$XDG_STATE_HOME`), written every 15 minutes and when Sonolux stops. Delete the file to start afresh. Several visualizers add up in the same file.
+* The figures are kept in 15-minute steps for 8 days in `~/.local/state/sonolux/usage.json` (`$XDG_STATE_HOME`), written every 15 minutes and when Sonolux stops. Several visualizers add up in the same file.
 * "Share of the processor" counts all cores together: 25% on a 4-core processor is one core kept busy.
 * The split by visualization is an estimate. Each moment's CPU time is shared among the visualizations drawn then: by the pixels drawn with software rendering, by the frames drawn on the GPU (where the processor's part is mostly per frame).
 * GPU time is not counted: on the GPU the work happens outside the processor.
+
+**The history stays on your computer.** Sonolux has no network code and sends nothing anywhere. Still, "drawing" figures say roughly when music was playing over the last days, so you decide whether to keep them:
+
+* **Switch it off**: *Keep a usage history* on the *Usage* page, or in the config file
+
+  ```toml
+  [usage]
+  history = false
+  ```
+
+  Nothing is saved from then on. `sonolux usage` and the *Usage* page still show the current run, from memory, and say that the history is off.
+* **Delete it**: *Delete the saved history* on the *Usage* page, or `sonolux usage --clear`.
+* The environment variable `SONOLUX_USAGE_FILE` names another file; empty, it also keeps the history in memory only.
 
 (keep-it-off-the-gpu)=
 ## Keep it off the GPU

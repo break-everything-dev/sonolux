@@ -123,6 +123,11 @@ duration_secs = 60.0
 # When time is up, wait (a few seconds at most) for a beat to switch on.
 switch_on_beat = true
 
+[usage]
+# Keep a history of the processor time Sonolux uses (`sonolux usage`, the
+# control panel's Usage page), on this computer only. false saves nothing.
+history = true
+
 # ------------------------------------------------------------ instances ----
 # One [[instance]] table per visualizer. Without any, Sonolux runs a single
 # "desktop" instance like this first one.

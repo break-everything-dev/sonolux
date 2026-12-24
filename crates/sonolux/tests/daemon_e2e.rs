@@ -440,3 +440,24 @@ fn no_instance_starts_when_the_config_says_so() {
     sb.ok(&["quit"]);
     assert!(wait_exit(&mut daemon).success());
 }
+
+#[test]
+fn the_usage_history_can_be_deleted_and_switched_off() {
+    let sb = Sandbox::new("usage-off");
+    let file = sb.root.join("state/sonolux/usage.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, sonolux_core::usage::UsageHistory::default().to_json()).unwrap();
+    assert!(sb.ok(&["usage", "--clear"]).contains("Deleted the usage history."));
+    assert!(!file.exists());
+    assert!(sb.ok(&["usage", "--clear"]).contains("There is no saved usage history."));
+
+    let config = sb.root.join("config/sonolux/config.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("{text}[usage]\nhistory = false\n")).unwrap();
+    assert!(sb.ok(&["usage"]).contains("switched off"));
+    let mut daemon = sb.start_daemon();
+    assert_eq!(sb.json(&["usage"])["switched_off"], true);
+    sb.ok(&["quit"]);
+    assert!(wait_exit(&mut daemon).success());
+    assert!(!file.exists(), "nothing was written");
+}

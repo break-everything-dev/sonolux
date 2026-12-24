@@ -75,7 +75,9 @@ How much of your computer's processor Sonolux has used, like a laptop's battery 
 * **By visualization** splits the time among the visualizations. *Not drawing* is the time spent waiting for sound or paused. The split is an estimate: each moment's processor time is shared among what was drawing then.
 * **Using less** suggests what to change, with a button to the Performance settings.
 
-The same figures are in `sonolux usage` ({doc}`cli`). The history keeps 8 days.
+* **This history** switches the history off and deletes what was saved. It is kept on your computer only, for 8 days ({ref}`usage-history`).
+
+While Sonolux is stopped, the page shows the saved history. The same figures are in `sonolux usage` ({doc}`cli`).
 
 ### Settings
 

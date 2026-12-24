@@ -61,7 +61,7 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &signals::Relay) -> Resu
             platform: "headless".into(),
             compositor: "none".into(),
             // A test mode without graphics: nothing worth keeping.
-            usage_file: None,
+            save_usage: false,
         },
         bus.clone(),
     );

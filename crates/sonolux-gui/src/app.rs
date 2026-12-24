@@ -152,7 +152,7 @@ pub struct SonoluxApp {
     pub(crate) tune: TuneUi,
     last_status_poll: Instant,
     /// When the Usage page last asked for a report (`None`: not on it).
-    last_usage_poll: Option<Instant>,
+    pub(crate) last_usage_poll: Option<Instant>,
     pub(crate) usage_ui: crate::pages::UsageUi,
     pub(crate) logo: TextureHandle,
 }
@@ -718,6 +718,12 @@ impl SonoluxApp {
             }
             if focused {
                 ctx.request_repaint_after(USAGE_POLL);
+            }
+        } else if self.page == Page::Usage && !minimized {
+            // Not running: the saved history.
+            if self.last_usage_poll.is_none_or(|t| now.duration_since(t) >= USAGE_POLL) {
+                self.last_usage_poll = Some(now);
+                self.usage_ui.load_saved();
             }
         } else if self.page != Page::Usage {
             self.last_usage_poll = None;

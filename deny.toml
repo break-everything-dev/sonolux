@@ -13,5 +13,9 @@ confidence-threshold = 0.9
 [bans]
 multiple-versions = "allow"
 
+# RustSec advisories (vulnerable, unsound or unmaintained crates) fail the
+# check. If one does not affect Sonolux, list its id under `ignore` with the
+# reason. Run it with: cargo deny check advisories
 [advisories]
-yanked = "warn"
+yanked = "deny"
+ignore = []

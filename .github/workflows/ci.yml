@@ -5,15 +5,21 @@ on:
     branches: [main]
   pull_request:
 
+# The jobs only read the repository, whatever its default setting grants.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
+# Actions are named by commit, with the version beside it: a tag can be moved
+# to other code, a commit cannot. Bump them on purpose, in their own commit.
 jobs:
   check:
     name: fmt, clippy, test, docs, shaders
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: System libraries
         run: |
           sudo apt-get update
@@ -28,10 +34,11 @@ jobs:
       # Lints are pinned to the toolchain the code was last checked with, so a new
       # Rust release can't turn CI red overnight. Bump it deliberately (and fix any
       # new lints) in its own commit. The MSRV job below covers the oldest compiler.
-      - uses: dtolnay/rust-toolchain@1.97
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: "1.97"
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: install.sh finds the build dependencies
         run: tools/install.sh --check
       - run: cargo fmt --all -- --check
@@ -45,6 +52,10 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
           EGL_PLATFORM: surfaceless
         run: cargo test --workspace
+      - name: install.sh installs, uninstalls and packages cleanly
+        run: |
+          cargo build -p sonolux -p sonolux-gui
+          tools/verify-install.sh target/debug
       - name: Shaders (every preset assembled and checked by glslangValidator)
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
@@ -68,7 +79,7 @@ jobs:
     name: minimum Rust version (rust-version in Cargo.toml)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: System libraries
         run: |
           sudo apt-get update
@@ -78,8 +89,10 @@ jobs:
             libx11-dev libx11-xcb-dev libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libxcb-randr0-dev libxcursor-dev libxrandr-dev libxi-dev \
             libegl1-mesa-dev libgl1-mesa-dev libfontconfig1-dev
-      - uses: dtolnay/rust-toolchain@1.89
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.89"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo check --workspace --all-targets --locked
 
   fedora:
@@ -87,6 +100,8 @@ jobs:
     # newest Fedora, which carries the newest clang and PipeWire, so a change in
     # either (bindgen output, headers) shows up here first. It installs exactly
     # the Fedora list from docs/installation.md, which keeps that list honest.
+    # The moving `latest` image is therefore intended: pinning it would hide
+    # what the job is here to find. It has a read-only token and no secrets.
     name: build and test on Fedora (newest clang and PipeWire)
     runs-on: ubuntu-24.04
     container: fedora:latest
@@ -102,9 +117,11 @@ jobs:
           dnf install -y mesa-dri-drivers python3-numpy
           clang --version | head -n 1
           echo "PipeWire $(pkg-config --modversion libpipewire-0.3)"
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.97
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.97"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: install.sh finds the build dependencies
         run: tools/install.sh --check
       - run: cargo build --workspace --all-targets
@@ -120,8 +137,8 @@ jobs:
     name: dependency licences
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check licenses
 
@@ -129,8 +146,8 @@ jobs:
     name: docs
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.13"
       - run: pip install -r docs/requirements.txt

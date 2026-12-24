@@ -63,7 +63,7 @@ void main() {
 
     // Lazy sideways drift, kept inside the glass.
     float T = uMusicTime * 0.25;
-    float target = 0.55 * waxW(y) * sin(T * (0.6 + 0.3 * hash11(fi)) + fi * 1.7);
+    float target = (p_vessel ? 0.8 : 0.55) * waxW(y) * sin(T * (0.6 + 0.3 * hash11(fi)) + fi * 1.7);
     float x = s.x + (target - s.x) * (1.0 - exp(-dt * 0.4));
     float lim = max(waxW(y) - r * 0.8, 0.0);
     x = clamp(x, -lim, lim);

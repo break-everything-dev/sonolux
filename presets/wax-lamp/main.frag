@@ -1,22 +1,12 @@
-// Wax lamp: chrome base and cap, a tapered glass of glowing liquid, and
+// Wax lamp: a domed glass jar of glowing liquid on a wooden foot, with
 // glossy wax metaballs lit from below by the bulb. Opaque modes add a dim
 // room (warm wall glow, reflective table); over a transparent desktop only
 // the lamp and its glow are drawn. With "Lamp" off the wax floats freely.
 #include "lamp.glsl"
 
 const float TABLE_Y = -0.82;
-const float BASE_TOP = GLASS_Y0;
-const float CAP_Y0 = GLASS_Y1;
-const float CAP_Y1 = 0.79;
-
-float baseW(float y) {
-    return mix(0.3, 0.19, clamp((y - TABLE_Y) / (BASE_TOP - TABLE_Y), 0.0, 1.0));
-}
-
-float capW(float y) {
-    float t = clamp((y - CAP_Y0) / (CAP_Y1 - CAP_Y0), 0.0, 1.0);
-    return mix(0.118, 0.07, t) * sqrt(max(1.0 - pow(max(t - 0.75, 0.0) / 0.25, 2.0), 0.0) * 0.6 + 0.4 * step(t, 0.999));
-}
+const float FOOT_W = 0.35;                        // half-width of the wooden foot
+const float SHELL = 0.012;                        // thickness of the glass
 
 // Metaball field of the wax at p: (f, df/dx, df/dy). Wax is where f > 1.
 vec3 waxField(vec2 p, float wob) {
@@ -91,19 +81,17 @@ vec4 shadeWax(vec2 p, float px) {
     return vec4(col, cover);
 }
 
-// Chrome surface of revolution (base and cap): u = -1..1 across the width.
-vec3 chrome(float u, float y, float warm) {
+// Turned dark wood: u = -1..1 across the width, y the height. `warm` is the
+// lamp light reaching it.
+vec3 wood(float u, float y, float warm) {
     float nz = sqrt(max(1.0 - u * u, 0.0));
-    // Studio-ish environment: a cool window on the left, warm lamp light on
-    // the right, dark room elsewhere.
-    float win = exp(-pow((u + 0.5) / 0.12, 2.0));
-    float soft = exp(-pow((u - 0.62) / 0.22, 2.0));
-    float brushed = 0.92 + 0.08 * noise(vec2(y * 240.0, 0.5));
-    vec3 c = vec3(0.07, 0.065, 0.07) * (0.4 + nz);
-    c += vec3(0.75, 0.78, 0.85) * win * 0.9;
-    c += palette(0.65) * soft * (0.35 + 0.6 * warm);
-    c += palette(0.5) * 0.12 * nz;
-    return c * brushed;
+    float turn = asin(clamp(u, -1.0, 1.0));       // round the turned foot
+    float grain = 0.5 + 0.5 * noise(vec2(turn * 2.5, y * 55.0) + 3.0 * noise(vec2(turn, y * 9.0)));
+    vec3 c = mix(vec3(0.050, 0.030, 0.021), vec3(0.150, 0.088, 0.055), grain) * (0.35 + 0.65 * nz);
+    // Room light from the top left, lamp light from above.
+    c += vec3(0.30, 0.27, 0.25) * exp(-pow((u + 0.5) / 0.3, 2.0)) * (0.25 + 0.15 * grain);
+    c += palette(0.6) * 0.10 * warm * nz;
+    return c;
 }
 
 // The whole lamp at p: rgb (premultiplied) and coverage.
@@ -113,41 +101,28 @@ vec4 lamp(vec2 p, float px) {
     vec4 env = texelFetch(wax, ivec2(ENV_TEXEL, 0), 0);
     float warm = 0.5 + 0.5 * clamp(env.x + 0.5 * env.y, 0.0, 1.0);
 
-    // Base.
-    if (y >= TABLE_Y && y < BASE_TOP) {
-        float w = baseW(y);
-        float cov = clamp((w - ax) / px + 0.5, 0.0, 1.0);
-        if (cov <= 0.0) {
-            return vec4(0.0);
-        }
-        vec3 c = chrome(p.x / w, y, warm);
-        // Warm light spilling onto the base's top edge from the glass.
-        c += palette(0.7) * 0.5 * exp(-(BASE_TOP - y) / 0.03);
-        return vec4(c * cov, cov);
-    }
-    // Cap.
-    if (y >= CAP_Y0 && y < CAP_Y1 + 0.01) {
-        float w = capW(y);
-        float cov = clamp((w - ax) / px + 0.5, 0.0, 1.0) * clamp((CAP_Y1 - y) / px + 0.5, 0.0, 1.0);
-        if (cov <= 0.0) {
-            return vec4(0.0);
-        }
-        vec3 c = chrome(p.x / max(w, 1e-3), y, warm) * 0.9;
-        c += palette(0.7) * 0.3 * exp(-(y - CAP_Y0) / 0.025);
-        return vec4(c * cov, cov);
+    // Foot: a low disc of dark wood with rounded edges.
+    vec2 fc = vec2(0.0, 0.5 * (TABLE_Y + GLASS_Y0));
+    float foot = sdRoundBox(p - fc, vec2(FOOT_W, GLASS_Y0 - fc.y), 0.03);
+    float footCov = clamp(0.5 - foot / px, 0.0, 1.0);
+    vec4 under = vec4(0.0);
+    if (footCov > 0.0) {
+        vec3 c = wood(p.x / FOOT_W, y, warm);
+        // Warm light spilling onto the foot's top edge from the glass.
+        c += palette(0.7) * 0.5 * exp(-(GLASS_Y0 - y) / 0.03) * smoothstep(FOOT_W, 0.8 * GLASS_R, ax);
+        // A thin groove turned into the wood.
+        c *= 1.0 - 0.5 * exp(-pow((y - (GLASS_Y0 - 0.055)) / 0.005, 2.0));
+        under = vec4(c * footCov, footCov);
     }
     // Glass.
-    if (y >= GLASS_Y0 && y < GLASS_Y1) {
-        float w = glassW(y);
-        float wo = w + 0.012;
-        float cov = clamp((wo - ax) / px + 0.5, 0.0, 1.0);
-        if (cov <= 0.0) {
-            return vec4(0.0);
-        }
-        float u = clamp(p.x / wo, -1.0, 1.0);
+    float dist = glassDist(p, SHELL);
+    float cov = clamp(0.5 - dist / px, 0.0, 1.0);
+    if (cov > 0.0) {
+        float u = clamp(p.x / (glassW(y) + SHELL), -1.0, 1.0);
+        // 0 in the middle of the jar .. 1 at its outline, dome included.
+        float edge = clamp(1.0 + dist / GLASS_R, 0.0, 1.0);
         // Liquid: lit by the bulb from below.
-        float lowness = exp(-(y - GLASS_Y0) * 2.2);
-        vec4 env = texelFetch(wax, ivec2(ENV_TEXEL, 0), 0);
+        float lowness = exp(-(y - GLASS_Y0) * 2.0);
         float lit = 0.2 + 0.6 * clamp(env.y + 0.5 * env.x, 0.0, 1.0);
         vec3 c = palette(0.22) * 0.35 + palette(0.7) * lit * lowness * (1.0 + 0.25 * beatSwell());
         c *= 0.8 + 0.2 * (1.0 - u * u);
@@ -166,13 +141,15 @@ vec4 lamp(vec2 p, float px) {
         vec4 wx = shadeWax(wp, px);
         c = mix(c, wx.rgb, wx.a);
         // Glass: edge darkening, two vertical highlights.
-        c *= 0.7 + 0.3 * smoothstep(1.0, 0.75, abs(u));
-        c += vec3(1.0, 0.97, 0.94) * 0.32 * exp(-pow((u + 0.62) / 0.06, 2.0));
-        c += vec3(1.0) * 0.12 * exp(-pow((u - 0.78) / 0.05, 2.0));
-        c += palette(0.8) * 0.15 * smoothstep(0.85, 1.0, abs(u));
-        return vec4(c * cov, cov);
+        // (the left one is the room's window, bent by the dome).
+        c *= 0.7 + 0.3 * smoothstep(1.0, 0.8, edge);
+        float pane = smoothstep(GLASS_Y0 + 0.08, GLASS_Y0 + 0.2, y) * smoothstep(GLASS_Y1 - 0.06, DOME_Y, y);
+        c += vec3(1.0, 0.97, 0.94) * 0.30 * exp(-pow((u + 0.72) / 0.05, 2.0)) * pane;
+        c += vec3(1.0) * 0.10 * exp(-pow((u - 0.84) / 0.035, 2.0)) * pane;
+        c += palette(0.8) * 0.15 * smoothstep(0.88, 1.0, edge);
+        return vec4(c * cov, cov) + under * (1.0 - cov);
     }
-    return vec4(0.0);
+    return under;
 }
 
 void main() {
@@ -225,8 +202,8 @@ void main() {
         vec4 R = lamp(mp, px * 1.5);
         vec3 table = palette(0.1) * 0.3 * (1.0 - 0.5 * depth) + glow * 0.4 + wash * 0.6;
         col = table + R.rgb * 0.35 * (1.0 - depth);
-        // Soft contact shadow under the base.
-        col *= 1.0 - 0.5 * exp(-pow(p.x / 0.4, 2.0)) * exp(-(TABLE_Y - p.y) / 0.03);
+        // Soft contact shadow under the foot.
+        col *= 1.0 - 0.5 * exp(-pow(p.x / 0.45, 2.0)) * exp(-(TABLE_Y - p.y) / 0.03);
     }
     col = col * (1.0 - L.a) + L.rgb;
     fragColor = vec4(col * rest, 1.0);

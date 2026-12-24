@@ -1,6 +1,6 @@
 id = "wax-lamp"
 name = "Wax Lamp"
-description = "A glossy wax lamp, in honour of GLava. The bass heats the wax so blobs rise, stretch and merge; the mids make them wobble."
+description = "A domed glass jar of glowing liquid on a wooden foot. The bass heats the wax so blobs rise, stretch and merge; the mids make them wobble."
 category = "modern"
 tags = ["retro", "calm", "cosy", "desktop"]
 transparent = true

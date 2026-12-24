@@ -814,7 +814,7 @@ sun = 1.0
 
 <img class="sx-thumb" src="../_static/thumbs/wax-lamp.jpg" width="384" height="216" alt="Thumbnail of the Wax Lamp visualization">
 
-A glossy wax lamp, in honour of GLava. The bass heats the wax so blobs rise, stretch and merge; the mids make them wobble.
+A domed glass jar of glowing liquid on a wooden foot. The bass heats the wax so blobs rise, stretch and merge; the mids make them wobble.
 
 - **Id:** `wax-lamp`
 - **Category:** Modern

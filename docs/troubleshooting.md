@@ -133,4 +133,4 @@ Sonolux hides what it can, but a few messages come from graphics libraries and l
 
 **Is it a GLava fork?** No. It is a clean-room rewrite inspired by GLava's public feature set, sharing no code or shaders. GLava is GPL-3.0; Sonolux is MIT.
 
-**How do I get rid of it?** `sonolux service uninstall`, then `tools/install.sh --uninstall` ({doc}`installation`).
+**How do I get rid of it?** `tools/install.sh --uninstall` stops it and removes it; {ref}`uninstalling` lists what stays behind and how to remove that too.

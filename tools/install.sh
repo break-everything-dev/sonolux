@@ -4,7 +4,7 @@
 #
 #   tools/install.sh                       build and install into ~/.local
 #   PREFIX=/usr DESTDIR="$pkgdir" tools/install.sh --no-build    (packagers)
-#   tools/install.sh --uninstall           remove what was installed
+#   tools/install.sh --uninstall           stop Sonolux and remove what was installed
 #
 # POSIX sh; needs cargo (unless --no-build), install, sed, mkdir, rm.
 set -eu
@@ -24,7 +24,14 @@ Options:
                     default: target/release, or $CARGO_TARGET_DIR/release)
   --no-man          don't generate man pages
   --no-completions  don't generate shell completions
-  --uninstall       remove everything this script installs
+  --notices FILE    install FILE as the third-party licence notices instead
+                    of generating them (tools/third_party_licenses.py writes it)
+  --skip-notices    stage a package without the licence notices
+  --uninstall       stop Sonolux, switch off its start at login and remove
+                    everything this script installs; says what is left
+  --purge           with --uninstall: also delete the log, the cached
+                    thumbnails and the usage history (your settings and your
+                    own presets always stay)
   -n, --dry-run     print what would be done, change nothing
   -h, --help        show this help
 
@@ -48,6 +55,9 @@ bin_dir=
 do_man=1
 do_completions=1
 uninstall=0
+purge=0
+notices=
+skip_notices=0
 dry=0
 check_only=0
 skip_checks=0
@@ -65,13 +75,20 @@ while [ $# -gt 0 ]; do
         --bin-dir=*) bin_dir=${1#*=}; build=0 ;;
         --no-man) do_man=0 ;;
         --no-completions) do_completions=0 ;;
+        --notices) [ $# -ge 2 ] || die "--notices needs a file"; notices=$2; shift ;;
+        --notices=*) notices=${1#*=} ;;
+        --skip-notices) skip_notices=1 ;;
         --uninstall) uninstall=1 ;;
+        --purge) purge=1 ;;
         -n | --dry-run) dry=1 ;;
         -h | --help) usage; exit 0 ;;
         *) usage >&2; die "unknown option: $1" ;;
     esac
     shift
 done
+
+if [ "$purge" -eq 1 ] && [ "$uninstall" -eq 0 ]; then die "--purge goes with --uninstall"; fi
+[ -z "$notices" ] || [ -s "$notices" ] || die "no licence notices in '$notices'"
 
 if [ -z "$prefix" ]; then
     [ -n "${HOME:-}" ] || die "HOME is not set; pass --prefix"
@@ -149,7 +166,53 @@ list_files() {
 }
 
 # --- uninstall ----------------------------------------------------------------
+# The per-user files Sonolux writes while it runs (see docs/installation.md).
+user_config=${XDG_CONFIG_HOME:-${HOME:-}/.config}
+user_data=${XDG_DATA_HOME:-${HOME:-}/.local/share}
+user_cache=${XDG_CACHE_HOME:-${HOME:-}/.cache}
+user_state=${XDG_STATE_HOME:-${HOME:-}/.local/state}
+user_unit=$user_config/systemd/user/sonolux.service
+user_autostart=$user_config/autostart/sonolux.desktop
+
+# True when FILE has a KEY= line that runs the sonolux being removed.
+runs_this_sonolux() { # runs_this_sonolux FILE KEY
+    [ -f "$1" ] || return 1
+    real=$(readlink -f -- "$prefix/bin/sonolux" 2>/dev/null || printf '%s' "$prefix/bin/sonolux")
+    grep -qF -e "$2=$prefix/bin/sonolux " -e "$2=$real " -- "$1"
+}
+
+# Switch off start at login and stop the running visualizer. This comes before
+# any file is removed: the login service would otherwise point at a program
+# that no longer exists. Another Sonolux (a different prefix, a development
+# build) is left alone.
+stop_sonolux() {
+    if runs_this_sonolux "$user_unit" ExecStart; then
+        if systemctl --user show-environment >/dev/null 2>&1; then
+            run systemctl --user disable --now sonolux.service || say "could not stop sonolux.service"
+        fi
+        for link in "$user_config"/systemd/user/*.wants/sonolux.service; do
+            if [ -L "$link" ]; then run rm -f -- "$link"; fi
+        done
+        run rm -f -- "$user_unit"
+        if systemctl --user show-environment >/dev/null 2>&1; then
+            run systemctl --user daemon-reload || true
+        fi
+    fi
+    if runs_this_sonolux "$user_autostart" Exec; then run rm -f -- "$user_autostart"; fi
+    if [ -x "$prefix/bin/sonolux" ]; then
+        pid=$("$prefix/bin/sonolux" service status --json 2>/dev/null |
+            sed -n 's/.*"daemon_pid": *\([0-9][0-9]*\).*/\1/p')
+        if [ -n "$pid" ] && [ "$(readlink -- "/proc/$pid/exe" 2>/dev/null)" = "$(readlink -f -- "$prefix/bin/sonolux")" ]; then
+            run "$prefix/bin/sonolux" quit || say "could not stop the running Sonolux (process $pid)"
+        fi
+    fi
+}
+
 if [ "$uninstall" -eq 1 ]; then
+    if [ -z "$destdir" ] && [ "$(id -u)" -ne 0 ]; then
+        [ -n "${HOME:-}" ] || die "HOME is not set"
+        stop_sonolux
+    fi
     say "Removing Sonolux from $D"
     list_files | while IFS= read -r f; do
         if [ -e "$f" ] || [ -L "$f" ]; then run rm -f -- "$f"; fi
@@ -164,8 +227,41 @@ if [ "$uninstall" -eq 1 ]; then
         "$unit_dir"; do
         if [ -d "$d" ]; then run rmdir -- "$d" 2>/dev/null || true; fi
     done
-    say "Done. Your settings in ~/.config/sonolux and presets in ~/.local/share/sonolux/presets were left alone."
-    say "If you enabled the service, run \`sonolux service disable\` first (or: sonolux service uninstall)."
+    if [ -n "$destdir" ]; then
+        say "Done."
+        exit 0
+    fi
+    if [ "$(id -u)" -eq 0 ]; then
+        # Root cannot reach the users' sessions.
+        say "Done. Each user who started Sonolux at login should also run:"
+        say "  systemctl --user disable --now sonolux.service"
+        say "  rm -f ~/.config/systemd/user/sonolux.service ~/.config/autostart/sonolux.desktop"
+        say "What Sonolux leaves in home folders: docs/installation.md, \"Uninstalling\"."
+        exit 0
+    fi
+    if [ "$purge" -eq 1 ]; then
+        for d in "$user_cache/sonolux" "$user_state/sonolux"; do
+            if [ -d "$d" ]; then run rm -rf -- "$d"; fi
+        done
+    fi
+    say "Done."
+    left() { # left PATH WHAT: a line about PATH if it is there
+        [ -e "$1" ] || return 0
+        [ "$any_left" -eq 1 ] || say "Left in place (delete by hand what you do not want to keep):"
+        any_left=1
+        say "  $1  ($2)"
+    }
+    any_left=0
+    left "$user_config/sonolux" "your settings"
+    left "$user_data/sonolux/presets" "your own visualizations"
+    if [ "$purge" -eq 0 ] || [ "$dry" -eq 1 ]; then
+        left "$user_cache/sonolux" "log and cached thumbnails; --purge removes it"
+        left "$user_state/sonolux" "usage history; --purge removes it"
+    fi
+    left "$root/target" "the build folder"
+    if grep -qs "io.github.break_everything_dev.sonolux" "$user_config/plasma-org.kde.plasma.desktop-appletsrc"; then
+        say "Plasma is still set to the Sonolux wallpaper: choose another one in its wallpaper settings."
+    fi
     exit 0
 fi
 
@@ -326,6 +422,36 @@ if [ "$dry" -eq 0 ]; then
     done
 fi
 
+# --- licence notices ------------------------------------------------------------
+# The licences of every crate linked into the binaries (MIT, BSD, ... require
+# their notices to travel with binary copies). They are generated afresh for
+# this Cargo.lock on every run, never reused. A package must not ship without
+# them, so with --destdir a missing file stops the script before it stages
+# anything; for a private install a warning is enough.
+if [ "$dry" -eq 0 ] && [ -z "$notices" ] && [ "$skip_notices" -eq 0 ]; then
+    why=
+    if ! command -v python3 >/dev/null 2>&1; then
+        why="python3 is not installed"
+    elif ! command -v cargo >/dev/null 2>&1; then
+        why="cargo is not on the PATH"
+    else
+        mkdir -p "$target"
+        if python3 "$root/tools/third_party_licenses.py" >"$target/THIRD_PARTY_LICENSES.txt.tmp"; then
+            mv -- "$target/THIRD_PARTY_LICENSES.txt.tmp" "$target/THIRD_PARTY_LICENSES.txt"
+            notices=$target/THIRD_PARTY_LICENSES.txt
+        else
+            rm -f -- "$target/THIRD_PARTY_LICENSES.txt.tmp" "$target/THIRD_PARTY_LICENSES.txt"
+            why="tools/third_party_licenses.py failed (its message is above)"
+        fi
+    fi
+    if [ -n "$why" ]; then
+        if [ -n "$destdir" ]; then
+            die "cannot generate the third-party licence notices a package must contain: $why. Generate them elsewhere and pass --notices FILE, or pass --skip-notices to ship them yourself"
+        fi
+        say "warning: no third-party licence notices: $why. They are needed only if you pass the binaries on"
+    fi
+fi
+
 # --- install ------------------------------------------------------------------
 say "Installing Sonolux into $D"
 
@@ -403,24 +529,13 @@ put 644 "$root/LICENSE" "$D/share/doc/sonolux/LICENSE"
 put 644 "$root/THIRD_PARTY.md" "$D/share/doc/sonolux/THIRD_PARTY.md"
 put 644 "$root/README.md" "$D/share/doc/sonolux/README.md"
 
-# The licences of every crate linked into the binaries (MIT, BSD, ... require
-# their notices to travel with binary copies). Generated from Cargo's
-# metadata and the crates' own licence files; packagers without Python can
-# run tools/third_party_licenses.py elsewhere and put the result at
-# $target/THIRD_PARTY_LICENSES.txt before running this script.
-licenses=$target/THIRD_PARTY_LICENSES.txt
 if [ "$dry" -eq 1 ]; then
-    say "would generate $licenses and install it into $D/share/doc/sonolux"
+    say "would install the third-party licence notices into $D/share/doc/sonolux"
+elif [ -n "$notices" ]; then
+    put 644 "$notices" "$D/share/doc/sonolux/THIRD_PARTY_LICENSES.txt"
 else
-    if command -v python3 >/dev/null 2>&1 && command -v cargo >/dev/null 2>&1; then
-        mkdir -p "$target"
-        python3 "$root/tools/third_party_licenses.py" >"$licenses.tmp" && mv "$licenses.tmp" "$licenses"
-    fi
-    if [ -f "$licenses" ]; then
-        put 644 "$licenses" "$D/share/doc/sonolux/THIRD_PARTY_LICENSES.txt"
-    else
-        say "warning: $licenses is missing (needs python3 and cargo); ship the third-party licence notices yourself"
-    fi
+    # Never leave an older version's notices next to new binaries.
+    rm -f -- "$D/share/doc/sonolux/THIRD_PARTY_LICENSES.txt"
 fi
 
 # Man pages and completions come from the binary itself, so they always match it.
@@ -449,7 +564,6 @@ fi
 # skip Sonolux at login). Not for packaging (DESTDIR) or root, not a unit
 # that runs another sonolux, and only with the user manager reachable
 # (without it `service install` would switch to an autostart entry).
-user_unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/sonolux.service
 if [ -z "$destdir" ] && [ "$(id -u)" -ne 0 ] && [ -f "$user_unit" ] &&
     grep -q "^ExecStart=$prefix/bin/sonolux daemon" "$user_unit" &&
     systemctl --user show-environment >/dev/null 2>&1; then

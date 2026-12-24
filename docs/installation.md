@@ -122,7 +122,10 @@ $ tools/install.sh --help
 | `--bin-dir DIR` | Take the binaries from `DIR` (implies `--no-build`). |
 | `--no-man`, `--no-completions` | Skip those parts. |
 | `-n`, `--dry-run` | Print what would happen and change nothing. |
-| `--uninstall` | Remove everything the script installed. |
+| `--notices FILE` | Install `FILE` as the third-party licence notices instead of generating them. |
+| `--skip-notices` | Stage a package without the licence notices (see below). |
+| `--uninstall` | Stop Sonolux, switch off its start at login, remove everything the script installed, and say what is left. |
+| `--purge` | With `--uninstall`: also delete the log, the cached thumbnails and the usage history. |
 
 ### Packagers
 
@@ -134,6 +137,15 @@ $ PREFIX=/usr DESTDIR="$pkgdir" tools/install.sh --no-build
 ```
 
 The systemd unit is rendered with the final binary path (`/usr/bin/sonolux`), without the `DESTDIR`.
+
+**The licence notices are part of the package.** The programs link a few hundred Rust crates whose licences require their notices to travel with binary copies. The script generates them with `python3` and `cargo` on every run and installs them as `share/doc/sonolux/THIRD_PARTY_LICENSES.txt`. If it cannot (no Python, or a build sandbox without the crates' sources), staging a package stops with an error. Generate the file where the crates are available and hand it over:
+
+```console
+$ python3 tools/third_party_licenses.py > notices.txt
+$ PREFIX=/usr DESTDIR="$pkgdir" tools/install.sh --no-build --notices notices.txt
+```
+
+`--skip-notices` is for packages that ship the notices in another way.
 
 ### Build by hand
 
@@ -158,11 +170,28 @@ $ systemctl --user restart sonolux      # if you use the systemd service
 
 (Without systemd: `sonolux quit`, then start it again.)
 
+(uninstalling)=
 ## Uninstalling
 
+If Plasma uses the Sonolux wallpaper, choose another wallpaper first. Then, from the source folder:
+
 ```console
-$ sonolux service uninstall          # only if you enabled the service
 $ tools/install.sh --uninstall
 ```
 
-Your settings (`~/.config/sonolux/`) and your own presets (`~/.local/share/sonolux/presets/`) are left alone; delete them yourself if you want a completely clean slate.
+This stops Sonolux, switches off its start at login (the systemd service or the autostart entry, however you switched it on), and removes everything `tools/install.sh` installed. `--dry-run` shows what it would do. If you installed with another `--prefix`, pass the same one here. If you installed as root, for example into `/usr/local`, run `sonolux service uninstall` as each user first: root cannot reach the users' sessions.
+
+Files that belong to you or that Sonolux wrote while it ran are left in place, and the script lists the ones it finds:
+
+| Left in place | What it is | Remove it with |
+|---|---|---|
+| `~/.config/sonolux/` | Your settings, and the control panel's | `rm -r ~/.config/sonolux` |
+| `~/.local/share/sonolux/presets/` | Visualizations you added | `rm -r ~/.local/share/sonolux` |
+| `~/.cache/sonolux/` | The daemon's log (`daemon.log`, `daemon.log.old`) and thumbnails you rendered | `tools/install.sh --uninstall --purge` |
+| `~/.local/state/sonolux/` | The usage history ({ref}`see-what-it-uses`) | `tools/install.sh --uninstall --purge` |
+| `target/` in the source folder | The build (several gigabytes) | delete the source folder |
+| `~/.cargo`, `~/.rustup`, the `-dev` / `-devel` packages | What you installed to build Sonolux; other programs may need them too | `rustup self uninstall`, your package manager |
+
+If you added the Plasma wallpaper with `sonolux wallpaper install` from a package or another prefix, `sonolux wallpaper uninstall` removes it; run that before you remove the programs.
+
+These are the default places. If you set `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` or `XDG_STATE_HOME`, look there. Sonolux writes nothing else outside its runtime socket, which disappears when you log out.

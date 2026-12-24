@@ -10,7 +10,7 @@ Your music has been playing in the dark this whole time. Sonolux fixes that.
 
 It turns whatever you are listening to into light: a **transparent layer on your desktop** that floats on top of your windows (click-through) or behind them on the desktop, and never steals a click, a **full-screen show** for parties and movie nights, or a modest window to keep an eye on while you work. It runs on **X11 and Wayland**, on **KDE Plasma and GNOME** (and sway-like compositors), and it tries hard to behave like a polite houseguest: it falls asleep when the music stops, and you can put it on a diet with a couple of settings.
 
-Sonolux is a clean-room, MIT-licensed successor to [GLava](https://github.com/jarcode-foss/glava), the beloved desktop visualizer. Same spirit, brand-new code.
+Sonolux is inspired by [GLava](https://github.com/jarcode-foss/glava), the beloved desktop visualizer, and written from the ground up under the MIT licence.
 
 > **Status: early preview (0.1).** It builds, it dances, and it has been tested a lot, but only in a lab with no real GPU. See [Honest limitations](#honest-limitations) before you bet your movie night on it.
 
@@ -102,8 +102,8 @@ The full table is on the [compatibility page](docs/compatibility.md) (and in [`d
 - Sonolux is inspired by **[GLava](https://github.com/jarcode-foss/glava)** and its authors. Sonolux is a **clean-room** project: no GLava code or shaders were used, only its publicly described feature set was an inspiration. GLava is GPL-3.0; Sonolux is MIT.
 - Fonts: **Inter** (on-screen display) and **Manrope** (control panel), both under the [SIL Open Font License 1.1](https://openfontlicense.org), plus egui's built-in fallback fonts in the control panel (**Ubuntu Light**, **Hack**, **Noto Emoji**, **emoji-icon-font**). Details and licences in [`THIRD_PARTY.md`](THIRD_PARTY.md).
 - Built with a lot of wonderful open-source Rust crates; their licences are checked against [`deny.toml`](deny.toml).
-- Some shaders re-implement published techniques (ACES tone curve, PCG hash, Gray-Scott, stable fluids...); they are credited in [`THIRD_PARTY.md`](THIRD_PARTY.md).
-- Sonolux is not affiliated with GLava or with any product it mentions (Windows Media Player, Winamp, VLC...); all trademarks belong to their owners.
+- Some shader helpers follow MIT-licensed code by **Inigo Quilez**, **Mark Jarzynski** and **Marc Olano**, and some shaders implement published techniques (ACES tone curve, Gray-Scott, stable fluids...); all are credited in [`THIRD_PARTY.md`](THIRD_PARTY.md).
+- Sonolux is an independent project. It is not affiliated with GLava, with any product or service it mentions (Windows Media Player, Winamp, VLC, Spotify, YouTube...), or with other businesses and products called Sonolux, such as the record label. All trademarks belong to their owners.
 
 ## Licence
 

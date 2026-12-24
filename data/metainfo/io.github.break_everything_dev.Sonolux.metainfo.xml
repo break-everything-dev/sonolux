@@ -28,7 +28,8 @@
       <li>Listens to whatever your speakers play through PipeWire or PulseAudio, or to an MPD fifo</li>
     </ul>
     <p>
-      Sonolux is a clean-room successor to GLava; it shares no code with it.
+      Sonolux is inspired by GLava; it shares no code with it and is not
+      affiliated with it.
     </p>
   </description>
 
@@ -63,7 +64,6 @@
     <keyword>visualiser</keyword>
     <keyword>music</keyword>
     <keyword>spectrum</keyword>
-    <keyword>glava</keyword>
     <keyword>wallpaper</keyword>
   </keywords>
 

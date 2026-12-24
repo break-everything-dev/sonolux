@@ -1,8 +1,10 @@
 // Sonolux shader library (MIT). The engine includes this file automatically
 // after the prelude in every stage, so presets never #include it themselves.
 //
-// Everything here is written from scratch for Sonolux. Stage-specific helpers
-// are guarded by SONOLUX_FRAGMENT / SONOLUX_VERTEX (defined by the prelude).
+// Written for Sonolux, except for the short helpers marked "after ..." below,
+// which follow code their authors publish under the MIT licence (notices in
+// THIRD_PARTY.md). Stage-specific helpers are guarded by SONOLUX_FRAGMENT /
+// SONOLUX_VERTEX (defined by the prelude).
 
 const float PI = 3.14159265358979;
 const float TAU = 6.28318530717959;
@@ -89,6 +91,7 @@ vec3 palette(float t) {
     return texture(uPalette, vec2(sl_texelCoord(u, 256.0), 0.5)).rgb;
 }
 
+// After Inigo Quilez, "HSV2RGB" (MIT).
 vec3 hsv2rgb(vec3 c) {
     vec3 k = clamp(abs(mod(c.x * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
     return c.z * mix(vec3(1.0), k, c.y);
@@ -113,6 +116,7 @@ vec3 rgb2hsv(vec3 c) {
 }
 
 // Procedural cosine gradient: a + b * cos(TAU * (c * t + d)).
+// After Inigo Quilez, "palettes" (MIT).
 vec3 cosPalette(float t, vec3 a, vec3 b, vec3 c, vec3 d) {
     return a + b * cos(TAU * (c * t + d));
 }
@@ -185,7 +189,8 @@ float aastep(float edge, float x) {
 // Hashes (integer PCG-style mixing; stable across GPUs)
 // ---------------------------------------------------------------------------
 
-// PCG3D after Jarzynski & Olano, "Hash Functions for GPU Rendering" (JCGT 2020).
+// After pcg3d by Mark Jarzynski and Marc Olano (MIT), from "Hash Functions for
+// GPU Rendering" (JCGT 2020).
 uvec3 sl_pcg3(uvec3 v) {
     v = v * 1664525u + 1013904223u;
     v.x += v.y * v.z;
@@ -286,7 +291,8 @@ float noise(vec3 p) {
 
 // Fractal Brownian motion: `octaves` (1..10) layers of noise, each twice the
 // frequency and half the amplitude, rotated to hide lattice artefacts.
-// Normalised to roughly -1..1.
+// Normalised to roughly -1..1. The rotation matrices (here and in the 3D
+// version) are the ones Inigo Quilez uses in his fbm examples (MIT).
 float fbm(vec2 p, int octaves) {
     const mat2 m = mat2(1.6, 1.2, -1.2, 1.6); // rotation * 2
     float sum = 0.0;
@@ -325,7 +331,8 @@ vec2 curl(vec2 p) {
 }
 
 // ---------------------------------------------------------------------------
-// Signed distance functions (negative inside)
+// Signed distance functions (negative inside), after Inigo Quilez's articles
+// "2D distance functions" and "smooth minimum" (MIT)
 // ---------------------------------------------------------------------------
 
 float sdCircle(vec2 p, float r) { return length(p) - r; }

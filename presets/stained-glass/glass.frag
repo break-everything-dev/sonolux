@@ -1,5 +1,6 @@
 // Stained Glass: Voronoi panes with exact distance to the leading (two-pass
-// search: nearest seed, then distance to each neighbouring bisector), so the
+// search: nearest seed, then distance to each neighbouring bisector, the
+// method of Inigo Quilez's article "Voronoi borders"), so the
 // lead lines are crisp and anti-aliased at any size. Panes take a palette
 // colour that varies in broad regions, glow with their own frequency band,
 // and are backlit by a slowly wandering sun plus beat sweeps.

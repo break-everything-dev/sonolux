@@ -6,7 +6,7 @@
 
 Sonolux turns the music you play into light. Put it on your desktop as a transparent layer on top of your windows (it never steals a click) or behind them on the desktop, open it full screen for a party or a movie night, or leave it in a window while you work. It runs on X11 and Wayland, on KDE Plasma and GNOME, and it is meant to sip resources, not gulp them.
 
-It is MIT-licensed and free of charge, and it is a clean-room successor to the much-loved GLava.
+It is MIT-licensed and free of charge, and it is inspired by the much-loved GLava (with which it is not affiliated).
 
 
 ## Where to start

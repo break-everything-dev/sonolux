@@ -52,6 +52,7 @@ float sdScene(vec3 p) {
     return d + w * p_ripples * smoothstep(0.05, 0.5, rl);
 }
 
+// Tetrahedron differences, after Inigo Quilez, "Normals for an SDF" (MIT).
 vec3 calcNormal(vec3 p) {
     const vec2 k = vec2(1.0, -1.0);
     const float e = 0.0025;

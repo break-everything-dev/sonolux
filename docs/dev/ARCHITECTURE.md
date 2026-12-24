@@ -1,6 +1,6 @@
 # Sonolux architecture
 
-Sonolux is a clean-room, MIT-licensed successor to GLava: a music visualizer for
+Sonolux is an MIT-licensed music visualizer, inspired by GLava, for
 Linux that runs as a transparent, click-through layer on the desktop, as an
 opaque full-screen "media player" visualizer, or as a normal window, on both X11
 and Wayland (KDE Plasma, GNOME, wlroots compositors).

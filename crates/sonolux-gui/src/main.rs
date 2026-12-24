@@ -107,3 +107,30 @@ fn main() -> anyhow::Result<()> {
     .map_err(|e| anyhow::anyhow!("{e}"))
     .context("cannot open the Sonolux window")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn the_help_and_the_error_name_every_page() {
+        let help = Cli::command()
+            .get_arguments()
+            .find(|a| a.get_id() == "page")
+            .and_then(|a| a.get_help())
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        let error = parse_page("nowhere").unwrap_err();
+        for text in [help, error] {
+            let names = text.rsplit(": ").next().unwrap_or_default().trim_start_matches("use ");
+            let pages: Vec<Page> = names
+                .trim_end_matches('.')
+                .replace(" or ", ", ")
+                .split(", ")
+                .map(|n| Page::parse(n).unwrap_or_else(|| panic!("{n:?} is not a page: {text}")))
+                .collect();
+            assert_eq!(pages, Page::ALL, "{text}");
+        }
+    }
+}

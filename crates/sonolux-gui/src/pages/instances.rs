@@ -468,10 +468,11 @@ impl SonoluxApp {
     fn fullscreen_card(&mut self, ui: &mut Ui, tokens: &Tokens) {
         widgets::card(tokens).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("Full screen").font(font::title()).color(tokens.text));
+            ui.label(RichText::new("Full screen and window").font(font::title()).color(tokens.text));
             ui.label(
                 RichText::new(
-                    "An opaque visualizer that fills a monitor, like a media player. Press Esc to close it.",
+                    "An opaque visualizer that fills a monitor, like a media player, or sits in a window \
+                     of its own. Press Esc to close it.",
                 )
                 .font(font::body())
                 .color(tokens.text_dim),
@@ -495,9 +496,18 @@ impl SonoluxApp {
                     Some(name) if outputs.len() > 1 => format!("Open on {name}"),
                     _ => "Open full screen".to_owned(),
                 };
-                if widgets::button(ui, tokens, Kind::Secondary, Some(Icon::Fullscreen), &label).clicked() {
-                    self.open_fullscreen(chosen, None);
-                }
+                ui.vertical(|ui| {
+                    if widgets::button(ui, tokens, Kind::Secondary, Some(Icon::Fullscreen), &label).clicked()
+                    {
+                        self.open_fullscreen(chosen, None);
+                    }
+                    ui.add_space(space::S);
+                    if widgets::button(ui, tokens, Kind::Secondary, Some(Icon::Window), "Open in a window")
+                        .clicked()
+                    {
+                        self.open_window();
+                    }
+                });
             });
         });
     }
@@ -540,6 +550,7 @@ impl SonoluxApp {
             let h = (ui.ctx().content_rect().height() - if compact { 190.0 } else { 260.0 }).max(180.0);
             egui::ScrollArea::vertical()
                 .max_height(h)
+                .auto_shrink([false, true])
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                 .show(ui, |ui| {
                 // Keep the fields clear of the scroll bar.
@@ -615,6 +626,18 @@ impl SonoluxApp {
                 widgets::setting_row(ui, tokens, "Let clicks through", "Recommended: the desktop stays usable.", |ui| {
                     widgets::toggle(ui, tokens, &mut form.click_through);
                 });
+                widgets::setting_row(ui, tokens, "Margins", "Space to the edges of the screen, in pixels.", |ui| {
+                    margins(ui, &mut form.margin);
+                });
+                widgets::setting_row(
+                    ui,
+                    tokens,
+                    "Allow opaque visualizations",
+                    "Also those that are not desktop-ready. Their background covers what is behind them.",
+                    |ui| {
+                        widgets::toggle(ui, tokens, &mut form.allow_opaque);
+                    },
+                );
                 widgets::setting_row(ui, tokens, "Start with Sonolux", "Save it so it comes back after a restart.", |ui| {
                     widgets::toggle(ui, tokens, &mut form.keep);
                 });
@@ -695,6 +718,21 @@ impl SonoluxApp {
             format!("edit {name}"),
             Some(format!("Saved {name}.")),
         );
+    }
+}
+
+/// Top, bottom, left and right margins as two rows of number fields.
+fn margins(ui: &mut Ui, margin: &mut [i32; 4]) {
+    let size = vec2(104.0, 32.0);
+    let (area, _) = ui.allocate_exact_size(size * 2.0 + vec2(space::S, space::S), Sense::hover());
+    for (place, (side, name)) in
+        [(0, "Top"), (2, "Bottom"), (3, "Left"), (1, "Right")].into_iter().enumerate()
+    {
+        let offset = vec2((place % 2) as f32, (place / 2) as f32) * (size + vec2(space::S, space::S));
+        let field =
+            egui::DragValue::new(&mut margin[side]).range(-10_000..=10_000).prefix(format!("{name}  "));
+        ui.put(Rect::from_min_size(area.min + offset, size), field)
+            .on_hover_text("Drag, or click to type. A negative number goes past the edge.");
     }
 }
 

@@ -24,6 +24,10 @@ pub struct TuneUi {
     pub owner: Option<(String, String)>,
     /// Opacity while being dragged on the Now page.
     pub opacity_edit: Option<f32>,
+    /// The palette colour being picked.
+    pub own_color: Option<String>,
+    /// Nothing newer than what was sent.
+    pub own_color_sent: bool,
     /// Rate limit for live updates.
     pub throttle: Throttle,
 }
@@ -76,6 +80,8 @@ impl SonoluxApp {
         let owner = (inst.name.clone(), inst.preset.clone());
         if self.tune.owner.as_ref() != Some(&owner) {
             self.tune.overrides.clear();
+            self.tune.own_color = None;
+            self.tune.own_color_sent = true;
             self.tune.owner = Some(owner);
         }
         let preset = self.state.preset(&inst.preset).cloned();
@@ -225,16 +231,12 @@ impl SonoluxApp {
                     }
                 }
                 ParamKind::Color => {
-                    let hex = match &value {
+                    let mut hex = match &value {
                         ParamValue::Text(s) => s.clone(),
                         _ => "#ffffff".to_owned(),
                     };
-                    let mut rgb = widgets::hex_color(&hex).map_or([255, 255, 255], |c| [c.r(), c.g(), c.b()]);
-                    ui.label(RichText::new(&hex).font(font::label_small()).color(tokens.text_dim));
-                    let response = ui.color_edit_button_srgb(&mut rgb);
-                    if response.changed() {
-                        let new = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
-                        self.set_param(instance, &spec.id, ParamValue::Text(new), false);
+                    if widgets::color_field(ui, tokens, &mut hex) {
+                        self.set_param(instance, &spec.id, ParamValue::Text(hex), false);
                     }
                 }
             }
@@ -252,6 +254,13 @@ impl SonoluxApp {
         ];
         options.extend(self.state.palettes.iter().map(|p| (p.id.clone(), p.name.clone())));
         let current = if current.is_empty() { "preset" } else { current };
+        // The colour just picked wins over the status, which lags behind.
+        let picked = self.tune.own_color.clone().filter(|_| current.starts_with('#'));
+        let own = picked.unwrap_or_else(|| {
+            if current.starts_with('#') { current } else { widgets::OWN_COLOR }.to_owned()
+        });
+        options.push((own.clone(), "Your own colour".into()));
+        let current = if current.starts_with('#') { own.as_str() } else { current };
         let gap = space::M;
         let min_w = 120.0;
         let avail = ui.available_width();
@@ -311,6 +320,27 @@ impl SonoluxApp {
                 }
             });
             ui.add_space(gap);
+        }
+        if current.starts_with('#') {
+            let mut hex = own.clone();
+            let changed =
+                widgets::setting_row(ui, tokens, "Your own colour", super::settings::OWN_COLOR_HELP, |ui| {
+                    widgets::color_field(ui, tokens, &mut hex)
+                });
+            if changed {
+                self.tune.own_color = Some(hex);
+                self.tune.own_color_sent = false;
+            }
+            // Dragging in the picker changes it many times a second; the
+            // last one always gets through.
+            if !self.tune.own_color_sent {
+                if self.tune.throttle.ready("palette", Instant::now()) {
+                    chosen = self.tune.own_color.clone();
+                    self.tune.own_color_sent = true;
+                } else {
+                    ui.ctx().request_repaint_after(super::Throttle::INTERVAL);
+                }
+            }
         }
         if let Some(palette) = chosen {
             self.send(

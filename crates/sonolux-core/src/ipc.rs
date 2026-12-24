@@ -311,9 +311,21 @@ pub struct PresetInfo {
     /// GUI for placeholder thumbnails. Absent from older daemons.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub palette: Option<String>,
+    /// In the built-in selection the playlist uses by default (for desktop
+    /// layers, or for windows and full screen). Absent from older daemons.
+    #[serde(default)]
+    pub curated: bool,
 }
 
 impl PresetInfo {
+    /// Everything in `library`, in its order.
+    pub fn list(library: &crate::preset::PresetLibrary) -> Vec<Self> {
+        library
+            .iter()
+            .map(|p| Self { curated: library.is_curated(&p.manifest.id), ..Self::from_preset(p) })
+            .collect()
+    }
+
     /// Build from a loaded preset.
     pub fn from_preset(p: &crate::preset::Preset) -> Self {
         let m = &p.manifest;
@@ -332,6 +344,7 @@ impl PresetInfo {
                 crate::preset::PresetOrigin::User(path) => path.display().to_string(),
             },
             palette: m.defaults.palette.clone(),
+            curated: false,
         }
     }
 }

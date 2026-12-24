@@ -881,6 +881,11 @@ impl PresetLibrary {
         self.playlists.get(kind).map(Vec::as_slice)
     }
 
+    /// Is `id` in one of the curated lists?
+    pub fn is_curated(&self, id: &str) -> bool {
+        self.playlists.values().flatten().any(|p| p == id)
+    }
+
     /// Replace the curated list of `kind` (`desktop` or `fullscreen`).
     pub fn set_curated(&mut self, kind: &str, presets: Vec<String>) {
         self.playlists.insert(kind.to_owned(), presets);

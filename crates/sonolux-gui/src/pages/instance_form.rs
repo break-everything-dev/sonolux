@@ -27,6 +27,10 @@ pub struct NewInstance {
     pub backdrop: f32,
     /// Clicks pass through.
     pub click_through: bool,
+    /// Distance from the screen's edges in pixels: top, right, bottom, left.
+    pub margin: [i32; 4],
+    /// Also show visualizations with a background of their own.
+    pub allow_opaque: bool,
     /// Save to the config so it starts with Sonolux.
     pub keep: bool,
     /// Validation message.
@@ -64,6 +68,8 @@ impl NewInstance {
             opacity: 1.0,
             backdrop: 0.0,
             click_through: true,
+            margin: [0; 4],
+            allow_opaque: false,
             keep: true,
             error: None,
             editing: None,
@@ -103,6 +109,8 @@ impl NewInstance {
         form.opacity = if cfg.opacity.is_finite() { cfg.opacity.clamp(0.05, 1.0) } else { 1.0 };
         form.backdrop = if cfg.backdrop.is_finite() { cfg.backdrop.clamp(0.0, 1.0) } else { 0.0 };
         form.click_through = cfg.click_through;
+        form.margin = cfg.margin;
+        form.allow_opaque = cfg.allow_opaque_presets;
         form.keep = saved;
         form.editing = Some(Box::new(Editing {
             original: cfg.clone(),
@@ -119,6 +127,8 @@ impl NewInstance {
         cfg.opacity = self.opacity;
         cfg.backdrop = self.backdrop;
         cfg.click_through = self.click_through;
+        cfg.margin = self.margin;
+        cfg.allow_opaque_presets = self.allow_opaque;
         let untouched = self.editing.as_ref().is_some_and(|e| {
             e.opened_as == (self.anchor, self.thickness, self.width, self.height) && cfg.anchor == self.anchor
         });
@@ -231,6 +241,8 @@ mod tests {
             opacity: 0.7,
             preset: Some("edge-glow".into()),
             background_image: Some("wallpaper".into()),
+            margin: [0, 0, 0, 24],
+            allow_opaque_presets: true,
             ..InstanceConfig::default()
         };
         let form = NewInstance::edit(&cfg, true, Some((1920.0, 1200.0)));
@@ -251,6 +263,10 @@ mod tests {
             (0.4, Dimension::Px(192), Some("edge-glow"))
         );
         assert_eq!(out.background_image.as_deref(), Some("wallpaper"));
+        changed.margin[3] = 8;
+        changed.allow_opaque = false;
+        let out = changed.to_config();
+        assert_eq!((out.margin, out.allow_opaque_presets), ([0, 0, 0, 8], false));
         // A size moved: the slider's percentage.
         changed.thickness = 15.0;
         assert_eq!(changed.to_config().width, Dimension::Percent(15.0));

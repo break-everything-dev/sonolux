@@ -387,6 +387,7 @@ mod tests {
             params: vec![],
             origin: "builtin".into(),
             palette: Some("missing".into()),
+            curated: false,
         };
         assert_eq!(swatch_for(&preset, &[]).len(), FALLBACK_SWATCH.len());
         let pal = PaletteInfo {

@@ -63,7 +63,7 @@ fn main() -> std::io::Result<()> {
 
     let library = PresetLibrary::builtin();
     let palettes: Vec<PaletteInfo> = library.palettes().map(PaletteInfo::from_palette).collect();
-    let mut presets: Vec<PresetInfo> = library.iter().map(|p| PresetInfo::from_preset(p)).collect();
+    let mut presets: Vec<PresetInfo> = PresetInfo::list(&library);
     // The fakes only stand in when there are no real presets, so screenshots
     // show the real gallery (and its real count).
     let fakes = if presets.is_empty() { fake_presets() } else { Vec::new() };
@@ -374,6 +374,9 @@ impl Mock {
             }
             Request::SetPalette { instance, palette } => {
                 let known = matches!(palette.as_str(), "preset" | "auto" | "accent")
+                    || palette
+                        .parse::<sonolux_core::palette::PaletteChoice>()
+                        .is_ok_and(|_| palette.starts_with('#'))
                     || self.palettes.iter().any(|p| p.id == palette);
                 if !known {
                     return Err(not_found(format!("No palette called \u{201c}{palette}\u{201d}.")));
@@ -708,6 +711,7 @@ fn fake_presets() -> Vec<PresetInfo> {
         params,
         origin: "builtin".into(),
         palette: Some(palette.into()),
+        curated: true,
     };
     use Category::*;
     vec![

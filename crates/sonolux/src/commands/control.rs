@@ -778,9 +778,7 @@ fn instances_table(instances: &[InstanceStatus]) -> Table {
 fn list_offline(what: ListKind) -> Option<Result<Response>> {
     let library = || sonolux_core::preset::PresetLibrary::load(&crate::app::user_preset_dirs());
     Some(match what {
-        ListKind::Presets => {
-            Ok(Response::Presets(library().iter().map(|p| PresetInfo::from_preset(p)).collect()))
-        }
+        ListKind::Presets => Ok(Response::Presets(PresetInfo::list(&library()))),
         ListKind::Palettes => {
             Ok(Response::Palettes(library().palettes().map(PaletteInfo::from_palette).collect()))
         }

@@ -378,6 +378,14 @@ impl SonoluxApp {
                 }
             }
             "accent" => vec![fade(tokens.violet, 0.25), tokens.violet, egui::Color32::WHITE],
+            hex if hex.starts_with('#') => {
+                let c = widgets::hex_color(hex).unwrap_or(tokens.violet);
+                vec![
+                    c.lerp_to_gamma(egui::Color32::BLACK, 0.75),
+                    c,
+                    c.lerp_to_gamma(egui::Color32::WHITE, 0.6),
+                ]
+            }
             id => from(id).unwrap_or_else(aurora),
         }
     }

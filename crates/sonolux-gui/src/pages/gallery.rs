@@ -67,7 +67,13 @@ impl SonoluxApp {
             None => "Click one to show it on every instance.".to_owned(),
         };
         let subtitle = format!("{total} visualizations. {where_}");
-        page_header(ui, tokens, "Gallery", &subtitle, |ui| self.instance_picker(ui, tokens, true));
+        page_header(ui, tokens, "Gallery", &subtitle, |ui| {
+            self.instance_picker(ui, tokens, true);
+            let hint = "Read the visualizations again, after adding or changing your own";
+            if widgets::small_icon_button(ui, tokens, Icon::Reset, hint).clicked() {
+                self.reload_presets();
+            }
+        });
         self.gallery_filters(ui, tokens);
         ui.add_space(space::L);
 
@@ -187,7 +193,7 @@ impl SonoluxApp {
                 ui.add_space(space::M);
                 if widgets::button(ui, tokens, Kind::Secondary, Some(Icon::Reset), "Reload presets").clicked()
                 {
-                    self.send(Request::ReloadPresets, "reload presets", None);
+                    self.reload_presets();
                 }
                 return;
             }
@@ -207,6 +213,11 @@ impl SonoluxApp {
                 self.gallery = GalleryUi::default();
             }
         });
+    }
+
+    fn reload_presets(&mut self) {
+        let ack = Some("Read the visualizations again.".to_owned());
+        self.send(Request::ReloadPresets, "reload presets", ack);
     }
 
     fn preset_card(
@@ -365,8 +376,8 @@ impl SonoluxApp {
         let response = if blocked {
             response.on_hover_text(
                 "Not desktop-ready: it has an opaque background and would cover your desktop. \
-                 Open it full screen with the button on the card, or allow opaque presets \
-                 for this instance in its settings.",
+                 Open it full screen with the button on the card, or edit the instance (the \
+                 pencil on the Instances page) and allow opaque visualizations there.",
             )
         } else if preset.description.is_empty() {
             response
@@ -406,6 +417,7 @@ mod tests {
             params: vec![],
             origin: "builtin".into(),
             palette: None,
+            curated: false,
         }
     }
 

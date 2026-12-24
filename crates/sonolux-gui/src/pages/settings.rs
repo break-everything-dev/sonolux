@@ -5,13 +5,17 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
 use sonolux_core::config::{AudioBackendKind, Config, GpuMode, HiDpi};
-use sonolux_core::ipc::GraphicsStatus;
+use sonolux_core::ipc::{GraphicsStatus, Request};
 
+use super::{advanced, rotation};
 use crate::app::{page_header, SonoluxApp, SHORTCUTS};
 use crate::paint::Icon;
 use crate::system::{self, Task};
 use crate::theme::{font, space, Appearance, Tokens};
 use crate::widgets::{self, Kind};
+
+/// What a palette made from one colour looks like.
+pub(super) const OWN_COLOR_HELP: &str = "A palette of shades and tints made from it.";
 
 fn backend_label(b: AudioBackendKind) -> &'static str {
     match b {
@@ -97,8 +101,17 @@ impl SonoluxApp {
                     changed |= performance_card(ui, tokens, cfg, graphics.as_ref());
                 }
                 changed |= self.look_settings(ui, tokens);
+                let showing = self.state.focus().map(|i| i.preset.clone());
                 if let Ok(editor) = &mut self.config {
-                    changed |= playlist_card(ui, tokens, &mut editor.edited);
+                    let cfg = &mut editor.edited;
+                    changed |= rotation::playlist_card(
+                        ui,
+                        tokens,
+                        &mut cfg.playlist,
+                        &self.state.presets,
+                        showing.as_deref(),
+                    );
+                    changed |= advanced::advanced_card(ui, tokens, cfg);
                 }
                 if changed {
                     self.config_changed();
@@ -128,6 +141,23 @@ impl SonoluxApp {
                 let task = if on { Task::EnableAutostart } else { Task::DisableAutostart };
                 self.run_task(ui.ctx(), task);
             }
+            if self.state.connected() {
+                let help = "The visualizers close and stay off until you start Sonolux again.";
+                let stop = widgets::setting_row(ui, tokens, "Running now", help, |ui| {
+                    widgets::button(ui, tokens, Kind::Secondary, Some(Icon::Power), "Stop Sonolux").clicked()
+                });
+                if stop {
+                    self.send(Request::Quit, "stop Sonolux", Some("Sonolux has stopped.".into()));
+                }
+            } else {
+                let help = "Settings are saved now and used when it starts.";
+                let start = widgets::setting_row(ui, tokens, "Not running", help, |ui| {
+                    widgets::button(ui, tokens, Kind::Secondary, Some(Icon::Power), "Start Sonolux").clicked()
+                });
+                if start && self.state.starting.is_none() {
+                    self.run_task(ui.ctx(), Task::StartDaemon);
+                }
+            }
         });
         ui.add_space(space::L);
     }
@@ -148,6 +178,7 @@ impl SonoluxApp {
                 "Colours used unless you pick one while tuning.",
                 |ui| {
                     let label = |id: &str| match id {
+                        hex if hex.starts_with('#') => "Your own colour".to_owned(),
                         "preset" => "Each preset's own".to_owned(),
                         "auto" => "Auto, slowly cycling".to_owned(),
                         "accent" => "Desktop accent colour".to_owned(),
@@ -169,39 +200,26 @@ impl SonoluxApp {
                             for (id, name) in &palettes {
                                 ui.selectable_value(&mut cfg.render.palette, id.clone(), name);
                             }
+                            ui.separator();
+                            let own = if before.starts_with('#') { &before } else { widgets::OWN_COLOR };
+                            ui.selectable_value(&mut cfg.render.palette, own.to_owned(), label(own));
                         });
                     cfg.render.palette != before
                 },
             );
-            let mut custom_bloom = cfg.render.post.bloom.is_some();
-            changed |= widgets::setting_row(
+            if cfg.render.palette.starts_with('#') {
+                changed |= widgets::setting_row(ui, tokens, "Your own colour", OWN_COLOR_HELP, |ui| {
+                    widgets::color_field(ui, tokens, &mut cfg.render.palette)
+                });
+            }
+            changed |= advanced::own_or(
                 ui,
                 tokens,
-                "Custom glow",
-                "Off: each preset uses its own amount of glow.",
-                |ui| {
-                    let r = widgets::toggle(ui, tokens, &mut custom_bloom);
-                    if r.changed() {
-                        cfg.render.post.bloom = custom_bloom.then_some(0.6);
-                    }
-                    r.changed()
-                },
+                ("Custom glow", "Glow strength"),
+                "How much light spills around bright parts.",
+                &mut cfg.render.post.bloom,
+                (0.6, 2.0),
             );
-            if let Some(mut bloom) = cfg.render.post.bloom {
-                changed |= widgets::setting_row(
-                    ui,
-                    tokens,
-                    "Glow strength",
-                    "How much light spills around bright parts.",
-                    |ui| {
-                        let r = widgets::slider_row(ui, tokens, &mut bloom, 0.0..=2.0, 0.05, |v| {
-                            format!("{v:.2}")
-                        });
-                        cfg.render.post.bloom = Some(bloom);
-                        r.changed()
-                    },
-                );
-            }
             changed |= widgets::setting_row(ui, tokens, "Saturation", "Colour intensity.", |ui| {
                 widgets::slider_row(ui, tokens, &mut cfg.render.post.saturation, 0.0..=2.0, 0.05, |v| {
                     format!("{:.0}%", v * 100.0)
@@ -326,6 +344,7 @@ fn audio_card(ui: &mut Ui, tokens: &Tokens, cfg: &mut Config) -> bool {
                         r.changed()
                     },
                 );
+                changed |= advanced::pipe_rate(ui, tokens, &mut cfg.audio.fifo_sample_rate);
             }
             AudioBackendKind::File => {
                 changed |=
@@ -523,38 +542,6 @@ fn performance_card(
     changed
 }
 
-fn playlist_card(ui: &mut Ui, tokens: &Tokens, cfg: &mut Config) -> bool {
-    let mut changed = false;
-    widgets::card(tokens).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        widgets::section(ui, tokens, "Playlist", "How presets take turns.");
-        let p = &mut cfg.playlist;
-        changed |= widgets::setting_row(
-            ui,
-            tokens,
-            "Change preset every",
-            "Never keeps the current one until you switch. To leave one visualizer on its visualization, use Keep (the pin) on Now playing.",
-            |ui| {
-                widgets::slider_row(ui, tokens, &mut p.duration_secs, 0.0..=600.0, 5.0, format_duration)
-                    .changed()
-            },
-        );
-        changed |=
-            widgets::setting_row(ui, tokens, "Shuffle", "Random order instead of the list order.", |ui| {
-                widgets::toggle(ui, tokens, &mut p.shuffle).changed()
-            });
-        changed |= widgets::setting_row(
-            ui,
-            tokens,
-            "Change on the beat",
-            "Wait a moment for a beat before switching.",
-            |ui| widgets::toggle(ui, tokens, &mut p.switch_on_beat).changed(),
-        );
-    });
-    ui.add_space(space::L);
-    changed
-}
-
 /// Show `$HOME/...` paths as `~/...`.
 fn tilde(path: &std::path::Path) -> String {
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(std::path::PathBuf::from);
@@ -582,6 +569,38 @@ mod tests {
             };
             assert!(table.contains(&format!("| {key} |")), "docs/gui.md lacks {key}");
         }
+    }
+
+    /// Every setting of the config file is in the manual's table of what the
+    /// Settings page can set, or in its list of what only the file has.
+    #[test]
+    fn the_manual_covers_every_setting() {
+        let page = include_str!("../../../../docs/gui.md");
+        let mut cfg = Config::default();
+        // Unset options are left out of the text: give them all a value.
+        cfg.audio.device = Some("x".into());
+        cfg.audio.file = Some("x".into());
+        let post = &mut cfg.render.post;
+        for strength in [&mut post.bloom, &mut post.vignette, &mut post.grain, &mut post.chromatic_aberration]
+        {
+            *strength = Some(0.5);
+        }
+        fn keys(prefix: &str, table: &toml::Table, out: &mut Vec<String>) {
+            for (k, v) in table {
+                let key = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
+                match v {
+                    toml::Value::Table(t) => keys(&key, t, out),
+                    _ => out.push(key),
+                }
+            }
+        }
+        let mut all = Vec::new();
+        keys("", &toml::from_str(&toml::to_string(&cfg).unwrap()).unwrap(), &mut all);
+        assert!(all.len() > 35, "{all:?}");
+        // The `[[instance]]` tables are what the Instances page is for.
+        all.retain(|k| k != "instance");
+        let missing: Vec<&String> = all.iter().filter(|k| !page.contains(&format!("`{k}`"))).collect();
+        assert!(missing.is_empty(), "docs/gui.md does not mention {missing:?}");
     }
 
     #[test]

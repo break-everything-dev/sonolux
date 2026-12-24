@@ -1,9 +1,11 @@
 //! The six pages of the control panel, plus pieces they share.
 
+mod advanced;
 mod gallery;
 mod instance_form;
 mod instances;
 mod now;
+mod rotation;
 mod settings;
 mod tune;
 mod usage;

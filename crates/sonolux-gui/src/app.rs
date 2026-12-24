@@ -11,6 +11,7 @@ use eframe::egui::{
     self, pos2, vec2, Align, Align2, Area, Color32, CornerRadius, Frame, Id, Key, Layout, Margin, Modifiers,
     Order, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Theme, Ui,
 };
+use sonolux_core::config::{InstanceConfig, Mode};
 use sonolux_core::config_edit::ConfigEditor;
 use sonolux_core::ipc::Request;
 use sonolux_core::paths;
@@ -515,6 +516,28 @@ impl SonoluxApp {
             None => "Opened full screen. Press Esc there to close it.".to_owned(),
         };
         self.send(Request::OpenFullscreen { output, preset }, "open full screen", Some(ack));
+    }
+
+    /// Open an ordinary window with what plays now; the playlist goes on in
+    /// it, as with `sonolux start --mode window`.
+    pub(crate) fn open_window(&mut self) {
+        let taken = |name: &str| self.state.instances().iter().any(|i| i.name == name);
+        let name = (1..)
+            .map(|n| if n == 1 { "window".to_owned() } else { format!("window-{n}") })
+            .find(|n| !taken(n))
+            .unwrap_or_else(|| "window".to_owned());
+        let preset = self.state.focus().map(|i| i.preset.clone()).filter(|p| !p.is_empty());
+        let instance = InstanceConfig {
+            name: name.clone(),
+            mode: Mode::Window,
+            autostart: false,
+            ..InstanceConfig::default()
+        };
+        let ack = Some("Opened a window. Press Esc there to close it.".to_owned());
+        self.send(Request::StartInstance { instance }, "open a window", ack);
+        if let Some(preset) = preset {
+            self.send(Request::SetPreset { instance: Some(name), preset }, "show it in the window", None);
+        }
     }
 
     fn rail(&mut self, ui: &mut Ui, tokens: &Tokens, compact: bool) {

@@ -504,6 +504,21 @@ pub fn hex_color(hex: &str) -> Option<Color32> {
     })
 }
 
+/// The colour "your own colour" starts with.
+pub const OWN_COLOR: &str = "#8b5cf6";
+
+/// A colour as `#rrggbb` text and a button that opens the colour picker.
+/// True when it changed.
+pub fn color_field(ui: &mut Ui, tokens: &Tokens, hex: &mut String) -> bool {
+    let mut rgb = hex_color(hex).map_or([255, 255, 255], |c| [c.r(), c.g(), c.b()]);
+    ui.label(RichText::new(hex.as_str()).font(font::label_small()).color(tokens.text_dim));
+    let changed = ui.color_edit_button_srgb(&mut rgb).on_hover_text("Pick a colour").changed();
+    if changed {
+        *hex = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+    }
+    changed
+}
+
 /// A labelled text input with a hint.
 pub fn text_input(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
     ui.add(

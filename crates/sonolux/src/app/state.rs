@@ -970,9 +970,7 @@ impl AppState {
                 let software = self.graphics.as_ref().is_some_and(|g| g.software);
                 Response::Usage(Box::new(self.usage.report(software)))
             }
-            Request::ListPresets => {
-                Response::Presets(self.library.iter().map(|p| PresetInfo::from_preset(p)).collect())
-            }
+            Request::ListPresets => Response::Presets(PresetInfo::list(&self.library)),
             Request::ListPalettes => Response::Palettes(self.palettes()),
             Request::ListInstances => Response::Instances(self.instance_statuses()),
             Request::ListOutputs => match host.outputs() {

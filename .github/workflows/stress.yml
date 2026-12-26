@@ -21,8 +21,10 @@ jobs:
           RUSTC_BOOTSTRAP=1 cargo test -p sonolux-core --lib -- -Z unstable-options --report-time --test-threads=1 | grep -E "[1-9][0-9.]*s>|result"
           cargo test -p sonolux-core -p sonolux-gui -p sonolux --lib --bins --tests --no-run
           bad=0
-          for i in $(seq 1 40); do
+          for i in $(seq 1 200); do
             cargo test -q -p sonolux-core --lib ipc::tests::e > out.txt 2>&1 || { bad=$((bad+1)); tail -20 out.txt; }
+          done
+          for i in $(seq 1 30); do
             cargo test -q -p sonolux-gui --bins worker:: > out.txt 2>&1 || { bad=$((bad+1)); tail -20 out.txt; }
             cargo test -q -p sonolux --bins ipc_server:: > out.txt 2>&1 || { bad=$((bad+1)); tail -20 out.txt; }
           done

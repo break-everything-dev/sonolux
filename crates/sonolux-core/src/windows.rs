@@ -8,7 +8,10 @@ use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
 
-use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, FILETIME, HANDLE, SYSTEMTIME};
+use windows_sys::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_OPERATION_ABORTED, ERROR_SUCCESS, FILETIME, HANDLE, SYSTEMTIME,
+};
+use windows_sys::Win32::Networking::WinSock::{WSAECONNABORTED, WSAECONNRESET, WSAESHUTDOWN};
 use windows_sys::Win32::System::Registry::{
     RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY,
     RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
@@ -42,6 +45,14 @@ pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
 pub fn cancel_io(socket: &impl std::os::windows::io::AsRawSocket) {
     // SAFETY: a live socket (borrowed); no request in particular means all.
     unsafe { CancelIoEx(socket.as_raw_socket() as HANDLE, std::ptr::null()) };
+}
+
+/// Whether reading a socket failed because the connection ended, on this side
+/// ([`cancel_io`], a shutdown) or the other: what Linux reports as the end of
+/// the stream.
+pub fn hung_up(error: &std::io::Error) -> bool {
+    let codes = [ERROR_OPERATION_ABORTED as i32, WSAECONNABORTED, WSAECONNRESET, WSAESHUTDOWN];
+    error.raw_os_error().is_some_and(|code| codes.contains(&code))
 }
 
 /// Text up to the first zero.

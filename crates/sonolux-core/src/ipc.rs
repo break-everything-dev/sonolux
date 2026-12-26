@@ -729,6 +729,8 @@ impl<R: BufRead> LineReader<R> {
             let available = match self.inner.fill_buf() {
                 Ok(b) => b,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                #[cfg(windows)]
+                Err(e) if crate::windows::hung_up(&e) => &[],
                 Err(e) => return Err(e.into()),
             };
             if available.is_empty() {

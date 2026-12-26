@@ -14,6 +14,7 @@ use std::io::{BufRead, BufReader, Write};
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -729,6 +730,8 @@ impl<R: BufRead> LineReader<R> {
             let available = match self.inner.fill_buf() {
                 Ok(b) => b,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                #[cfg(windows)]
+                Err(e) if crate::windows::hung_up(&e) => &[],
                 Err(e) => return Err(e.into()),
             };
             if available.is_empty() {
@@ -887,7 +890,8 @@ impl Client {
     }
 
     fn read_server_message(&mut self, timeout: Option<Duration>) -> Result<ServerMessage, IpcError> {
-        self.writer.set_read_timeout(timeout.filter(|t| !t.is_zero()))?;
+        // On the handle that reads: on Windows a clone keeps its own timeout.
+        self.reader.inner.get_ref().set_read_timeout(timeout.filter(|t| !t.is_zero()))?;
         self.reader.read_message()?.ok_or(IpcError::Closed)
     }
 
@@ -960,7 +964,7 @@ impl Client {
     pub fn subscribe(mut self, levels: bool) -> Result<EventStream, IpcError> {
         self.request(Request::Subscribe { levels })?;
         self.subscribed = true;
-        let shutdown = ShutdownHandle(self.writer.clone());
+        let shutdown = ShutdownHandle { stream: self.writer.clone(), closed: Arc::default() };
         Ok(EventStream { client: self, shutdown })
     }
 }
@@ -977,7 +981,11 @@ impl EventStream {
     /// The next event. `timeout: None` waits forever; a timeout gives
     /// [`IpcError::Timeout`], the end of the connection [`IpcError::Closed`].
     pub fn next(&mut self, timeout: Option<Duration>) -> Result<Event, IpcError> {
-        self.client.next_event(timeout)
+        match self.client.next_event(timeout) {
+            // Whatever the system calls a read that was ended on purpose.
+            Err(_) if self.shutdown.closed.load(Ordering::SeqCst) => Err(IpcError::Closed),
+            result => result,
+        }
     }
 
     /// A handle that ends a blocking [`EventStream::next`] from another thread.
@@ -989,14 +997,18 @@ impl EventStream {
 /// Closes an [`EventStream`]'s connection from any thread; the stream's
 /// pending and future `next` calls then return [`IpcError::Closed`].
 #[derive(Debug, Clone)]
-pub struct ShutdownHandle(Arc<UnixStream>);
+pub struct ShutdownHandle {
+    stream: Arc<UnixStream>,
+    closed: Arc<AtomicBool>,
+}
 
 impl ShutdownHandle {
     /// Close the connection (idempotent).
     pub fn shutdown(&self) {
-        let _ = self.0.shutdown(std::net::Shutdown::Both);
+        self.closed.store(true, Ordering::SeqCst);
+        let _ = self.stream.shutdown(std::net::Shutdown::Both);
         #[cfg(windows)]
-        crate::windows::cancel_io(&*self.0);
+        crate::windows::cancel_io(&*self.stream);
     }
 }
 
@@ -1214,7 +1226,9 @@ mod tests {
         let mut events = Client::connect(&path).unwrap().subscribe(true).unwrap();
         assert_eq!(events.next(None).unwrap(), Event::ConfigReloaded);
         assert_eq!(events.next(Some(Duration::from_secs(5))).unwrap(), Event::ShuttingDown);
+        let asked = std::time::Instant::now();
         assert!(matches!(events.next(Some(Duration::from_millis(50))), Err(IpcError::Timeout)));
+        assert!(asked.elapsed() < Duration::from_secs(5), "the timeout asked for counts");
         let handle = events.shutdown_handle();
         let stopper = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(100));

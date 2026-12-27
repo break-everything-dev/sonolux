@@ -12,7 +12,7 @@ It turns whatever you are listening to into light: a **transparent layer on your
 
 Sonolux is inspired by [GLava](https://github.com/jarcode-foss/glava), the beloved desktop visualizer, and written from the ground up under the MIT licence.
 
-> **Status: early preview (0.1).** It builds, it dances, and it has been tested a lot, but only in a lab with no real GPU. See [Honest limitations](#honest-limitations) before you bet your movie night on it.
+> **Status: early preview (0.1).** It builds, it dances, and it has been tested a lot, but mostly in a lab with no real GPU. See [Honest limitations](#honest-limitations) before you bet your movie night on it.
 
 ## Highlights
 
@@ -88,13 +88,13 @@ To build the manual yourself: `python3 -m venv .venv && .venv/bin/pip install -r
 
 ## Honest limitations
 
-We would rather you hear it from us. Everything so far was tested in a **headless container with no GPU** (Mesa's software renderer), with simulated mouse and keyboard input.
+We would rather you hear it from us. Nearly everything was tested in a **headless container with no GPU** (Mesa's software renderer), with simulated mouse and keyboard input.
 
-- **No real GPU has run Sonolux yet.** We have no frame-time, power or memory numbers from real graphics hardware. Software rendering works but is slow.
+- **Real GPUs have had only short tries**, on KDE Plasma and on Windows. We have no frame-time, power or memory numbers from real graphics hardware. Software rendering works but is slow.
 - **Verified** (with injected clicks and keys): the transparent, click-through desktop layer, both "on top" and "on the desktop", on X11 with Openbox, Xfwm4, Mutter, KWin and i3, on sway, on KDE's KWin Wayland (run nested in a virtual X display so real pointer clicks could be sent), and on GNOME's Mutter through XWayland ("on top" and "on the desktop" were checked on sway, KWin Wayland, GNOME (Mutter) and Openbox, and switching while running on sway and GNOME); window and full-screen modes with keys and double-click; PipeWire, PulseAudio and MPD FIFO capture.
 - **Partly verified:** KWin on X11 (transparency could not be observed).
-- **Not verified:** real KDE Plasma and GNOME Shell sessions (including GNOME's desktop-icons extension), Hyprland, Cinnamon, MATE, HiDPI (drawing at the logical size with software rendering was checked on sway at scale 2) and fractional scaling (not implemented yet), multi-monitor on X11, real input devices and sound cards.
-- **Windows is a preview**, tested on a cloud machine without a graphics card or speakers. No real PC has run it yet.
+- **Not verified:** real KDE Plasma (tried, not tested step by step) and GNOME Shell sessions (including GNOME's desktop-icons extension), Hyprland, Cinnamon, MATE, HiDPI (drawing at the logical size with software rendering was checked on sway at scale 2) and fractional scaling (not implemented yet), multi-monitor on X11, real input devices and sound cards.
+- **Windows is a preview**, tested on a cloud machine without a graphics card or speakers. On a real PC it has had one short try, without obvious problems.
 - **GNOME has no layer-shell**, so desktop mode there runs through XWayland.
 - On X11 you need a **compositing manager** for transparency (KWin, Mutter, Xfwm4 and picom all do it).
 - The Arch and openSUSE package names on the installation page were translated from the Debian ones and not tried on those systems. The Debian/Ubuntu and Fedora lists are built in CI.

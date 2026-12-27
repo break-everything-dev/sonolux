@@ -42,7 +42,8 @@ Checked on every change on GitHub's Windows machine, which has no graphics card,
 | Full screen, a window, the control panel | ✓ opened and looked at |
 | The background visualizer, its commands, start at sign-in | ✓ (the entry was run by hand, not by signing in) |
 | Hearing what Windows plays | ✓ tried on the same machine with a virtual sound card: it followed a song and fell silent after it. This one is not repeated on every change |
-| Real PCs: graphics cards, speakers and headphones, Windows 10, several monitors, scaling (150% and the like), battery | ✗ not checked yet |
+| A real PC with a graphics card | One short, simple try, without obvious problems |
+| Changing speakers and headphones, Windows 10, several monitors, scaling (150% and the like), battery | ✗ not checked yet |
 
 ## The KDE Plasma wallpaper
 

@@ -18,6 +18,9 @@ pub const START_TIMEOUT: Duration = Duration::from_secs(12);
 /// Label of the usage request: its failures show on the Usage page, not as
 /// toasts (it repeats every few seconds while the page is open).
 pub const USAGE_LABEL: &str = "load the usage history";
+/// Label of the request that tells the visualizer about saved changes. They
+/// are on screen and in the file already, so failing does no harm.
+pub const SYNC_LABEL: &str = "take over the saved changes";
 
 /// Connection to the daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +166,7 @@ impl AppState {
                     self.usage_problem = Some(message);
                 }
             }
+            WorkerMsg::Failed { label, .. } if label == SYNC_LABEL => {}
             WorkerMsg::Failed { label, message } => {
                 self.toast(format!("Couldn't {label}. {message}"), ToastKind::Error, now);
             }

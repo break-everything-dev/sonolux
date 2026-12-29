@@ -1,18 +1,21 @@
 //! Tune: the current preset's colours and parameters, applied live.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, pos2, vec2, Align, Color32, Layout, Rect, RichText, Sense, Ui};
-use sonolux_core::ipc::Request;
+use sonolux_core::ipc::{InstanceStatus, Request};
 use sonolux_core::preset::{ParamKind, ParamSpec, ParamValue};
 
+use super::tune_save::{Leave, Looks};
 use super::Throttle;
 use crate::app::{not_running, page_header, Page, SonoluxApp};
 use crate::paint::{self, Icon};
-use crate::state::ToastKind;
 use crate::theme::{fade, font, radius, space, Tokens};
 use crate::widgets::{self, Kind};
+
+/// How long the status may lag behind a palette that was just picked.
+const PALETTE_LAG: Duration = Duration::from_secs(2);
 
 /// State of the Tune page.
 #[derive(Debug, Default)]
@@ -22,6 +25,15 @@ pub struct TuneUi {
     pub overrides: HashMap<String, ParamValue>,
     /// Which (instance, preset) the overrides belong to.
     pub owner: Option<(String, String)>,
+    /// The palette just picked, until the status has it.
+    palette: Option<(String, Instant)>,
+    /// Something was changed on this page and not saved since.
+    pub touched: bool,
+    /// Someone goes while changes are not saved: where to, and the changes.
+    /// (A copy: the playlist may move on while the question is open.)
+    pub leaving: Option<(Leave, Looks)>,
+    /// The question is answered: let the window close.
+    pub closing: bool,
     /// Opacity while being dragged on the Now page.
     pub opacity_edit: Option<f32>,
     /// The palette colour being picked.
@@ -79,6 +91,10 @@ impl SonoluxApp {
         };
         let owner = (inst.name.clone(), inst.preset.clone());
         if self.tune.owner.as_ref() != Some(&owner) {
+            if self.tune.owner.as_ref().is_none_or(|(instance, _)| *instance != owner.0) {
+                self.tune.palette = None;
+                self.tune.touched = false;
+            }
             self.tune.overrides.clear();
             self.tune.own_color = None;
             self.tune.own_color_sent = true;
@@ -86,20 +102,25 @@ impl SonoluxApp {
         }
         let preset = self.state.preset(&inst.preset).cloned();
         let title = preset.as_ref().map_or(inst.preset.clone(), |p| p.name.clone());
-        let subtitle = format!("Changes show on {} right away.", inst.name);
+        let subtitle = format!("Changes show on {} right away. Save keeps them.", inst.name);
         page_header(ui, tokens, &title, &subtitle, |ui| self.instance_picker(ui, tokens, false));
+        self.save_bar(ui, tokens);
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             widgets::card(tokens).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new("Colours").font(font::title()).color(tokens.text));
-                ui.label(
-                    RichText::new("Pick a palette for this instance.")
-                        .font(font::caption())
-                        .color(tokens.text_dim),
-                );
+                let unlisted = self.config.as_ref().is_ok_and(|e| e.instance(&inst.name).is_none());
+                let text = if !unlisted {
+                    "Pick a palette for this instance."
+                } else {
+                    "Pick a palette for this instance. It isn't in your config file, so the palette lasts \
+                     until it stops."
+                };
+                ui.label(RichText::new(text).font(font::caption()).color(tokens.text_dim));
                 ui.add_space(space::M);
-                self.palette_grid(ui, tokens, &inst.name, &inst.palette, &inst.preset);
+                let palette = self.tune_palette(&inst);
+                self.palette_grid(ui, tokens, &inst.name, &palette, &inst.preset);
             });
             ui.add_space(space::L);
             widgets::card(tokens).show(ui, |ui| {
@@ -133,42 +154,27 @@ impl SonoluxApp {
                         .unwrap_or_else(|| spec.default.clone());
                     self.param_row(ui, tokens, &inst.name, spec, value);
                 }
-                ui.add_space(space::S);
-                ui.horizontal(|ui| {
-                    let save =
-                        widgets::button(ui, tokens, Kind::Secondary, Some(Icon::Check), "Save as default")
-                            .on_hover_text(format!("Use these values whenever {title} plays"));
-                    if save.clicked() {
-                        let values: Vec<(String, ParamValue)> = params
-                            .iter()
-                            .map(|s| {
-                                let v =
-                                    self.tune.overrides.get(&s.id).or_else(|| current.get(&s.id)).cloned();
-                                (s.id.clone(), v.unwrap_or_else(|| s.default.clone()))
-                            })
-                            .filter(|(id, v)| params.iter().any(|s| &s.id == id && &s.default != v))
-                            .collect();
-                        if let Ok(editor) = &mut self.config {
-                            editor.clear_preset_overrides(&inst.preset);
-                            if !values.is_empty() {
-                                editor.set_preset_overrides(&inst.preset, values);
-                            }
-                        }
-                        self.save_config(false);
-                        self.toast(format!("Saved as the default for {title}."), ToastKind::Info);
-                    }
-                    if widgets::button(ui, tokens, Kind::Quiet, Some(Icon::Reset), "Reset all").clicked() {
-                        for spec in &params {
-                            self.set_param(&inst.name, &spec.id, spec.default.clone(), true);
-                        }
-                    }
-                });
             });
             ui.add_space(space::XL);
         });
     }
 
-    fn set_param(&mut self, instance: &str, name: &str, value: ParamValue, force: bool) {
+    /// The palette on screen: the one just picked, else what the status says.
+    pub(super) fn tune_palette(&self, inst: &InstanceStatus) -> String {
+        let picked = self.tune.palette.as_ref().filter(|(_, at)| at.elapsed() < PALETTE_LAG);
+        picked.map_or_else(|| inst.palette.clone(), |(p, _)| p.clone())
+    }
+
+    pub(super) fn pick_palette(&mut self, instance: &str, palette: String) {
+        self.tune.palette = Some((palette.clone(), Instant::now()));
+        self.send(
+            Request::SetPalette { instance: Some(instance.to_owned()), palette },
+            "change the palette",
+            None,
+        );
+    }
+
+    pub(super) fn set_param(&mut self, instance: &str, name: &str, value: ParamValue, force: bool) {
         self.tune.overrides.insert(name.to_owned(), value.clone());
         if force || self.tune.throttle.ready(name, Instant::now()) {
             self.send(
@@ -216,6 +222,7 @@ impl SonoluxApp {
                                 ParamValue::Float(v)
                             };
                             let dragging = response.dragged();
+                            self.tune.touched = true;
                             self.set_param(instance, &spec.id, new, !dragging);
                         } else if response.drag_stopped() {
                             if let Some(v) = self.tune.overrides.get(&spec.id).cloned() {
@@ -227,6 +234,7 @@ impl SonoluxApp {
                 ParamKind::Bool => {
                     let mut on = matches!(value, ParamValue::Bool(true));
                     if widgets::toggle(ui, tokens, &mut on).changed() {
+                        self.tune.touched = true;
                         self.set_param(instance, &spec.id, ParamValue::Bool(on), true);
                     }
                 }
@@ -236,12 +244,14 @@ impl SonoluxApp {
                         _ => "#ffffff".to_owned(),
                     };
                     if widgets::color_field(ui, tokens, &mut hex) {
+                        self.tune.touched = true;
                         self.set_param(instance, &spec.id, ParamValue::Text(hex), false);
                     }
                 }
             }
         });
         if reset {
+            self.tune.touched = true;
             self.set_param(instance, &spec.id, spec.default.clone(), true);
         }
     }
@@ -343,11 +353,8 @@ impl SonoluxApp {
             }
         }
         if let Some(palette) = chosen {
-            self.send(
-                Request::SetPalette { instance: Some(instance.to_owned()), palette },
-                "change the palette",
-                None,
-            );
+            self.tune.touched = true;
+            self.pick_palette(instance, palette);
         }
     }
 }

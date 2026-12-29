@@ -311,7 +311,6 @@ impl SonoluxApp {
         self.config_dirty_at = Some(Instant::now());
     }
 
-    /// Save settings now and ask the daemon to apply them.
     /// Keep the visualization the target shows (`kept_now`: it is kept
     /// already, so let the playlist change it again). The config file
     /// follows on the next status (see [`Self::save_kept_presets`]).
@@ -352,9 +351,12 @@ impl SonoluxApp {
         }
     }
 
-    pub(crate) fn save_config(&mut self, reload_daemon: bool) {
+    /// Save settings now, and with `reload_daemon` ask the visualizer to
+    /// apply them. Returns whether they are in the file; if not, a toast
+    /// says why.
+    pub(crate) fn save_config(&mut self, reload_daemon: bool) -> bool {
         self.config_dirty_at = None;
-        let Ok(editor) = &mut self.config else { return };
+        let Ok(editor) = &mut self.config else { return false };
         match editor.save() {
             Ok(true) => {
                 self.config_saved_at = Some(Instant::now());
@@ -363,8 +365,12 @@ impl SonoluxApp {
                 }
             }
             Ok(false) => {}
-            Err(e) => self.toast(format!("Couldn't save settings. {e}"), ToastKind::Error),
+            Err(e) => {
+                self.toast(format!("Couldn't save settings. {e}"), ToastKind::Error);
+                return false;
+            }
         }
+        true
     }
 
     fn drain_messages(&mut self, ctx: &egui::Context) {
@@ -446,6 +452,9 @@ impl SonoluxApp {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        if self.tune.leaving.is_some() {
+            return; // Keys belong to the question.
+        }
         let typing = ctx.wants_keyboard_input();
         let nothing_focused = ctx.memory(|m| m.focused().is_none());
         let (ctrl_page, find, keys) = ctx.input_mut(|i| {
@@ -646,9 +655,11 @@ impl SonoluxApp {
             .unwrap_or(TOAST_TTL);
         ctx.request_repaint_after(soonest.min(Duration::from_millis(400)).max(Duration::from_millis(16)));
         let mut dismiss = None;
+        // Above the Tune page's Save bar, not over it.
+        let bottom = if self.page == Page::Tune { 68.0 } else { space::XL };
         Area::new(Id::new("toasts"))
             .order(Order::Foreground)
-            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -space::XL))
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -bottom))
             .interactable(true)
             .show(ctx, |ui| {
                 ui.set_max_width(520.0);
@@ -784,6 +795,8 @@ impl eframe::App for SonoluxApp {
         self.drain_messages(ctx);
         self.thumbs.poll(ctx);
         self.apply_theme(ctx);
+        self.guard_close(ctx);
+        let before = (self.page, self.state.selected.clone());
         self.shortcuts(ctx);
         self.update_live(ctx);
         let tokens = theme::tokens(ctx);
@@ -801,6 +814,7 @@ impl eframe::App for SonoluxApp {
                 bottom: 12,
             }))
             .show(ctx, |ui| self.rail(ui, tokens, compact));
+        self.guard_tune(&before);
 
         let margin = if compact { 20 } else { 28 };
         egui::CentralPanel::default()
@@ -819,6 +833,8 @@ impl eframe::App for SonoluxApp {
                 Page::Settings => self.page_settings(ui, tokens),
             });
 
+        self.guard_tune(&before);
+        self.leave_dialog(ctx, tokens);
         self.toasts(ctx, tokens);
     }
 

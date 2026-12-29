@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, Value};
 
 use crate::config::{Config, InstanceConfig};
-use crate::preset::ParamValue;
+use crate::preset::{ParamSpec, ParamValue};
 
 /// A step in a key path.
 #[derive(Debug, Clone, PartialEq)]
@@ -213,6 +213,58 @@ impl ConfigEditor {
     /// Remove an instance from the config (see [`Config::remove_instance`]).
     pub fn remove_instance(&mut self, name: &str) {
         self.edited.remove_instance(name);
+    }
+
+    /// The palette saved for an instance: its own, else `render.palette`.
+    /// `None` if no instance has that name.
+    pub fn saved_palette(&self, name: &str) -> Option<String> {
+        self.instance(name).map(|i| i.palette_or(&self.edited.render).to_owned())
+    }
+
+    /// Save an instance's palette. The one from `render.palette` is not
+    /// written down: the instance goes on following that setting. The
+    /// implicit default instance is written out first if need be. Returns
+    /// `false` if no instance has that name.
+    pub fn set_palette(&mut self, name: &str, palette: &str) -> bool {
+        let Some(current) = self.instance(name) else { return false };
+        let palette = (palette != self.edited.render.palette).then(|| palette.to_owned());
+        if current.palette != palette {
+            self.edited.make_instances_explicit();
+            for instance in self.edited.instances.iter_mut().filter(|i| i.name == name) {
+                instance.palette.clone_from(&palette);
+            }
+        }
+        true
+    }
+
+    /// The saved value of each of a preset's parameters: what the file says,
+    /// else the preset's default.
+    pub fn saved_params(&self, preset: &str, specs: &[ParamSpec]) -> Vec<(String, ParamValue)> {
+        let saved = self.edited.presets.get(preset);
+        specs
+            .iter()
+            .map(|spec| {
+                let own = saved.and_then(|t| t.get(&spec.id)).and_then(|v| spec.coerce(v).ok());
+                (spec.id.clone(), own.unwrap_or_else(|| spec.default_value()))
+            })
+            .collect()
+    }
+
+    /// Save the values of a preset's parameters. Those that are the preset's
+    /// defaults are not written down.
+    pub fn save_params(&mut self, preset: &str, specs: &[ParamSpec], values: &[(String, ParamValue)]) {
+        self.clear_preset_overrides(preset);
+        let changed: Vec<_> = values
+            .iter()
+            .filter(|(id, v)| {
+                let spec = specs.iter().find(|s| &s.id == id);
+                spec.is_some_and(|s| s.coerce(v).is_ok_and(|v| v != s.default_value()))
+            })
+            .cloned()
+            .collect();
+        if !changed.is_empty() {
+            self.set_preset_overrides(preset, changed);
+        }
     }
 
     /// Remember parameter values for a preset (`[presets.<id>]`).
@@ -489,6 +541,7 @@ fn to_item(v: &toml::Value) -> Item {
 mod tests {
     use super::*;
     use crate::config::{Anchor, AudioBackendKind, Dimension};
+    use crate::preset::ParamKind;
 
     const USER_FILE: &str = r#"# My Sonolux setup
 future_option = "keep me"   # unknown to this version
@@ -649,6 +702,53 @@ speed = 1.5
         assert!(!text.contains("x11_window_type"), "defaults are not spelled out: {text}");
         assert!(text.contains("anchor = \"top\""), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_look_is_saved_with_only_what_differs() {
+        let path = std::env::temp_dir().join(format!("sonolux-look-{}.toml", std::process::id()));
+        std::fs::write(&path, "# mine\n[render]\npalette = \"aurora\"\n").unwrap();
+        let spec = |id: &str, default| ParamSpec {
+            id: id.into(),
+            label: id.into(),
+            kind: if matches!(default, ParamValue::Bool(_)) { ParamKind::Bool } else { ParamKind::Int },
+            default,
+            min: None,
+            max: Some(256.0),
+            step: None,
+            description: None,
+        };
+        let specs = [spec("bars", ParamValue::Int(64)), spec("mirror", ParamValue::Bool(false))];
+        let value = |bars, mirror| {
+            vec![("bars".into(), ParamValue::Int(bars)), ("mirror".into(), ParamValue::Bool(mirror))]
+        };
+        let mut editor = ConfigEditor::load(&path).unwrap();
+        assert_eq!(editor.saved_params("bars", &specs), value(64, false), "nothing saved: the defaults");
+        assert_eq!(editor.saved_palette("desktop").as_deref(), Some("aurora"), "the one for all");
+
+        editor.save_params("bars", &specs, &value(128, false));
+        assert!(editor.set_palette("desktop", "ocean"));
+        assert!(!editor.set_palette("nobody", "ocean"));
+        editor.save().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("# mine") && text.contains("bars = 128"), "{text}");
+        assert!(text.contains("palette = \"ocean\"") && !text.contains("mirror"), "{text}");
+        let mut editor = ConfigEditor::load(&path).unwrap();
+        assert_eq!(editor.saved_params("bars", &specs), value(128, false));
+        assert_eq!(editor.saved_palette("desktop").as_deref(), Some("ocean"));
+
+        // Back to how it comes: nothing is left behind.
+        editor.save_params("bars", &specs, &value(64, false));
+        assert!(editor.set_palette("desktop", "aurora"));
+        editor.save().unwrap();
+        let cfg = Config::load(&path).unwrap();
+        assert!(cfg.presets.get("bars").is_none_or(|t| t.is_empty()));
+        assert_eq!(cfg.effective_instances()[0].palette, None, "follows the one for all again");
+        // A value out of range in the file counts as what it is clamped to.
+        std::fs::write(&path, "[presets.bars]\nbars = 999\nmirror = 7\n").unwrap();
+        let editor = ConfigEditor::load(&path).unwrap();
+        assert_eq!(editor.saved_params("bars", &specs), value(256, true));
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

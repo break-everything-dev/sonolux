@@ -25,7 +25,7 @@ pub enum ConfigError {
         source: std::io::Error,
     },
     /// The file is not valid TOML or does not match the schema.
-    #[error("invalid config file {path}: {source}")]
+    #[error("invalid config file{}: {source}", named(.path))]
     Parse {
         /// File involved.
         path: PathBuf,
@@ -39,6 +39,15 @@ pub enum ConfigError {
     /// A value is out of range or inconsistent.
     #[error("invalid config value: {0}")]
     Invalid(String),
+}
+
+/// ` PATH`, or nothing for text that is not from a file.
+fn named(path: &Path) -> String {
+    if path.as_os_str().is_empty() {
+        String::new()
+    } else {
+        format!(" {}", path.display())
+    }
 }
 
 /// Complete Sonolux configuration.
@@ -974,6 +983,9 @@ pub struct InstanceConfig {
     pub output: OutputSelector,
     /// Fixed preset; `None` follows the playlist.
     pub preset: Option<String>,
+    /// Its own palette selector, as [`RenderConfig::palette`]; `None`
+    /// follows that one.
+    pub palette: Option<String>,
     /// Desktop mode: stacking layer.
     pub layer: Layer,
     /// Desktop mode: placement on the output.
@@ -1006,6 +1018,12 @@ pub struct InstanceConfig {
 }
 
 impl InstanceConfig {
+    /// The palette it shows when nobody chose another: its own, else
+    /// `render`'s.
+    pub fn palette_or<'a>(&'a self, render: &'a RenderConfig) -> &'a str {
+        self.palette.as_deref().unwrap_or(&render.palette)
+    }
+
     /// Every problem with this instance's values (name, sizes, opacity,
     /// margins, output). Used for config files and for instances started
     /// over IPC alike.
@@ -1037,6 +1055,9 @@ impl InstanceConfig {
         if self.preset.as_deref().is_some_and(|id| id.trim().is_empty()) {
             p.push("preset must not be empty (leave it out to follow the playlist)".into());
         }
+        if let Some(Err(e)) = self.palette.as_deref().map(str::parse::<crate::palette::PaletteChoice>) {
+            p.push(format!("palette: {e}"));
+        }
         if self
             .background_image
             .as_deref()
@@ -1055,6 +1076,7 @@ impl Default for InstanceConfig {
             mode: Mode::Desktop,
             output: "all".into(),
             preset: None,
+            palette: None,
             layer: Layer::Top,
             anchor: Anchor::Bottom,
             width: Dimension::Full,

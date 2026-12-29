@@ -197,6 +197,13 @@ pub fn reference_warnings(cfg: &Config, library: &PresetLibrary) -> Vec<String> 
             w.push(format!("render.palette: {e}"));
         }
     }
+    for inst in &cfg.instances {
+        if let Some(Ok(choice)) = inst.palette.as_deref().map(str::parse::<PaletteChoice>) {
+            if let Err(e) = choice.check(library) {
+                w.push(format!("instance {:?}: palette: {e}", inst.name));
+            }
+        }
+    }
     w
 }
 

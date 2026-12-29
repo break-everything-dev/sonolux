@@ -142,6 +142,9 @@ mode = "desktop"
 output = "all"
 # Pin one visualization. Leave it out to follow the playlist.
 # preset = "aurora"
+# A palette for this instance alone, with the same values as render.palette.
+# Leave it out to follow that one.
+# palette = "ocean"
 # Desktop mode, where it sits:
 #   "top"      on top of your windows (clicks go through it); steps aside for
 #              full-screen apps. The default.

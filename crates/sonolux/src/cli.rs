@@ -166,7 +166,9 @@ pub enum Command {
     #[command(after_help = concat!(
         "Examples:\n  sonolux param --list\n  sonolux param speed 1.5\n  sonolux param mirror true\n  \
          sonolux param tint '#ff8800'\n  sonolux param speed 1.5 --save   # and use it whenever this one plays\n  \
-         sonolux param --reset            # all of them back to the defaults\n\n`sonolux param --list` shows the current preset's parameters.\n\n",
+         sonolux param --discard          # all of them back to what is saved\n  \
+         sonolux param --reset            # all of them back to how the visualization comes\n\n\
+         Changes that are not saved last until Sonolux restarts.\n\n`sonolux param --list` shows the current preset's parameters.\n\n",
         targeting!()
     ))]
     Param {
@@ -177,27 +179,45 @@ pub enum Command {
         value: Option<ParamValue>,
         /// List the parameters of each instance's current visualization, with
         /// their ranges and current values.
-        #[arg(long, conflicts_with_all = ["name", "value", "save", "reset"])]
+        #[arg(long, conflicts_with_all = ["name", "value", "save", "reset", "discard"])]
         list: bool,
         /// Put the parameter, or without a name all of them, back to the
-        /// visualization's default.
+        /// default the visualization comes with. With --save, forget the
+        /// saved values too.
         #[arg(long, conflicts_with = "value")]
         reset: bool,
-        /// Save the values shown now as the visualization's defaults, in the
-        /// config file.
+        /// Discard changes: put the parameter, or without a name all of
+        /// them, back to the saved value.
+        #[arg(long, conflicts_with_all = ["value", "reset", "save"])]
+        discard: bool,
+        /// Save the values shown now in the config file, for whenever this
+        /// visualization plays.
         #[arg(long)]
         save: bool,
         #[command(flatten)]
         target: Target,
     },
-    /// Change the colour palette.
-    #[command(after_help = "Values:\n  preset   the visualization's own palette\n  \
+    /// Change the colour palette. Without a value, show each instance's.
+    #[command(
+        after_help = "A palette that is not saved lasts until Sonolux restarts.\n\nValues:\n  preset   the visualization's own palette\n  \
                             auto     slowly cycle through palettes\n  accent   follow the desktop accent colour\n  \
                             #rrggbb  a palette made from one colour, e.g. '#ff8800'\n  \
-                            <id>     a palette from `sonolux list palettes`")]
+                            <id>     a palette from `sonolux list palettes`"
+    )]
     Palette {
         /// `preset`, `auto`, `accent`, a colour like `#ff8800`, or a palette id.
-        palette: String,
+        palette: Option<String>,
+        /// Back to the palette for all visualizers (`render.palette`, in the
+        /// control panel's settings). With --save, forget the saved one too.
+        #[arg(long, conflicts_with = "palette")]
+        reset: bool,
+        /// Discard changes: back to the saved palette.
+        #[arg(long, conflicts_with_all = ["palette", "reset", "save"])]
+        discard: bool,
+        /// Save the palette shown now in the config file, for instances
+        /// defined there.
+        #[arg(long)]
+        save: bool,
         #[command(flatten)]
         target: Target,
     },

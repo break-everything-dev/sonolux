@@ -474,7 +474,7 @@ impl Mock {
                 self.broadcast(Event::InstanceStarted { instance: name });
                 Response::Ok
             }
-            Request::ReloadConfig => {
+            Request::ReloadConfig | Request::SyncConfig => {
                 self.broadcast(Event::ConfigReloaded);
                 Response::Ok
             }

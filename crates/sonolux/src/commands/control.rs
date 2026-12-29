@@ -466,23 +466,48 @@ fn affected(global: &GlobalArgs, instance: Option<&str>) -> Result<(Vec<Instance
     Ok((all, presets))
 }
 
-/// `sonolux param --reset [NAME]`: back to the visualization's own defaults.
-pub fn param_reset(global: &GlobalArgs, name: Option<&str>, instance: Option<&str>) -> Result<()> {
+/// Where `--reset` and `--discard` go back to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Back {
+    /// How the visualization comes.
+    ToDefault,
+    /// What the config file says.
+    ToSaved,
+}
+
+fn open_config(global: &GlobalArgs) -> Result<ConfigEditor> {
+    ConfigEditor::load(&config_path(global)).map_err(|e| anyhow!("{e}"))
+}
+
+/// Write the config file, and let a running daemon know. What was saved is
+/// on screen already, so a daemon that cannot take the news is no problem.
+fn write_config(global: &GlobalArgs, editor: &mut ConfigEditor) -> Result<()> {
+    let path = super::pretty_path(&config_path(global));
+    editor.save().map_err(|e| anyhow!("cannot save {path}: {e}"))?;
+    if let Ok(mut client) = connect(global) {
+        let _ = client.request(Request::SyncConfig);
+    }
+    Ok(())
+}
+
+/// `sonolux param --reset|--discard [NAME]`: back to the visualization's own
+/// values, or to the saved ones.
+pub fn param_back(global: &GlobalArgs, to: Back, name: Option<&str>, instance: Option<&str>) -> Result<()> {
     let (all, presets) = affected(global, instance)?;
+    let editor = open_config(global)?;
     let mut client = connect(global)?;
     for inst in &all {
         let specs = presets.iter().find(|p| p.id == inst.preset).map(|p| p.params.as_slice()).unwrap_or(&[]);
-        let wanted: Vec<_> = specs.iter().filter(|s| name.is_none_or(|n| s.id == n)).collect();
-        if let (Some(n), true) = (name, wanted.is_empty()) {
+        let mut values = match to {
+            Back::ToSaved => editor.saved_params(&inst.preset, specs),
+            Back::ToDefault => specs.iter().map(|s| (s.id.clone(), s.default_value())).collect(),
+        };
+        values.retain(|(id, _)| name.is_none_or(|n| id == n));
+        if let (Some(n), true) = (name, values.is_empty()) {
             return Err(anyhow!("{} has no parameter {n:?} (see `sonolux param --list`)", inst.preset));
         }
-        for spec in wanted {
-            let req = Request::SetParam {
-                instance: Some(inst.name.clone()),
-                name: spec.id.clone(),
-                value: spec.default.clone(),
-            };
-            request(&mut client, req)?;
+        for (name, value) in values {
+            request(&mut client, Request::SetParam { instance: Some(inst.name.clone()), name, value })?;
         }
     }
     let ping = Request::Ping; // the values are read back by the report
@@ -490,36 +515,58 @@ pub fn param_reset(global: &GlobalArgs, name: Option<&str>, instance: Option<&st
 }
 
 /// `sonolux param --save`: use the values shown now whenever this
-/// visualization plays (`[presets.<id>]`), like the control panel's "Save as
-/// default".
+/// visualization plays (`[presets.<id>]`), like Save on the control panel's
+/// Tune page.
 pub fn param_save(global: &GlobalArgs, instance: Option<&str>) -> Result<()> {
     let (all, presets) = affected(global, instance)?;
-    let path = config_path(global);
-    let mut editor = ConfigEditor::load(&path).map_err(|e| anyhow!("{e}"))?;
+    let mut editor = open_config(global)?;
     let mut saved: Vec<&str> = Vec::new();
     for inst in &all {
         if saved.contains(&inst.preset.as_str()) {
             return Err(anyhow!("several instances show {}; use -i NAME to pick one", inst.preset));
         }
         let Some(preset) = presets.iter().find(|p| p.id == inst.preset) else { continue };
-        let changed: Vec<_> = inst
-            .params
-            .iter()
-            .filter(|(id, v)| {
-                let spec = preset.params.iter().find(|s| &s.id == id);
-                spec.is_some_and(|s| s.coerce(v).ok() != s.coerce(&s.default).ok())
-            })
-            .cloned()
-            .collect();
-        editor.clear_preset_overrides(&inst.preset);
-        if !changed.is_empty() {
-            editor.set_preset_overrides(&inst.preset, changed);
-        }
+        editor.save_params(&inst.preset, &preset.params, &inst.params);
         saved.push(&inst.preset);
     }
-    editor.save().map_err(|e| anyhow!("cannot save {}: {e}", super::pretty_path(&path)))?;
+    write_config(global, &mut editor)?;
     if !global.quiet && !global.json {
-        println!("Saved as the defaults for {} in {}.", saved.join(", "), super::pretty_path(&path));
+        println!("Saved for {} in {}.", saved.join(", "), super::pretty_path(&config_path(global)));
+    }
+    Ok(())
+}
+
+/// `sonolux palette --reset|--discard`: back to the palette for all
+/// visualizers, or to the instance's saved one.
+pub fn palette_back(global: &GlobalArgs, to: Back, instance: Option<&str>) -> Result<()> {
+    let (all, _) = affected(global, instance)?;
+    let editor = open_config(global)?;
+    let mut client = connect(global)?;
+    for inst in &all {
+        let saved = editor.saved_palette(&inst.name).filter(|_| to == Back::ToSaved);
+        let palette = saved.unwrap_or_else(|| editor.edited.render.palette.clone());
+        request(&mut client, Request::SetPalette { instance: Some(inst.name.clone()), palette })?;
+    }
+    simple(global, Request::Ping, instance, Report::Palette)
+}
+
+/// `sonolux palette --save`: keep the palette for configured instances.
+pub fn palette_save(global: &GlobalArgs, instance: Option<&str>) -> Result<()> {
+    let (all, _) = affected(global, instance)?;
+    let mut editor = open_config(global)?;
+    let mut names = Vec::new();
+    for inst in &all {
+        if editor.set_palette(&inst.name, &inst.palette) {
+            names.push(printable(&inst.name));
+        }
+    }
+    write_config(global, &mut editor)?;
+    if !global.quiet && !global.json {
+        if names.is_empty() {
+            println!("Not saved: these visualizers are not in the config file.");
+        } else {
+            println!("Saved for {} in {}.", names.join(", "), super::pretty_path(&config_path(global)));
+        }
     }
     Ok(())
 }

@@ -795,9 +795,31 @@ impl AppState {
         tracing::info!("reloaded {} presets", self.library.len());
     }
 
-    /// Re-read the config file and apply it. Returns the keys whose new
-    /// value needs a restart (also logged).
+    /// Re-read the config file and the presets, and apply them. Returns the
+    /// keys whose new value needs a restart (also logged).
     pub fn reload_config(&mut self, host: &mut dyn Host) -> Result<Vec<String>, String> {
+        let restart_needed = self.read_config(host)?;
+        self.reload_presets();
+        self.bus.publish(Event::ConfigReloaded);
+        Ok(restart_needed)
+    }
+
+    /// Re-read the config file only ([`Request::SyncConfig`]): nothing that
+    /// is on screen starts again.
+    fn sync_config(&mut self, host: &mut dyn Host) -> Result<Vec<String>, String> {
+        let restart_needed = self.read_config(host)?;
+        for idx in 0..self.instances.len() {
+            let inst = &mut self.instances[idx].0;
+            match inst.refresh_candidates(&self.config, &self.library) {
+                Some(next) => self.switch(idx, &next, TransitionKind::Cut),
+                None => inst.refresh_params(&self.config, &self.library),
+            }
+        }
+        self.bus.publish(Event::ConfigReloaded);
+        Ok(restart_needed)
+    }
+
+    fn read_config(&mut self, host: &mut dyn Host) -> Result<Vec<String>, String> {
         let mut cfg = Config::load(&self.opts.config_path).map_err(|e| e.to_string())?;
         self.opts.overrides.apply(&mut cfg);
         let old = std::mem::replace(&mut self.config, cfg);
@@ -824,7 +846,7 @@ impl AppState {
         }
         if old.render.palette != self.config.render.palette {
             let palette = self.config.render.palette.clone();
-            for (inst, _) in &mut self.instances {
+            for (inst, _) in self.instances.iter_mut().filter(|(i, _)| i.cfg.palette.is_none()) {
                 inst.set_palette(&palette);
                 let instance = inst.name().to_owned();
                 self.bus.publish(Event::PaletteChanged { instance, palette: palette.clone() });
@@ -833,8 +855,6 @@ impl AppState {
         if self.opts.daemon {
             self.sync_config_instances(host);
         }
-        self.reload_presets();
-        self.bus.publish(Event::ConfigReloaded);
         Ok(restart_needed)
     }
 
@@ -1099,6 +1119,10 @@ impl AppState {
                 }
             }
             Request::ReloadConfig => match self.reload_config(host) {
+                Ok(restart_needed) => Response::Reloaded { restart_needed },
+                Err(e) => error(ErrorKind::InvalidArgument, e),
+            },
+            Request::SyncConfig => match self.sync_config(host) {
                 Ok(restart_needed) => Response::Reloaded { restart_needed },
                 Err(e) => error(ErrorKind::InvalidArgument, e),
             },
@@ -2131,6 +2155,69 @@ pub(crate) mod tests {
         // ...and comes back once the files are fixed and reloaded.
         state.reload_presets();
         assert_eq!(preset_of(&state, "w"), "radial");
+    }
+
+    #[test]
+    fn a_saved_look_is_taken_over_without_starting_the_picture_again() {
+        let path = std::env::temp_dir().join(format!("sonolux-sync-{}.toml", std::process::id()));
+        let instances = "[[instance]]\nname = \"desktop\"\n{}[[instance]]\nname = \"side\"\n";
+        let write = |own: &str, rest: &str| {
+            std::fs::write(&path, format!("{}{rest}", instances.replace("{}", own))).unwrap();
+        };
+        write("", "");
+        let mut state = state_with(Config::load(&path).unwrap(), true);
+        state.opts.config_path = path.clone();
+        let mut host = FakeHost::default();
+        state.start_configured(&mut host);
+        for name in ["desktop", "side"] {
+            let r = Request::SetPreset { instance: Some(name.into()), preset: "bars".into() };
+            state.handle(r, &mut host);
+        }
+        let shows = |state: &AppState, name: &str| {
+            let i = state.instance(name).unwrap();
+            (i.palette().to_owned(), i.param_overrides().get("speed").cloned(), i.serials().preset)
+        };
+        let (_, _, picture) = shows(&state, "side");
+        let (_, _, first) = shows(&state, "desktop");
+
+        // One is changed on screen, then saved.
+        let one = Some("desktop".to_owned());
+        let speed = ParamValue::Float(1.5);
+        let r = Request::SetParam { instance: one.clone(), name: "speed".into(), value: speed.clone() };
+        assert_eq!(state.handle(r, &mut host), Response::Ok);
+        state.handle(Request::SetPalette { instance: one, palette: "fire".into() }, &mut host);
+        write("palette = \"fire\"\n", "[presets.bars]\nspeed = 1.5\n");
+        assert!(matches!(state.handle(Request::SyncConfig, &mut host), Response::Reloaded { .. }));
+        assert_eq!(shows(&state, "desktop"), ("fire".into(), Some(speed.clone()), first));
+        // The other one shows the same visualization: with the same values,
+        // in its own colours.
+        assert_eq!(shows(&state, "side"), ("preset".into(), Some(speed), picture));
+
+        // Changing the palette for all leaves the one with its own alone.
+        write("palette = \"fire\"\n", "[render]\npalette = \"auto\"\n[presets.bars]\nspeed = 1.5\n");
+        state.handle(Request::SyncConfig, &mut host);
+        assert_eq!(shows(&state, "desktop").0, "fire");
+        assert_eq!(shows(&state, "side").0, "auto");
+
+        // Nothing saved any more: back to the visualization's own value, and
+        // to the palette for all.
+        let (_, _, picture) = shows(&state, "side");
+        write("", "[render]\npalette = \"auto\"\n");
+        state.handle(Request::SyncConfig, &mut host);
+        assert_eq!(shows(&state, "side"), ("auto".into(), Some(ParamValue::Float(1.0)), picture));
+        assert_eq!(shows(&state, "desktop").0, "auto");
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_saved_palette_is_there_from_the_start() {
+        let mut cfg = config();
+        let own = InstanceConfig { palette: Some("fire".into()), ..InstanceConfig::default() };
+        cfg.instances = vec![own, InstanceConfig { name: "side".into(), ..InstanceConfig::default() }];
+        let mut state = state_with(cfg, true);
+        state.start_configured(&mut FakeHost::default());
+        assert_eq!(state.instance("desktop").unwrap().palette(), "fire");
+        assert_eq!(state.instance("side").unwrap().palette(), "preset");
     }
 
     #[test]

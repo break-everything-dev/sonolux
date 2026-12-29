@@ -207,6 +207,11 @@ impl ParamSpec {
         format!("p_{}", self.id)
     }
 
+    /// The default, in the form [`Self::coerce`] gives values.
+    pub fn default_value(&self) -> ParamValue {
+        self.coerce(&self.default).unwrap_or_else(|_| self.default.clone())
+    }
+
     /// Convert and clamp `value` to this parameter's kind and range.
     pub fn coerce(&self, value: &ParamValue) -> Result<ParamValue, String> {
         let clamp = |x: f32| {

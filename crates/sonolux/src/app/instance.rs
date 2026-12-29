@@ -227,7 +227,7 @@ impl Instance {
             transition: TransitionKind::Cut,
             params: BTreeMap::new(),
             session_params: HashMap::new(),
-            palette: config.render.palette.clone(),
+            palette: cfg.palette_or(&config.render).to_owned(),
             paused: false,
             occluded: false,
             idle: IdleMachine::new(config.render.silence_timeout),
@@ -454,6 +454,24 @@ impl Instance {
         self.transition = TransitionKind::Cut;
         self.serials.preset += 1;
         self.serials.params += 1;
+    }
+
+    /// Re-read parameter overrides without reloading the preset.
+    pub fn refresh_params(&mut self, config: &Config, library: &PresetLibrary) {
+        let mut params = self.overrides_for(&self.preset.clone(), config, library);
+        // Renderers only hear about values that are set: one that is no
+        // longer in the file goes back to its default by name.
+        if let Some(preset) = library.get(&self.preset) {
+            for spec in &preset.manifest.params {
+                if self.params.contains_key(&spec.id) {
+                    params.entry(spec.id.clone()).or_insert_with(|| spec.default_value());
+                }
+            }
+        }
+        if params != self.params {
+            self.params = params;
+            self.serials.params += 1;
+        }
     }
 
     /// `failed` could not be loaded while the renderers still show `showing`:

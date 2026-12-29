@@ -557,6 +557,35 @@ fn settings_and_instances_from_the_command_line() {
     sb.ok(&["param", "--reset", "--save", "-i", "desktop"]);
     assert_eq!(sb.json(&["config", "get", "presets.alpha"]), serde_json::Value::Null);
 
+    // Discard goes back to what is saved, reset to how it comes.
+    let palette = |sb: &Sandbox| sb.json(&["status"])["instances"][0]["palette"].clone();
+    sb.ok(&["param", "speed", "2.5", "--save", "-i", "desktop"]);
+    sb.ok(&["palette", "ocean", "--save", "-i", "desktop"]);
+    sb.ok(&["param", "speed", "3", "-i", "desktop"]);
+    sb.ok(&["palette", "ember", "-i", "desktop"]);
+    assert!(sb.ok(&["palette", "-i", "desktop"]).contains("ember"));
+    assert_eq!((speed(&sb), palette(&sb)), (3.0.into(), "ember".into()));
+    sb.ok(&["param", "--discard", "-i", "desktop"]);
+    sb.ok(&["palette", "--discard", "-i", "desktop"]);
+    assert_eq!((speed(&sb), palette(&sb)), (2.5.into(), "ocean".into()));
+    refused(&["param", "--discard", "warp", "-i", "desktop"], "no parameter");
+
+    // What is saved is still there after a restart; what is not is gone.
+    sb.ok(&["keep", "-i", "desktop"]);
+    sb.ok(&["param", "speed", "0.5", "-i", "desktop"]);
+    sb.ok(&["quit"]);
+    assert!(wait_exit(&mut daemon).success());
+    let mut daemon = sb.start_daemon();
+    assert_eq!(sb.json(&["status"])["instances"][0]["preset"], "alpha");
+    assert_eq!((speed(&sb), palette(&sb)), (2.5.into(), "ocean".into()));
+
+    sb.ok(&["param", "--reset", "--save", "-i", "desktop"]);
+    sb.ok(&["palette", "--reset", "--save", "-i", "desktop"]);
+    assert_eq!((speed(&sb), palette(&sb)), (1.0.into(), "aurora".into()));
+    assert_eq!(sb.json(&["config", "get", "presets.alpha"]), serde_json::Value::Null);
+    assert!(!file().contains("ocean"), "{}", file());
+    sb.ok(&["start", "side"]);
+
     // Remove both: nothing is left, and nothing comes back.
     sb.ok(&["instance", "remove", "side"]);
     assert_eq!(names(&sb), ["desktop"]);

@@ -9,7 +9,7 @@
 //! [`Request::UpdateInstance`]: sonolux_core::ipc::Request::UpdateInstance
 
 use sonolux_core::config::{InstanceConfig, Mode};
-use sonolux_core::ipc::{ErrorKind, Response};
+use sonolux_core::ipc::{ErrorKind, Event, Response};
 
 use super::{needs_new_surfaces, AppState, Host, HostError, Origin, TransitionKind};
 use crate::app::ipc_server::error;
@@ -34,8 +34,8 @@ impl AppState {
         opened.map(|_| ())
     }
 
-    /// Take over `new`'s other settings: opacity, background and a changed
-    /// kept preset. `old` is the configuration before the change.
+    /// Take over `new`'s other settings: opacity, background, a changed
+    /// palette and a changed kept preset. `old` is the configuration before the change.
     pub(super) fn apply_settings(&mut self, idx: usize, old: &InstanceConfig, new: &InstanceConfig) {
         if old.opacity != new.opacity {
             self.set_opacity(idx, new.opacity);
@@ -45,6 +45,12 @@ impl AppState {
             inst.background_error = None;
         }
         inst.cfg = new.clone();
+        let palette = new.palette_or(&self.config.render).to_owned();
+        if old.palette != new.palette && inst.palette() != palette {
+            inst.set_palette(&palette);
+            let instance = inst.name().to_owned();
+            self.bus.publish(Event::PaletteChanged { instance, palette });
+        }
         if old.preset != new.preset {
             if let Some(p) = new.preset.clone().filter(|p| self.library.get(p).is_some()) {
                 self.switch(idx, &p, TransitionKind::Cut);

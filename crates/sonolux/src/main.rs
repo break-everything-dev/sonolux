@@ -193,8 +193,11 @@ fn dispatch(cli: &Cli, boot: graphics::Boot) -> Result<()> {
             }
             Ok(())
         }
+        Command::Param { name, target, discard: true, .. } => {
+            control::param_back(g, control::Back::ToSaved, name.as_deref(), target.instance.as_deref())
+        }
         Command::Param { name, target, save, reset: true, .. } => {
-            control::param_reset(g, name.as_deref(), target.instance.as_deref())?;
+            control::param_back(g, control::Back::ToDefault, name.as_deref(), target.instance.as_deref())?;
             if *save {
                 control::param_save(g, target.instance.as_deref())?;
             }
@@ -209,12 +212,24 @@ fn dispatch(cli: &Cli, boot: graphics::Boot) -> Result<()> {
             target.instance.as_deref().map(|i| format!(" -i {i}")).unwrap_or_default()
         )),
         Command::Param { target, .. } => control::param_list(g, target.instance.as_deref()),
-        Command::Palette { palette, target } => control::simple(
-            g,
-            Request::SetPalette { instance: target.instance.clone(), palette: palette.clone() },
-            target.instance.as_deref(),
-            Report::Palette,
-        ),
+        Command::Palette { palette, target, save, reset, discard } => {
+            let instance = target.instance.as_deref();
+            match palette {
+                Some(palette) => {
+                    let instance = target.instance.clone();
+                    let req = Request::SetPalette { instance, palette: palette.clone() };
+                    control::simple(g, req, target.instance.as_deref(), Report::Palette)?;
+                }
+                None if *discard => control::palette_back(g, control::Back::ToSaved, instance)?,
+                None if *reset => control::palette_back(g, control::Back::ToDefault, instance)?,
+                None if *save => {}
+                None => return control::simple(g, Request::Ping, instance, Report::Palette),
+            }
+            if *save {
+                control::palette_save(g, instance)?;
+            }
+            Ok(())
+        }
         Command::Pause(t) => control::simple(
             g,
             Request::Pause { instance: t.instance.clone() },

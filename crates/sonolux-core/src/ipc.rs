@@ -261,6 +261,11 @@ pub enum Request {
     },
     /// Re-read the config file and apply it.
     ReloadConfig,
+    /// Re-read the config file after a client saved something in it that is
+    /// on screen already (parameters, a palette). Like
+    /// [`Request::ReloadConfig`], but the visualizations are not loaded
+    /// again, so the picture goes on undisturbed. Older daemons refuse it.
+    SyncConfig,
     /// Re-scan preset directories (picks up edited shaders).
     ReloadPresets,
     /// Receive [`Event`]s on this connection from now on.

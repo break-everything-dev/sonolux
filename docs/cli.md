@@ -87,16 +87,22 @@ $ sonolux opacity 0.5              # desktop layers only: 0 invisible .. 1 opaqu
 desktop: opacity 0.50
 ```
 
-Parameter changes last until you switch visualization or restart. `--save` keeps them, `--reset` takes them back:
+Changes last until Sonolux restarts. `--save` keeps them, `--discard` goes back to what you saved, and `--reset` to how the visualization comes:
 
 ```console
 $ sonolux param heat 1.8 --save    # use it whenever this visualization plays
 $ sonolux param --save             # the same for everything as it is now
+$ sonolux param --discard          # back to the saved values (or --discard heat for one)
 $ sonolux param --reset heat       # back to the visualization's own default
 $ sonolux param --reset --save     # all of them, and forget the saved ones
+$ sonolux palette ocean --save     # keep the palette too
+$ sonolux palette                  # which palette is it?
+desktop: palette ocean
+$ sonolux palette --discard        # back to the saved one
+$ sonolux palette --reset          # back to render.palette, the one for all
 ```
 
-Saved values go to `[presets.<id>]` in your config (see {doc}`configuration`). An unknown parameter is refused politely:
+Saved parameters go to `[presets.<id>]` in your config, for the visualization wherever it plays; a saved palette goes to the instance, as its `palette` (see {doc}`configuration`). An unknown parameter is refused politely:
 
 ```console
 $ sonolux param nosuch 1

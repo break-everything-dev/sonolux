@@ -60,9 +60,17 @@ An *instance* is one visualizer on one or more screens. Here you can
 
 ### Tune
 
-![The Tune page with the palettes, from the visualization's own to a colour of your own](_static/gui/tune.png)
+![The Tune page with the palettes, from the visualization's own to a colour of your own, and a bar below with Save, Discard changes and Reset to default](_static/gui/tune.png)
 
-Pick a colour palette for the selected instance: *Preset's own*, *Auto* (a slow drift through all palettes), *Desktop accent*, any of the {doc}`built-in palettes <visualizations/palettes>`, or *Your own colour*, which makes a palette from a colour you pick. Below the palettes, every parameter of the current visualization appears as a slider or switch, with *Save as default* (writes it to your config) and *Reset all*.
+Pick a colour palette for the selected instance: *Preset's own*, *Auto* (a slow drift through all palettes), *Desktop accent*, any of the {doc}`built-in palettes <visualizations/palettes>`, or *Your own colour*, which makes a palette from a colour you pick. Below the palettes, every parameter of the current visualization appears as a slider or switch.
+
+Changes show at once, but they are only kept when you save them. The bar at the bottom says whether there is something to save:
+
+* **Save** writes the parameters and the palette to your config, so they are there after a restart. Parameters are saved for the visualization, wherever it plays; the palette for this instance.
+* **Discard changes** goes back to what you saved last.
+* **Reset to default** goes back to how the visualization comes, with the palette from Settings. Press *Save* to keep it that way.
+
+If you go to another page or instance, or close the window, with changes that are not saved, the panel asks whether to save or discard them. An instance that is not in your config file (a window you opened, say) has no place to save its palette: it lasts until that instance stops.
 
 ### Usage
 

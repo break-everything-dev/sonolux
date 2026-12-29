@@ -255,8 +255,8 @@ def render_palettes(palettes: list[dict], presets: list[dict]) -> str:
     out = [HEADER + "# Colour palettes", ""]
     out.append(
         f"{len(palettes)} palettes ship with Sonolux. Every visualization has its own favourite; to override "
-        "it for everything, use `sonolux palette <id>` or `render.palette` in the config (see "
-        "{doc}`../configuration`). `preset`, `auto` (slowly cycles through the palettes) and `accent` "
+        "it, use `sonolux palette <id>` (`--save` keeps it after a restart), or `render.palette` in the config for "
+        "every visualizer (see {doc}`../configuration`). `preset`, `auto` (slowly cycles through the palettes) and `accent` "
         "(your desktop's accent colour) are special values that work in the same place."
     )
     out.append("")

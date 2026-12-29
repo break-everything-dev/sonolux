@@ -108,6 +108,7 @@ Write one `[[instance]]` table per visualizer. With none, Sonolux runs a single 
 | `mode` | string | `"desktop"` | `"desktop"` (transparent, click-through, on top of your windows or on the desktop, see `layer`), `"window"` (a normal resizable window), `"fullscreen"` (opaque) or `"stream"` (no window: a PipeWire video stream that another program shows, such as the {doc}`plasma-wallpaper`; `width` and `height` in pixels set its size, 1920x1080 otherwise). |
 | `output` | string | `"all"` | `"all"`, `"primary"`, or a connector name such as `"DP-1"`. See `sonolux list outputs`. |
 | `preset` | string | unset | Keep this visualization: the playlist leaves it on. Unset follows the playlist. `sonolux keep` and the control panel's Keep set it for you. |
+| `palette` | string | unset | This instance's own palette, with the same values as `render.palette`. Unset follows `render.palette`. *Save* on the control panel's Tune page and `sonolux palette --save` set it. |
 | `layer` | string | `"top"` | Desktop mode stacking. `"top"` (the default) is on top of your windows, click-through. `"bottom"` is on the desktop: above the wallpaper, behind every window. `"overlay"` is above everything, even full-screen apps, and covers panels such as the taskbar. `"background"` is with the wallpaper. Plain words work too: `"desktop"`, `"below"` and `"behind"` mean `"bottom"`; `"above"` and `"on-top"` mean `"top"`; `"wallpaper"` means `"background"`. See {doc}`desktop-mode`. |
 | `anchor` | string | `"bottom"` | Desktop mode placement: `"fill"`, `"top"`, `"bottom"`, `"left"`, `"right"`, `"center"`, `"top-left"`, `"top-right"`, `"bottom-left"`, `"bottom-right"`. |
 | `width` | size | `"full"` | Desktop mode. Pixels (`300` or `"300px"`, at most 16384), a percentage (`"35%"`) or `"full"`. Ignored for `top` and `bottom` anchors. |
@@ -136,7 +137,7 @@ bars = 96
 rounded = true
 ```
 
-Values are numbers, `true`/`false`, or colours as `"#rrggbb"` strings. The parameters, their ranges and their defaults are listed per visualization in the {doc}`gallery <visualizations/index>`. From the terminal, `sonolux list presets --json` prints them too, and `sonolux param NAME VALUE` changes one live (until the next restart). `sonolux config check` warns about names that do not exist.
+Values are numbers, `true`/`false`, or colours as `"#rrggbb"` strings. The parameters, their ranges and their defaults are listed per visualization in the {doc}`gallery <visualizations/index>`. From the terminal, `sonolux list presets --json` prints them too, and `sonolux param NAME VALUE` changes one live, until the next restart; with `--save` it is written here. `sonolux config check` warns about names that do not exist.
 
 (full-example)=
 ## A complete annotated example
